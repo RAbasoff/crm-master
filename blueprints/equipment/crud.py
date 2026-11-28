@@ -290,10 +290,10 @@ def equipment_photo_delete(photo_id):
 
 # ─────────── документы к записи обслуживания (отчёт / оффер / закупка) ───────────
 MRO_DOC_TYPES = {
-    'report': 'Отчёт о обслуживании',
-    'offer': 'Оффер / КП',
-    'document': 'Документ по запчастям',
-    'other': 'Прочее',
+    'report': 'Onderhoudsrapport',
+    'offer': 'Offerte',
+    'document': 'Onderdelendocument',
+    'other': 'Overig',
 }
 
 
@@ -329,7 +329,7 @@ def equipment_document_upload(eq_id):
         flash(_('Save failed'), 'error')
     elif saved:
         log_audit('create', 'equipment_document', eq.id,
-                  f'{MRO_DOC_TYPES[doc_type]} × {saved} → {eq.number}')
+                  f'{MRO_DOC_TYPES[doc_type]} x {saved} -> {eq.number}')
         flash(_('%(n)s file(s) uploaded', n=saved), 'success')
     else:
         flash(_('File type not allowed'), 'error')

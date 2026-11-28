@@ -259,6 +259,9 @@ class Machine(db.Model):
     __tablename__ = 'machine'
     # Стоимость простоя €/час (для расчёта экономического ущерба)
     loss_per_hour = db.Column(db.Numeric(10, 2))
+    # Плановая производительность кг/ч (правило владельца 2026-11-28:
+    # часы стадии = количество / производительность — убирает ручной ввод часов).
+    plan_rate_kg_per_hour = db.Column(db.Float)
     id = db.Column(db.Integer, primary_key=True)
     name = db.Column(db.String(200), nullable=False)
     description = db.Column(db.Text)
@@ -1786,11 +1789,11 @@ class AirLine(db.Model):
                                order_by='AirLineVertex.seq')
 
     MATERIALS = {
-        'steel': 'Сталь',
-        'copper': 'Медь',
-        'plastic': 'Пластик',
-        'aluminum': 'Алюминий',
-        'other': 'Другое',
+        'steel': 'Staal',
+        'copper': 'Koper',
+        'plastic': 'Kunststof',
+        'aluminum': 'Aluminium',
+        'other': 'Overig',
     }
 
 
@@ -1870,12 +1873,12 @@ class WaterLine(db.Model):
                                order_by='WaterLineVertex.seq')
 
     MATERIALS = {
-        'steel': 'Сталь',
-        'copper': 'Медь',
-        'plastic': 'Пластик',
-        'cast_iron': 'Чугун',
+        'steel': 'Staal',
+        'copper': 'Koper',
+        'plastic': 'Kunststof',
+        'cast_iron': 'Gietijzer',
         'pex': 'PEX',
-        'other': 'Другое',
+        'other': 'Overig',
     }
 
 
@@ -1967,6 +1970,76 @@ class MuleDevicePart(db.Model):
 # продукция ждёт погрузки в холодильниках LaadKaai.
 # ============================================================
 
+class PackagingType(db.Model):
+    """Справочник типов упаковки (пластик, алюминий, …).
+
+    Правило владельца 2026-11-28: ручная фасовка идёт в НЕСКОЛЬКО типов
+    упаковки — одна партия разветвляется по типам, и каждый тип дальше идёт
+    своей линией упаковки/этикетирования. Справочник расширяемый админом.
+    """
+    __tablename__ = 'packaging_type'
+    id = db.Column(db.Integer, primary_key=True)
+    code = db.Column(db.String(50), unique=True, nullable=False)
+    name = db.Column(db.String(100), nullable=False)
+    notes = db.Column(db.Text)
+    is_active = db.Column(db.Boolean, default=True)
+    created_at = db.Column(db.DateTime, default=now_local)
+
+
+class PlanOrder(db.Model):
+    """Заказ клиента: шапка (один клиент — много заказов)."""
+    __tablename__ = 'plan_order'
+    id = db.Column(db.Integer, primary_key=True)
+    order_no = db.Column(db.String(50), unique=True, nullable=False)  # KO-YYYYMMDD-NNNN
+    client_name = db.Column(db.String(200), nullable=False)
+    contact = db.Column(db.String(200))
+    status = db.Column(db.String(20), default='planned')  # planned|confirmed|in_progress|done|cancelled
+    notes = db.Column(db.Text)
+    created_by = db.Column(db.Integer, db.ForeignKey('user.id'))
+    created_at = db.Column(db.DateTime, default=now_local)
+    updated_at = db.Column(db.DateTime, default=now_local, onupdate=now_local)
+    lines = db.relationship('PlanOrderLine', backref='order', lazy=True,
+                            cascade='all, delete-orphan',
+                            order_by='PlanOrderLine.id')
+
+
+class PlanOrderLine(db.Model):
+    """Позиция заказа: продукт/вид/тип/объём/дата отгрузки.
+
+    Объём ЛЮБОЙ (Float) — хоть 12 кг, хоть 500 кг. Позиция закрывается
+    либо со склада (fulfilment='stock', стадии не создаются), либо
+    производством (fulfilment='produce').
+    """
+    __tablename__ = 'plan_order_line'
+    id = db.Column(db.Integer, primary_key=True)
+    order_id = db.Column(db.Integer, db.ForeignKey('plan_order.id'), nullable=False)
+    article_code = db.Column(db.String(50))
+    article_name = db.Column(db.String(300), nullable=False)
+    product_kind = db.Column(db.String(100))   # вид (докторская, охотничья…)
+    product_type = db.Column(db.String(100))   # тип (колбаса, фарш…)
+    qty = db.Column(db.Float, default=0)
+    unit = db.Column(db.String(20), default='kg')
+    ship_date = db.Column(db.Date)
+    fulfilment = db.Column(db.String(20), default='produce')  # stock|produce
+    work_order = db.Column(db.String(50))      # номер werkorder из LISA (на всю позицию)
+    lot = db.Column(db.String(50))             # партия (на всю позицию)
+    notes = db.Column(db.Text)
+    created_at = db.Column(db.DateTime, default=now_local)
+    packagings = db.relationship('PlanOrderLinePackaging', backref='order_line', lazy=True,
+                                 cascade='all, delete-orphan')
+
+
+class PlanOrderLinePackaging(db.Model):
+    """Разветвление позиции по типам упаковки: 500 кг → 300 пластик + 200 алюминий."""
+    __tablename__ = 'plan_order_line_packaging'
+    id = db.Column(db.Integer, primary_key=True)
+    order_line_id = db.Column(db.Integer, db.ForeignKey('plan_order_line.id'), nullable=False)
+    packaging_type_id = db.Column(db.Integer, db.ForeignKey('packaging_type.id'), nullable=False)
+    qty = db.Column(db.Float, default=0)
+    unit = db.Column(db.String(20), default='kg')
+    packaging_type = db.relationship('PackagingType')
+
+
 class PlanPurchase(db.Model):
     """Закупка сырья: позиция/объём/поставщик/дата прихода."""
     __tablename__ = 'plan_purchase'
@@ -1979,13 +2052,24 @@ class PlanPurchase(db.Model):
     planned_date = db.Column(db.Date, nullable=False)
     status = db.Column(db.String(20), default='planned')  # planned|done|cancelled
     notes = db.Column(db.Text)
+    order_line_id = db.Column(db.Integer, db.ForeignKey('plan_order_line.id'))
     created_by = db.Column(db.Integer, db.ForeignKey('user.id'))
     created_at = db.Column(db.DateTime, default=now_local)
     contractor = db.relationship('Contractor')
+    order_line = db.relationship('PlanOrderLine')
 
 
 class PlanProduction(db.Model):
-    """Распределение на переработку: партия → СТАНОК → день/смена."""
+    """Стадия производства: партия → СТАНОК → день/смена.
+
+    stage = process | pack_manual | pack | label (правило владельца 2026-11-28).
+    - `process`     — переработка на станке; `hours` = часы станка → в карту загрузки.
+    - `pack_manual` — ручная фасовка на конвейере, ПАРАЛЛЕЛЬНО с process:
+                      machine_id = NULL, count_in_load = False (иначе двойной счёт),
+                      packaging_type_id обязателен, people_count + people_hours.
+    - `pack`        — упаковка (CAVECO / ProSeal), последовательно, hours → в нагрузку.
+    - `label`       — этикетирование (Oktopus MAX 1–4), последовательно, hours → в нагрузку.
+    """
     __tablename__ = 'plan_production'
     id = db.Column(db.Integer, primary_key=True)
     article_code = db.Column(db.String(50))
@@ -2002,9 +2086,25 @@ class PlanProduction(db.Model):
     prod_date = db.Column(db.Date, nullable=False)
     status = db.Column(db.String(20), default='planned')  # planned|done|cancelled
     notes = db.Column(db.Text)
+    # --- Вариант А: стадии + привязка к позиции заказа ---
+    stage = db.Column(db.String(20), default='process')   # process|pack_manual|pack|label
+    order_line_id = db.Column(db.Integer, db.ForeignKey('plan_order_line.id'))
+    packaging_type_id = db.Column(db.Integer, db.ForeignKey('packaging_type.id'))
+    count_in_load = db.Column(db.Boolean, default=True)   # False только у pack_manual
+    people_count = db.Column(db.Integer)                  # людей на ручной фасовке
+    people_hours = db.Column(db.Float)                    # человеко-часы (НЕ в нагрузку станка)
+    # --- Брак и потери (слайд 11 презентации) ---
+    input_qty = db.Column(db.Float)                       # сколько вошло (сырьё/полуфабрикат)
+    output_qty = db.Column(db.Float)                      # сколько вышло
+    defect_qty = db.Column(db.Float, default=0)           # брак
+    defect_reason = db.Column(db.String(200))
+    writeoff_qty = db.Column(db.Float, default=0)         # списание
+    return_qty = db.Column(db.Float, default=0)           # возврат
     created_by = db.Column(db.Integer, db.ForeignKey('user.id'))
     created_at = db.Column(db.DateTime, default=now_local)
     machine = db.relationship('Machine')
+    order_line = db.relationship('PlanOrderLine')
+    packaging_type = db.relationship('PackagingType')
 
 
 class PlanShipment(db.Model):
@@ -2020,8 +2120,14 @@ class PlanShipment(db.Model):
     ship_date = db.Column(db.Date, nullable=False)
     status = db.Column(db.String(20), default='planned')  # planned|done|cancelled
     notes = db.Column(db.Text)
+    order_line_id = db.Column(db.Integer, db.ForeignKey('plan_order_line.id'))
+    packaging_type_id = db.Column(db.Integer, db.ForeignKey('packaging_type.id'))
+    product_kind = db.Column(db.String(100))
+    product_type = db.Column(db.String(100))
     created_by = db.Column(db.Integer, db.ForeignKey('user.id'))
     created_at = db.Column(db.DateTime, default=now_local)
+    order_line = db.relationship('PlanOrderLine')
+    packaging_type = db.relationship('PackagingType')
 
 
 class EquipmentMaintenance(db.Model):

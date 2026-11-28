@@ -45,7 +45,7 @@ def _anchor_date():
 
 @bp.route('/planning')
 @login_required
-@role_required('admin', 'director', 'technician')
+@role_required('admin', 'director', 'planner', 'technician')
 def planning_calendar():
     """Недельный календарь: закупки / переработка / отгрузки по дням + дашборд."""
     anchor = _anchor_date()
@@ -108,7 +108,7 @@ def planning_calendar():
 
 @bp.route('/planning/purchases')
 @login_required
-@role_required('admin', 'director', 'technician')
+@role_required('admin', 'director', 'planner', 'technician')
 def planning_purchases():
     anchor = _anchor_date()
     edit = PlanPurchase.query.get(safe_int(request.args.get('edit'))) if request.args.get('edit') else None
@@ -139,7 +139,7 @@ def planning_purchases():
 
 @bp.route('/planning/purchases/save', methods=['POST'])
 @login_required
-@role_required('admin', 'director', 'technician')
+@role_required('admin', 'director', 'planner', 'technician')
 def planning_purchase_save():
     pid = safe_int(request.form.get('id'))
     item = PlanPurchase.query.get(pid) if pid else PlanPurchase(created_by=resolve_user_id())
@@ -168,7 +168,7 @@ def planning_purchase_save():
 
 @bp.route('/planning/purchases/<int:item_id>/status', methods=['POST'])
 @login_required
-@role_required('admin', 'director', 'technician')
+@role_required('admin', 'director', 'planner', 'technician')
 def planning_purchase_status(item_id):
     item = PlanPurchase.query.get_or_404(item_id)
     st = (request.form.get('status') or '').strip()
@@ -181,7 +181,7 @@ def planning_purchase_status(item_id):
 
 @bp.route('/planning/purchases/<int:item_id>/delete', methods=['POST'])
 @login_required
-@role_required('admin', 'director', 'technician')
+@role_required('admin', 'director', 'planner', 'technician')
 def planning_purchase_delete(item_id):
     item = PlanPurchase.query.get_or_404(item_id)
     db.session.delete(item)
@@ -197,7 +197,7 @@ def planning_purchase_delete(item_id):
 
 @bp.route('/planning/production')
 @login_required
-@role_required('admin', 'director', 'technician')
+@role_required('admin', 'director', 'planner', 'technician')
 def planning_production():
     anchor = _anchor_date()
     edit = PlanProduction.query.get(safe_int(request.args.get('edit'))) if request.args.get('edit') else None
@@ -233,7 +233,7 @@ def planning_production():
 
 @bp.route('/planning/production/save', methods=['POST'])
 @login_required
-@role_required('admin', 'director', 'technician')
+@role_required('admin', 'director', 'planner', 'technician')
 def planning_production_save():
     pid = safe_int(request.form.get('id'))
     item = PlanProduction.query.get(pid) if pid else PlanProduction(created_by=resolve_user_id())
@@ -273,7 +273,7 @@ def planning_production_save():
 
 @bp.route('/planning/production/<int:item_id>/status', methods=['POST'])
 @login_required
-@role_required('admin', 'director', 'technician')
+@role_required('admin', 'director', 'planner', 'technician')
 def planning_production_status(item_id):
     item = PlanProduction.query.get_or_404(item_id)
     st = (request.form.get('status') or '').strip()
@@ -286,7 +286,7 @@ def planning_production_status(item_id):
 
 @bp.route('/planning/production/<int:item_id>/copy', methods=['POST'])
 @login_required
-@role_required('admin', 'director', 'technician')
+@role_required('admin', 'director', 'planner', 'technician')
 def planning_production_copy(item_id):
     """Дублировать план на следующую неделю (или на указанную дату)."""
     src = PlanProduction.query.get_or_404(item_id)
@@ -311,7 +311,7 @@ def planning_production_copy(item_id):
 
 @bp.route('/planning/bulk-status', methods=['POST'])
 @login_required
-@role_required('admin', 'director', 'technician')
+@role_required('admin', 'director', 'planner', 'technician')
 def planning_bulk_status():
     """Массовое изменение статуса: отмеченные записи → новый статус."""
     ids_raw = (request.form.get('ids') or '').strip()
@@ -342,7 +342,7 @@ def planning_bulk_status():
 
 @bp.route('/planning/production/<int:item_id>/delete', methods=['POST'])
 @login_required
-@role_required('admin', 'director', 'technician')
+@role_required('admin', 'director', 'planner', 'technician')
 def planning_production_delete(item_id):
     item = PlanProduction.query.get_or_404(item_id)
     db.session.delete(item)
@@ -358,7 +358,7 @@ def planning_production_delete(item_id):
 
 @bp.route('/planning/shipments')
 @login_required
-@role_required('admin', 'director', 'technician')
+@role_required('admin', 'director', 'planner', 'technician')
 def planning_shipments():
     anchor = _anchor_date()
     edit = PlanShipment.query.get(safe_int(request.args.get('edit'))) if request.args.get('edit') else None
@@ -405,7 +405,7 @@ def planning_shipments():
 
 @bp.route('/planning/shipments/save', methods=['POST'])
 @login_required
-@role_required('admin', 'director', 'technician')
+@role_required('admin', 'director', 'planner', 'technician')
 def planning_shipment_save():
     pid = safe_int(request.form.get('id'))
     item = PlanShipment.query.get(pid) if pid else PlanShipment(created_by=resolve_user_id())
@@ -435,7 +435,7 @@ def planning_shipment_save():
 
 @bp.route('/planning/shipments/<int:item_id>/status', methods=['POST'])
 @login_required
-@role_required('admin', 'director', 'technician')
+@role_required('admin', 'director', 'planner', 'technician')
 def planning_shipment_status(item_id):
     item = PlanShipment.query.get_or_404(item_id)
     st = (request.form.get('status') or '').strip()
@@ -448,7 +448,7 @@ def planning_shipment_status(item_id):
 
 @bp.route('/planning/shipments/<int:item_id>/delete', methods=['POST'])
 @login_required
-@role_required('admin', 'director', 'technician')
+@role_required('admin', 'director', 'planner', 'technician')
 def planning_shipment_delete(item_id):
     item = PlanShipment.query.get_or_404(item_id)
     db.session.delete(item)
@@ -484,7 +484,7 @@ def _fg_item_for(article_code, article_name):
 
 @bp.route('/planning/purchases/from_stock/<int:item_id>', methods=['POST'])
 @login_required
-@role_required('admin', 'director', 'technician')
+@role_required('admin', 'director', 'planner', 'technician')
 def planning_purchase_from_stock(item_id):
     """Подсказка: мин. остаток → черновик закупки в один клик."""
     item = VoorraadItem.query.get_or_404(item_id)
@@ -510,7 +510,7 @@ def planning_purchase_from_stock(item_id):
 
 @bp.route('/planning/production/<int:item_id>/consume', methods=['GET', 'POST'])
 @login_required
-@role_required('admin', 'director', 'technician')
+@role_required('admin', 'director', 'planner', 'technician')
 def planning_production_consume(item_id):
     """План → списание сырья: вычесть складскую позицию под план производства."""
     plan = PlanProduction.query.get_or_404(item_id)
@@ -535,6 +535,17 @@ def planning_production_consume(item_id):
 # ──────────────────── карта загрузки станков (Ф2) ────────────────────
 
 DAY_CAPACITY_HOURS = 16  # 2 смены × 8 ч
+# Часы, которые «съедает» день с конфликтом (поломка / ТО / обслуживание):
+# одна смена из двух. Используется для % загрузки = занято / (16 − недоступно).
+BLOCKED_HOURS_PER_CONFLICT_DAY = 8
+
+
+def _day_available(machine_id, day, day_tags):
+    """Сколько часов доступно станку в этот день: 16 ч − конфликты."""
+    tags = (day_tags.get(machine_id) or {}).get(day) or []
+    if not tags:
+        return float(DAY_CAPACITY_HOURS)
+    return max(0.0, float(DAY_CAPACITY_HOURS) - BLOCKED_HOURS_PER_CONFLICT_DAY * len(set(tags)))
 
 
 def _week_conflicts(week_start, week_end):
@@ -593,12 +604,33 @@ def _week_conflicts(week_start, week_end):
         if week_start <= end and start <= week_end:
             _alert(pl.machine_id, 'to',
                    f'#{pl.id} {pl.title or ""} ({start.strftime("%d.%m")})')
+    # Обслуживание ДРУГОГО оборудования (MRO: муле, щиты и т.п.), привязанное
+    # к станку — тоже занимает машину. Правило владельца 2026-11-28: карта
+    # загрузки должна учитывать и его.
+    from models import EquipmentMaintenance
+    for em in EquipmentMaintenance.query.filter(
+            EquipmentMaintenance.machine_id.isnot(None)).all():
+        d0 = em.date
+        if hasattr(d0, 'date'):
+            d0 = d0.date()
+        if d0 is None:
+            continue
+        days_em = [d0]
+        if em.next_date:
+            d1 = em.next_date.date() if hasattr(em.next_date, 'date') else em.next_date
+            if d1:
+                days_em.append(d1)
+        for dd in days_em:
+            _add(em.machine_id, dd, 'mro')
+            if week_start <= dd <= week_end:
+                _alert(em.machine_id, 'to',
+                       f'#{em.number or em.id} {em.name or ""} ({dd.strftime("%d.%m")})')
     return day_tags, alerts
 
 
 @bp.route('/planning/load')
 @login_required
-@role_required('admin', 'director', 'technician')
+@role_required('admin', 'director', 'planner', 'technician')
 def planning_load():
     """Карта загрузки «машина × день»: план, часы, конфликты (поломка/ТО/
     перегрузка >16ч/дубль плана)."""
@@ -609,7 +641,8 @@ def planning_load():
 
     plans = PlanProduction.query.filter(
         PlanProduction.prod_date.between(week_start, week_end),
-        PlanProduction.status != 'cancelled').all()
+        PlanProduction.status != 'cancelled',
+        PlanProduction.count_in_load.isnot(False)).all()
     machine_ids = {p.machine_id for p in plans if p.machine_id}
     machine_ids |= set(alerts.keys())
     machines = (Machine.query.filter(Machine.id.in_(list(machine_ids) or [-1]))
@@ -645,6 +678,9 @@ def planning_load():
             week_hours += total
             tags = (list(day_tags.get(row['key'][1], {}).get(d, []))
                     if row['key'][0] == 'm' else [])
+            avail = (_day_available(row['key'][1], d, day_tags)
+                     if row['key'][0] == 'm' else float(DAY_CAPACITY_HOURS))
+            pct = round(total / avail * 100, 0) if avail > 0 else (100.0 if total else 0.0)
             if total > DAY_CAPACITY_HOURS:
                 tags.append('overload')
             wo_counts = {}
@@ -656,7 +692,9 @@ def planning_load():
             # красный только там, где есть ПЛАН и конфликт с ним
             hot = bool(items) and bool(tags)
             week_cells.append({'date': d, 'plans': items, 'total': total,
-                               'tags': tags if items else [], 'hot': hot})
+                               'tags': tags if items else [], 'hot': hot,
+                               'avail': avail, 'pct': pct,
+                               'blocked': DAY_CAPACITY_HOURS - avail})
         grid.append({'label': row['label'], 'cells': week_cells,
                      'week_hours': week_hours, 'alerts': row['alerts']})
     return render_template('planning_load.html', grid=grid, days=days,
@@ -670,7 +708,7 @@ def planning_load():
 
 @bp.route('/planning/load/forecast')
 @login_required
-@role_required('admin', 'director', 'technician')
+@role_required('admin', 'director', 'planner', 'technician')
 def planning_load_forecast():
     """Прогноз загрузки: 4 недели вперёд, свободные окна, перегрузка, heatmap."""
     anchor = _anchor_date()
@@ -684,7 +722,8 @@ def planning_load_forecast():
     # collect all production plans in the forecast window
     plans = PlanProduction.query.filter(
         PlanProduction.prod_date.between(forecast_start, forecast_end),
-        PlanProduction.status != 'cancelled').all()
+        PlanProduction.status != 'cancelled',
+        PlanProduction.count_in_load.isnot(False)).all()
 
     # collect conflicts (faults + TO) for the window
     day_tags, alerts = _week_conflicts(forecast_start, forecast_end)
@@ -733,15 +772,17 @@ def planning_load_forecast():
                 d = forecast_start + timedelta(days=i)
                 items = cells.get(row['key'], {}).get(d, [])
                 total = sum((it.hours or 0) for it in items)
-                free = max(DAY_CAPACITY_HOURS - total, 0)
+                avail = (_day_available(row['key'][1], d, day_tags)
+                         if row['key'][0] == 'm' else float(DAY_CAPACITY_HOURS))
+                free = max(avail - total, 0)
                 overload = max(total - DAY_CAPACITY_HOURS, 0)
                 tags = (list(day_tags.get(row['key'][1], {}).get(d, []))
                         if row['key'][0] == 'm' else [])
                 if overload > 0:
                     tags.append('overload')
-                # fill ratio for heatmap color
-                ratio = total / DAY_CAPACITY_HOURS if DAY_CAPACITY_HOURS else 0
-                if ratio == 0:
+                # fill ratio for heatmap color: занято / доступно (16 ч − конфликты)
+                ratio = (total / avail) if avail else (1.0 if total else 0.0)
+                if total == 0:
                     color = '#ecf0f1'   # empty
                 elif ratio < 0.5:
                     color = '#2ecc71'   # green
@@ -755,6 +796,7 @@ def planning_load_forecast():
                     'date': d, 'plans': items, 'total': total,
                     'free': free, 'overload': overload,
                     'tags': tags, 'color': color, 'ratio': min(ratio, 1.0),
+                    'pct': round(ratio * 100, 0), 'avail': avail,
                     'is_today': d == today,
                     'is_weekend': d.weekday() >= 5,
                 }
@@ -828,7 +870,7 @@ def planning_load_forecast():
 
 @bp.route('/planning/export.xlsx')
 @login_required
-@role_required('admin', 'director', 'technician')
+@role_required('admin', 'director', 'planner', 'technician')
 def planning_export_xlsx():
     """Три листа: Inkoop / Productie / Verzending (плавный переезд из Excel)."""
     from openpyxl import Workbook
@@ -874,7 +916,7 @@ def planning_export_xlsx():
 
 @bp.route('/planning/kpi')
 @login_required
-@role_required('admin', 'director', 'technician')
+@role_required('admin', 'director', 'planner', 'technician')
 def planning_kpi():
     """KPI за месяц: план vs факт, % вовремя, загрузка станков."""
     today = now_local().date()
@@ -915,7 +957,8 @@ def planning_kpi():
     # machine utilization: hours planned vs capacity (22 working days × 16h)
     prod_hours = (db.session.query(db.func.coalesce(db.func.sum(PlanProduction.hours), 0))
                   .filter(PlanProduction.prod_date.between(month_start, month_end),
-                          PlanProduction.status != 'cancelled').scalar() or 0)
+                          PlanProduction.status != 'cancelled',
+                          PlanProduction.count_in_load.isnot(False)).scalar() or 0)
     working_days = sum(1 for i in range((month_end - month_start).days + 1)
                        if (month_start + timedelta(days=i)).weekday() < 6)
     capacity_hours = working_days * DAY_CAPACITY_HOURS
@@ -927,7 +970,8 @@ def planning_kpi():
             db.func.coalesce(db.func.sum(PlanProduction.hours), 0).label('hours'))
         .outerjoin(Machine, PlanProduction.machine_id == Machine.id)
         .filter(PlanProduction.prod_date.between(month_start, month_end),
-                PlanProduction.status != 'cancelled')
+                PlanProduction.status != 'cancelled',
+                PlanProduction.count_in_load.isnot(False))
         .group_by('name').order_by(db.desc('hours')).limit(8).all())
 
     # daily breakdown for sparkline
@@ -935,7 +979,8 @@ def planning_kpi():
     for i in range((month_end - month_start).days + 1):
         d = month_start + timedelta(days=i)
         h = (db.session.query(db.func.coalesce(db.func.sum(PlanProduction.hours), 0))
-             .filter(PlanProduction.prod_date == d, PlanProduction.status != 'cancelled').scalar() or 0)
+             .filter(PlanProduction.prod_date == d, PlanProduction.status != 'cancelled',
+                     PlanProduction.count_in_load.isnot(False)).scalar() or 0)
         daily.append({'date': d.isoformat(), 'hours': float(h)})
 
     return render_template('planning_kpi.html',
@@ -953,7 +998,7 @@ def planning_kpi():
 
 @bp.route('/planning/month')
 @login_required
-@role_required('admin', 'director', 'technician')
+@role_required('admin', 'director', 'planner', 'technician')
 def planning_month():
     """Обзор месяца: сетка недель × 3 потока."""
     today = now_local().date()
@@ -1005,7 +1050,7 @@ def planning_month():
 
 @bp.route('/planning/report.pdf')
 @login_required
-@role_required('admin', 'director', 'technician')
+@role_required('admin', 'director', 'planner', 'technician')
 def planning_report_pdf():
     """Недельная сводка PDF: планы по трём потокам + KPI."""
     from pdf_utils import find_pdf_font, ensure_fpdf

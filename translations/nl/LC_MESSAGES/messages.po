@@ -7461,3 +7461,216 @@ msgstr "heeft compensatieverlof"
 
 msgid "is on vacation"
 msgstr "is met vakantie"
+
+msgid "Send reminder"
+msgstr "Herinnering sturen"
+
+msgid "Send a reminder to"
+msgstr "Herinnering sturen aan"
+
+msgid "Something went wrong"
+msgstr "Er is iets misgegaan"
+
+msgid "Reminder sent to {}"
+msgstr "Herinnering gestuurd naar {}"
+
+msgid "Turn on phone notifications"
+msgstr "Zet telefoonmeldingen aan"
+
+msgid "A subscription can only be created by the phone itself"
+msgstr "Een inschrijving kan alleen door de telefoon zelf worden aangemaakt."
+
+msgid "The reminder puts a message in the program; the person then opens the app on the phone and taps once — the subscription is created automatically."
+msgstr "De herinnering zet een bericht in het programma; de persoon opent daarna de app op de telefoon en tikt één keer — de inschrijving wordt dan automatisch aangemaakt."
+
+msgid "Open the program on your phone and tap the screen once — notifications will be enabled automatically."
+msgstr "Open het programma op je telefoon en tik één keer op het scherm — meldingen worden dan automatisch ingeschakeld."
+
+msgid "Customer orders"
+msgstr "Klantorders"
+
+msgid "from order to shipment"
+msgstr "van order tot verzending"
+
+msgid "New customer order"
+msgstr "Nieuwe klantorder"
+
+msgid "The order number (KO-YYYYMMDD-NNNN) is assigned automatically."
+msgstr "Het ordernummer (KO-JJJJMMDD-NNNN) wordt automatisch toegekend."
+
+msgid "Add lines with product, quantity, packaging types and shipment date on the order card."
+msgstr "Voeg op de orderkaart regels toe met product, aantal, verpakkingstypes en verzenddatum."
+
+msgid "No orders yet. Create the first one above."
+msgstr "Nog geen orders. Maak hierboven de eerste aan."
+
+msgid "Total qty"
+msgstr "Totaal aantal"
+
+msgid "Shipment date"
+msgstr "Verzenddatum"
+
+msgid "New line"
+msgstr "Nieuwe regel"
+
+msgid "Kind"
+msgstr "Soort"
+
+msgid "From stock"
+msgstr "Uit voorraad"
+
+msgid "Produce"
+msgstr "Produceren"
+
+msgid "Fulfilment"
+msgstr "Uitvoering"
+
+msgid "Packaging types"
+msgstr "Verpakkingstypes"
+
+msgid "Packaging"
+msgstr "Verpakking"
+
+msgid "No packaging split yet."
+msgstr "Nog geen verpakkingssplitsing."
+
+msgid "Raw material purchase"
+msgstr "Inkoop grondstof"
+
+msgid "Supplier"
+msgstr "Leverancier"
+
+msgid "Production stages"
+msgstr "Productiestappen"
+
+msgid "Stage"
+msgstr "Stap"
+
+msgid "People"
+msgstr "Mensen"
+
+msgid "Person-hours"
+msgstr "Manuren"
+
+msgid "No stages planned yet."
+msgstr "Nog geen stappen gepland."
+
+msgid "parallel — not counted in machine load"
+msgstr "parallel — telt niet mee in de machinelast"
+
+msgid "not in load"
+msgstr "niet in last"
+
+msgid "Hand portioning runs parallel to processing in the same window — its hours are NOT added to the machine load (that would be double counting)."
+msgstr "Handmatig portioneren loopt parallel met de verwerking in hetzelfde venster — de uren tellen NIET mee in de machinelast (dat zou dubbel tellen zijn)."
+
+msgid "Hours are calculated automatically as quantity / machine rate (kg/h); you can still adjust them by hand."
+msgstr "Uren worden automatisch berekend als aantal / machinesnelheid (kg/u); u kunt ze nog met de hand bijstellen."
+
+msgid "Delete this line?"
+msgstr "Deze regel verwijderen?"
+
+msgid "Delete this stage?"
+msgstr "Deze stap verwijderen?"
+
+msgid "Move"
+msgstr "Verplaatsen"
+
+msgid "Move stage"
+msgstr "Stap verplaatsen"
+
+msgid "Move selected"
+msgstr "Selectie verplaatsen"
+
+msgid "e.g. breakdown, maintenance"
+msgstr "bijv. storing, onderhoud"
+
+msgid "current"
+msgstr "huidig"
+
+msgid "free"
+msgstr "vrij"
+
+msgid "Done"
+msgstr "Gereed"
+
+msgid "Plan"
+msgstr "Plan"
+
+msgid "Defect"
+msgstr "Brest"
+
+msgid "Write-off"
+msgstr "Afschrijving"
+
+msgid "Return"
+msgstr "Retour"
+
+msgid "Yield"
+msgstr "Uitval"
+
+msgid "h"
+msgstr "u"
+
+msgid "Not enough free capacity before the shipment date"
+msgstr "Onvrije capaciteit vóór de verzenddatum"
+
+msgid "Shipment date is in the past"
+msgstr "De verzenddatum ligt in het verleden"
+
+msgid "needed"
+msgstr "nodig"
+
+msgid "available"
+msgstr "beschikbaar"
+
+msgid "short"
+msgstr "tekort"
+
+msgid "Add a machine, move stages earlier, or move the shipment date."
+msgstr "Voeg een machine toe, verplaats stappen eerder, of verplaats de verzenddatum."
+
+msgid "Equipment maintenance"
+msgstr "Onderhoud aan apparatuur"
+
+msgid "Unavailable (breakdown / maintenance)"
+msgstr "Onbeschikbaar (storing / onderhoud)"
+
+msgid "The percentage is occupied / (16 h − unavailable); one conflict day removes one shift (8 h) from the capacity."
+msgstr "Het percentage is bezet / (16 u − onbeschikbaar); één conflictdag haalt één ploeg (8 u) uit de capaciteit."
+
+msgid "Planning rate"
+msgstr "Plan snelheid"
+
+msgid "kg per hour"
+msgstr "kg per uur"
+
+msgid "Used by the Planner to calculate stage hours: hours = quantity / rate."
+msgstr "Wordt door de Planner gebruikt om stapuren te berekenen: uren = aantal / snelheid."
+
+msgid "Stages moved"
+msgstr "Stappen verplaatst"
+
+msgid "Stage moved"
+msgstr "Stap verplaatst"
+
+msgid "Reason"
+msgstr "Reden"
+
+msgid "Lines"
+msgstr "Regels"
+
+msgid "Contact"
+msgstr "Contact"
+
+msgid "Orders"
+msgstr "Orders"
+
+msgid "Machine load"
+msgstr "Machinelast"
+
+msgid "Order"
+msgstr "Order"
+
+msgid "Open"
+msgstr "Openen"

@@ -115,9 +115,10 @@
             <a href="/moeskroen/plan" class="sb-item {% if request.endpoint == 'moeskroen.plan' %}active{% endif %}" style="padding-left:48px;font-size:12px"><span class="sb-icon" style="font-size:14px">📐</span>{{ _('Plan') }}</a>
             <a href="/moeskroen/map" class="sb-item {% if request.endpoint == 'moeskroen.factory_map' %}active{% endif %}" style="padding-left:48px;font-size:12px"><span class="sb-icon" style="font-size:14px">🗺️</span>{{ _('Factory Map') }}</a>
             {% endif %}
-            {# ПЛАНИРОВАНИЕ: закупки / переработка / отгрузки #}
-            {% if current_user.has_role('admin', 'director', 'technician') %}
-            <a href="/planning" class="sb-item {% if request.endpoint and request.endpoint.startswith('planning') %}active{% endif %}"><span class="sb-icon">📊</span>{{ _('Planning') }}</a>
+            {# ПЛАНИРОВАНИЕ: заказы / закупки / переработка / отгрузки #}
+            {% if current_user.has_role('admin', 'director', 'planner', 'technician') %}
+            <a href="/planning/orders" class="sb-item {% if request.endpoint and request.endpoint == 'planning_orders.order_list' %}active{% endif %}"><span class="sb-icon">📋</span>{{ _('Customer orders') }}</a>
+            <a href="/planning" class="sb-item {% if request.endpoint and request.endpoint.startswith('planning') and request.endpoint != 'planning_orders.order_list' %}active{% endif %}"><span class="sb-icon">📊</span>{{ _('Planning') }}</a>
             {% endif %}
             {# КАЛЕНДАРЬ ТО — свёрнутый модуль #}
             {% if has_access('maintenance') %}
@@ -322,7 +323,7 @@
         <div id="offlineQueueList"></div>
         <div style="padding:12px 16px;font-size:11px;color:#889;line-height:1.4">
             {{ _("Data is saved on the device when offline.") }}<br>
-            При появлении сети отправляются на сервер — номера присваивает сервер.
+            Bij verbinding worden ze naar de server verzonden — nummers worden door de server toegekend.
         </div>
     </div>
     
@@ -506,7 +507,7 @@ window.__BOOT = {
                 overlay.innerHTML = '<div id="toFlashBox" style="background:#5b9cf6;padding:14px 16px;border-radius:12px;text-align:center;width:100%;max-width:380px;max-height:min(86vh,560px);display:flex;flex-direction:column;box-shadow:0 0 30px rgba(91,156,246,0.55);color:#000;box-sizing:border-box">' +
                     '<div style="font-size:22px;line-height:1">🔧</div>' +
                     '<div style="font-size:15px;font-weight:800;color:#fff;margin:4px 0 2px">{{ _("Maintenance today") }}</div>' +
-                    '<div style="font-size:10px;font-weight:600;color:#fff;opacity:.9;margin-bottom:8px">{{ _("Maintenance today") }} · ОН</div>' +
+                    '<div style="font-size:10px;font-weight:600;color:#fff;opacity:.9;margin-bottom:8px">{{ _("Maintenance today") }} · OH</div>' +
                     '<div style="overflow-y:auto;flex:1 1 auto;min-height:0;max-height:42vh;padding-right:2px">' + list + '</div>' +
                     '<div style="display:flex;gap:8px;justify-content:center;margin-top:10px;flex:0 0 auto">' +
                     '<button onclick="document.getElementById(\'todayTOWarning\').remove()" style="padding:8px 14px;font-size:12px;font-weight:700;border:2px solid #000;background:#fff;color:#000;border-radius:8px;cursor:pointer">{{ _("Understood") }}</button>' +

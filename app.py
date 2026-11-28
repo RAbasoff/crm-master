@@ -188,6 +188,8 @@ from blueprints.equipment import bp as equipment_bp
 app.register_blueprint(equipment_bp)
 from blueprints.planning import bp as planning_bp
 app.register_blueprint(planning_bp)
+from blueprints.planning_orders import bp as planning_orders_bp
+app.register_blueprint(planning_orders_bp)
 from blueprints.users import bp as users_bp
 app.register_blueprint(users_bp)
 from blueprints.offline import bp as offline_bp, remember_mutation, find_mutation
@@ -604,7 +606,7 @@ with app.app_context():
         _plog.warning("PUSH LIB: ok (%s)", __import__('sys').executable)
     except Exception:
         _plog = __import__('logging').getLogger('push.health')
-        _plog.error("PUSH LIB: MISSING — push-уведомления не работают! Пробую доустановить (--user)...")
+        _plog.error("PUSH LIB: MISSING — pushmeldingen werken niet! Probeer bij te installeren (--user)...")
         try:
             # В фоне: установка НЕ должна блокировать старт — иначе воркеры висят (504)
             import subprocess as _sp, sys as _s, threading as _th, os as _os
@@ -643,7 +645,7 @@ with app.app_context():
                     _plog.error("PUSH LIB: background install failed: %s", _e2)
             _th.Thread(target=_bg_install, daemon=True).start()
         except Exception as _pe:
-            _plog.error("PUSH LIB: AUTO-INSTALL FAILED — установите вручную: pip install pywebpush | %s", _pe)
+            _plog.error("PUSH LIB: AUTO-INSTALL FAILED — installeer handmatig: pip install pywebpush | %s", _pe)
     # ── Контроль конфигурации уведомлений («бетон»: сбои видны сразу) ──
     try:
         from models import User, PushSubscription
@@ -653,7 +655,7 @@ with app.app_context():
             User.is_active_user == False,
             User.role.in_(('admin', 'director', 'technician'))).all()
         for _u in _inactive:
-            _nlog.warning("NOTIFY CFG WARNING: staff %s (role=%s) is INACTIVE — уведомления ему НЕ создадутся",
+            _nlog.warning("NOTIFY CFG WARNING: staff %s (role=%s) is INACTIVE — er worden GEEN meldingen voor hem aangemaakt",
                           _u.username, _u.role)
         _sub_n = PushSubscription.query.count()
         _nlog.warning("NOTIFY CFG: push subscriptions = %s", _sub_n)
@@ -691,9 +693,9 @@ with app.app_context():
                     rows = []
                     for _u in User.query.filter(User.is_active_user == True).all():
                         _lang = _user_language(_u.id)
-                        _nn = _notes.get('ru' if _lang == 'ru' else 'nl') or _notes.get('ru') or []
-                        _title = ('Обновление программы ' if _lang == 'ru' else 'Programma-update ') + _ver
-                        _msg = (': ' if _lang == 'ru' else ': ') + ' '.join(_nn)
+                        _nn = _notes.get('nl') or _notes.get('ru') or []
+                        _title = 'Programma-update ' + _ver
+                        _msg = ': ' + ' '.join(_nn)
                         rows.append({'user_id': _u.id, 'title': _title, 'message': _msg,
                                      'type': 'update', 'link': '/settings'})
                     if rows:
@@ -867,40 +869,14 @@ def _bootstrap_password(env_key):
 
 
 def get_current_locale():
-    """Язык: сессия > preferred_language > nl. Русский — только владелец.
+    """Язык интерфейса — только нидерландский (решение владельца 2026-11-28).
 
-    ВАЖНО: фоновые задачи (maintenance_jobs, рассылки, push) вызывают `_()`
-    БЕЗ запроса — `session` и `current_user` там недоступны и падают с
-    «Working outside of request context». Поэтому весь доступ к ним закрыт
-    проверкой has_request_context().
+    Русский язык из программы вырезан целиком: нет локали `ru`, нет
+    переключателя языка. Поэтому функция просто возвращает 'nl' — и фоновым
+    задачам больше не нужен контекст запроса (раньше здесь лезли в `session`
+    и падали с «Working outside of request context»).
     """
-    from flask import has_request_context
-    if not has_request_context():
-        return 'nl'
-    lang = session.get('lang')
-    if lang not in ('nl', 'ru'):
-        lang = None
-    if lang == 'ru':
-        try:
-            from security import is_owner_user
-            if not is_owner_user():
-                lang = None
-        except Exception:
-            lang = None
-    if not lang:
-        try:
-            if current_user.is_authenticated:
-                pl = getattr(current_user, 'preferred_language', None)
-                if pl == 'ru':
-                    from security import is_owner_user
-                    if is_owner_user():
-                        return 'ru'
-                elif pl == 'nl':
-                    return 'nl'
-        except Exception:
-            pass
-        return 'nl'
-    return lang
+    return 'nl'
 
 babel = Babel(app, locale_selector=get_current_locale)
 
@@ -946,26 +922,56 @@ def license_page():
                            ok_msg=ok_msg, payload=payload)
 
 
+_BG_RUNNING = {}
+
+
+def _bg_job(fn, name):
+    """Запустить фоновую задачу в отдельном потоке, по одному экземпляру за раз.
+
+    Используется из before_request: обслуживание (бэкап, очистка, напоминания)
+    не должно задерживать HTTP-ответ. Повторный вызов, пока предыдущий ещё
+    работает, просто пропускается.
+    """
+    import threading
+
+    def _run():
+        try:
+            fn()
+        except Exception as _e:
+            print(f'BG JOB {name} ERROR: {_e}')
+        finally:
+            _BG_RUNNING.pop(name, None)
+
+    if _BG_RUNNING.get(name):
+        return
+    _BG_RUNNING[name] = True
+    try:
+        threading.Thread(target=_run, name='bg-' + name, daemon=True).start()
+    except Exception:
+        _BG_RUNNING.pop(name, None)
+
+
 @app.before_request
 def before_request():
     g._req_start = time.time()
-    # Ежедневный бэкап в 23:59
-    try:
-        maybe_evening_backup()
-    except Exception as _be:
-        print(f'EVENING BACKUP SKIP: {_be}')
-    # Самоочистка (старые логи/уведомления, VACUUM) — раз в сутки в свой час
+    # Фоновые обслуживания НЕ должны тормозить запрос: раньше бэкап (копия
+    # всей БД), автоочистка (DELETE + VACUUM) и напоминания планирования
+    # выполнялись СИНХРОННО в before_request — тот запрос, на который они
+    # попали, мог висеть секунды. Теперь — в фоновый поток, по одному
+    # экземпляру каждой задачи за раз.
+    _bg_job(maybe_evening_backup, 'evening_backup')
     try:
         from maintenance_jobs import maybe_auto_cleanup
-        maybe_auto_cleanup()
-    except Exception as _ce:
-        print(f'AUTO CLEANUP SKIP: {_ce}')
-    # Напоминания планирования (отгрузки завтра, просрочки) — раз в сутки в 7:00
+    except Exception:
+        maybe_auto_cleanup = None
+    if maybe_auto_cleanup:
+        _bg_job(maybe_auto_cleanup, 'auto_cleanup')
     try:
         from maintenance_jobs import maybe_planning_reminders
-        maybe_planning_reminders()
-    except Exception as _pe:
-        print(f'PLANNING REMINDERS SKIP: {_pe}')
+    except Exception:
+        maybe_planning_reminders = None
+    if maybe_planning_reminders:
+        _bg_job(maybe_planning_reminders, 'planning_reminders')
     # Лицензия: без ключа — только /license, /static (проверка кешируется —
     # раньше файл читался и парсился на КАЖДОМ запросе)
     if request.endpoint not in ('license_page', 'static') and not (request.path or '').startswith('/static'):
@@ -979,16 +985,9 @@ def before_request():
             return redirect(url_for('license_page'))
     if 'lang' not in session:
         session['lang'] = 'nl'
-    g.lang = session.get('lang', 'ru')
-    # Русский в переключателе — только владельцу; остальным — только NL
-    try:
-        from security import is_owner_user
-        if current_user.is_authenticated and is_owner_user():
-            g.LANGUAGES = LANGUAGES
-        else:
-            g.LANGUAGES = {'nl': 'Nederlands'}
-    except Exception:
-        g.LANGUAGES = {'nl': 'Nederlands'}
+    g.lang = 'nl'
+    # Язык интерфейса — только нидерландский; переключателя больше нет
+    g.LANGUAGES = LANGUAGES
 
     # Auto-fix admin role (role-switcher corruption)
     if current_user.is_authenticated and current_user.username == 'admin' and current_user.role != 'admin':
@@ -1288,22 +1287,12 @@ def offline_queue_response(response):
 
 @app.route('/set_language/<lang>')
 def set_language(lang):
-    if lang == 'ru':
-        try:
-            from security import is_owner_user
-            if not is_owner_user():
-                return redirect(request.referrer or url_for('index'))
-        except Exception:
-            return redirect(request.referrer or url_for('index'))
-    if lang in LANGUAGES:
-        session['lang'] = lang
-        session.modified = True
-        try:
-            if current_user.is_authenticated and isinstance(getattr(current_user, 'id', None), int):
-                current_user.preferred_language = lang
-                db.session.commit()
-        except Exception:
-            db.session.rollback()
+    """Заглушка: в программе только нидерландский, переключатель языка убран.
+
+    Маршрут сохранён, чтобы не ломать существующие ссылки и списки `allowed`.
+    """
+    session['lang'] = 'nl'
+    session.modified = True
     return redirect(request.referrer or url_for('index'))
 
 @app.route('/reset-role')

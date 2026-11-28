@@ -112,7 +112,7 @@ def work_report_new(fault_id):
         # Статус заявки НЕ меняем при сохранении рапорта/фото.
         # Отметка «Решено» ставится только кнопкой Resolve самим механиком.
 
-        log_audit('create', 'work_report', wr.id, f'Отчёт по поломке #{f.id}: {f.title} ({wr.time_spent_hours}ч)')
+        log_audit('create', 'work_report', wr.id, f'Rapport bij storing #{f.id}: {f.title} ({wr.time_spent_hours}u)')
         add_work_report(f"{_('Work report')}: #{f.id} {f.title} ({wr.time_spent_hours}h)")
         flash(_('Work report created'), 'success')
         return redirect(url_for('faults.fault_detail', fault_id=f.id))
@@ -160,7 +160,7 @@ def work_report_edit(fault_id, report_id):
         except (ValueError, KeyError, TypeError):
             db.session.rollback()
 
-        log_audit('update', 'work_report', wr.id, f'Отчёт по поломке #{f.id}: {f.title}')
+        log_audit('update', 'work_report', wr.id, f'Rapport bij storing #{f.id}: {f.title}')
         flash(_('Work report updated'), 'success')
         return redirect(url_for('faults.fault_detail', fault_id=f.id))
 

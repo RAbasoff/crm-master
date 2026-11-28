@@ -220,7 +220,7 @@ def apply_update() -> dict:
 
     if not is_newer(remote['version'], local) and remote['version']:
         # Всё равно можно обновиться до последнего коммита, если просят force
-        result['message'] = f'Уже последняя версия ({local}). Коммит GitHub: {remote["sha"]}'
+        result['message'] = f'Al de laatste versie ({local}). GitHub-commit: {remote["sha"]}'
         result['ok'] = True
         result['skipped'] = True
         return result
@@ -238,7 +238,7 @@ def apply_update() -> dict:
             if p.returncode == 0:
                 result['ok'] = True
                 result['method'] = 'git'
-                result['message'] = 'Код обновлён через git pull'
+                result['message'] = 'Code bijgewerkt via git pull'
                 result['local_version'] = get_local_version()
                 return result
             log(f'git pull failed: {p.stderr}')
@@ -251,27 +251,27 @@ def apply_update() -> dict:
         zp = _download_zip(tmp)
         if not zp or not zp.exists():
             result['message'] = (
-                'Не удалось скачать обновление. Проверьте интернет и GITHUB_TOKEN '
-                '(для приватного репозитория).'
+                'Update niet kunnen downloaden. Controleer internet en GITHUB_TOKEN '
+                '(voor een privé-repository).'
             )
             return result
         try:
             with zipfile.ZipFile(zp, 'r') as zf:
                 zf.extractall(tmp / 'src')
         except Exception as e:
-            result['message'] = f'Архив повреждён: {e}'
+            result['message'] = f'Archief beschadigd: {e}'
             return result
         # GitHub zipball: папка user-repo-sha/
         roots = [p for p in (tmp / 'src').iterdir() if p.is_dir()]
         if not roots:
-            result['message'] = 'Пустой архив обновления'
+            result['message'] = 'Leeg update-archief'
             return result
         src_root = roots[0]
         n = _copy_code_from(src_root, APP_ROOT)
         result['ok'] = True
         result['method'] = 'zip'
         result['files'] = n
-        result['message'] = f'Обновлено файлов: {n}'
+        result['message'] = f'Bijgewerkte bestanden: {n}'
         result['local_version'] = get_local_version()
         log(result['message'])
         return result
@@ -279,8 +279,8 @@ def apply_update() -> dict:
 
 def restart_hint() -> str:
     return (
-        'Перезапустите службу / python run_server.py, '
-        'или на PythonAnywhere: touch wsgi.py'
+        'Start de dienst opnieuw / python run_server.py, '
+        'of op PythonAnywhere: touch wsgi.py'
     )
 
 

@@ -18,7 +18,7 @@ bp = Blueprint('tool_wear', __name__)
 @login_required
 def tool_wear_page():
     tools = ToolWear.query.order_by(ToolWear.machine_name).all()
-    default_machines = ['VULBUS 1', 'VULBUS 2', 'Lift Seydelmann', 'Станок BOLDT']
+    default_machines = ['VULBUS 1', 'VULBUS 2', 'Lift Seydelmann', 'Machine BOLDT']
     if not tools:
         for m in default_machines:
             t = ToolWear(machine_name=m, tool_name='Knives / Cutter', cycle_days=14,
@@ -48,7 +48,7 @@ def tool_wear_page():
 @role_required('admin', 'director')
 def tool_wear_add():
     machine_name = request.form.get('machine_name', '').strip()
-    tool_name = request.form.get('tool_name', '').strip() or 'Ножи / Фреза'
+    tool_name = request.form.get('tool_name', '').strip() or 'Messen / Frees'
     cycle_days = safe_int(request.form.get('cycle_days'), 14)
     if machine_name:
         t = ToolWear(machine_name=machine_name, tool_name=tool_name, cycle_days=cycle_days,

@@ -295,50 +295,50 @@ def stats_export():
     if format_type == 'txt':
         lines = []
         lines.append('=' * 60)
-        lines.append('СТАТИСТИКА — CRM МАСТЕРСКАЯ')
-        lines.append(f'Период: {stats["period"]}')
-        lines.append(f'Дата: {stats["date"]}')
+        lines.append('STATISTIEK — CRM WERKPLAATS')
+        lines.append(f'Periode: {stats["period"]}')
+        lines.append(f'Datum: {stats["date"]}')
         lines.append('=' * 60)
         lines.append('')
-        lines.append('--- ЗАЯВКИ О НЕИСПРАВНОСТИ ---')
-        lines.append(f'Всего: {stats["faults"]["total"]}')
-        lines.append(f'За период: {stats["faults"]["period"]}')
-        lines.append(f'Открытых: {stats["faults"]["open"]}')
-        lines.append(f'Решённых: {stats["faults"]["resolved"]}')
-        lines.append(f'Критичных: {stats["faults"]["critical"]}')
+        lines.append('--- STORINGSMELDINGEN ---')
+        lines.append(f'Totaal: {stats["faults"]["total"]}')
+        lines.append(f'In periode: {stats["faults"]["period"]}')
+        lines.append(f'Open: {stats["faults"]["open"]}')
+        lines.append(f'Opgelost: {stats["faults"]["resolved"]}')
+        lines.append(f'Kritiek: {stats["faults"]["critical"]}')
         lines.append('')
-        lines.append('По приоритету:')
+        lines.append('Per prioriteit:')
         for p, c in by_priority:
             lines.append(f'  {p}: {c}')
         lines.append('')
-        lines.append('Топ станков по заявкам:')
+        lines.append('Top machines per meldingen:')
         for name, cnt in top_machines:
             lines.append(f'  {name}: {cnt}')
         lines.append('')
-        lines.append('--- СКЛАД ---')
-        lines.append(f'Всего позиций: {stats["warehouse"]["total"]}')
-        lines.append(f'Низкий запас: {stats["warehouse"]["low_stock"]}')
-        lines.append(f'Приход за период: {stats["warehouse"]["incoming"]}')
-        lines.append(f'Расход за период: {stats["warehouse"]["outgoing"]}')
+        lines.append('--- VOORRAAD ---')
+        lines.append(f'Totaal artikelen: {stats["warehouse"]["total"]}')
+        lines.append(f'Lage voorraad: {stats["warehouse"]["low_stock"]}')
+        lines.append(f'Invoer in periode: {stats["warehouse"]["incoming"]}')
+        lines.append(f'Uitvoer in periode: {stats["warehouse"]["outgoing"]}')
         lines.append('')
-        lines.append('--- TWO (НАРЯДЫ) ---')
-        lines.append(f'Всего: {stats["two"]["total"]}')
-        lines.append(f'Активных: {stats["two"]["active"]}')
-        lines.append(f'Завершённых: {stats["two"]["completed"]}')
+        lines.append('--- TWO (WERKORDERS) ---')
+        lines.append(f'Totaal: {stats["two"]["total"]}')
+        lines.append(f'Actief: {stats["two"]["active"]}')
+        lines.append(f'Voltooid: {stats["two"]["completed"]}')
         lines.append('')
-        lines.append('--- ПОЛЬЗОВАТЕЛИ ---')
-        lines.append(f'Активных: {stats["users"]["total"]}')
+        lines.append('--- GEBRUIKERS ---')
+        lines.append(f'Actief: {stats["users"]["total"]}')
         lines.append('')
-        lines.append('--- ОТЧЁТ ПО СТАНКАМ ---')
-        lines.append(f'Всего станков: {len(machine_data)}')
+        lines.append('--- MACHINERAPPORT ---')
+        lines.append(f'Totaal machines: {len(machine_data)}')
         lines.append('')
-        lines.append(f'{"Станок":<25} {"Тип":<15} {"Отдел":<15} {"Всего":>6} {"Период":>7} {"Откр":>5} {"Крит":>5}')
+        lines.append(f'{"Machine":<25} {"Type":<15} {"Afdeling":<15} {"Totaal":>6} {"Periode":>7} {"Open":>5} {"Krt":>5}')
         lines.append('-' * 80)
         for m in machine_data:
             lines.append(f'{m["name"]:<25} {m["type"]:<15} {m["section"]:<15} {m["total"]:>6} {m["period"]:>7} {m["open"]:>5} {m["critical"]:>5}')
         lines.append('')
         lines.append('=' * 60)
-        lines.append('ProMaster CRM - TechnicheDienst — Статистика')
+        lines.append('ProMaster CRM - TechnicheDienst — Statistiek')
         
         from flask import Response
         return Response('\n'.join(lines), mimetype='text/plain',
@@ -349,31 +349,31 @@ def stats_export():
         import csv, io
         output = io.StringIO()
         writer = csv.writer(output)
-        writer.writerow(['ProMaster CRM - TechnicheDienst — Статистика', stats['period'], stats['date']])
+        writer.writerow(['ProMaster CRM - TechnicheDienst — Statistiek', stats['period'], stats['date']])
         writer.writerow([])
-        writer.writerow(['ЗАЯВКИ', 'Количество'])
-        writer.writerow(['Всего', stats['faults']['total']])
-        writer.writerow(['За период', stats['faults']['period']])
-        writer.writerow(['Открытых', stats['faults']['open']])
-        writer.writerow(['Решённых', stats['faults']['resolved']])
-        writer.writerow(['Критичных', stats['faults']['critical']])
+        writer.writerow(['MELDINGEN', 'Aantal'])
+        writer.writerow(['Totaal', stats['faults']['total']])
+        writer.writerow(['In periode', stats['faults']['period']])
+        writer.writerow(['Open', stats['faults']['open']])
+        writer.writerow(['Opgelost', stats['faults']['resolved']])
+        writer.writerow(['Kritiek', stats['faults']['critical']])
         writer.writerow([])
-        writer.writerow(['Приоритет', 'Количество'])
+        writer.writerow(['Prioriteit', 'Aantal'])
         for p, c in by_priority:
             writer.writerow([p, c])
         writer.writerow([])
-        writer.writerow(['Станок', 'Заявок'])
+        writer.writerow(['Machine', 'Meldingen'])
         for name, cnt in top_machines:
             writer.writerow([name, cnt])
         writer.writerow([])
-        writer.writerow(['СКЛАД', 'Количество'])
-        writer.writerow(['Всего позиций', stats['warehouse']['total']])
-        writer.writerow(['Низкий запас', stats['warehouse']['low_stock']])
-        writer.writerow(['Приход', stats['warehouse']['incoming']])
-        writer.writerow(['Расход', stats['warehouse']['outgoing']])
+        writer.writerow(['VOORRAAD', 'Aantal'])
+        writer.writerow(['Totaal artikelen', stats['warehouse']['total']])
+        writer.writerow(['Lage voorraad', stats['warehouse']['low_stock']])
+        writer.writerow(['Invoer', stats['warehouse']['incoming']])
+        writer.writerow(['Uitvoer', stats['warehouse']['outgoing']])
         writer.writerow([])
-        writer.writerow(['ОТЧЁТ ПО СТАНКАМ'])
-        writer.writerow(['Станок', 'Тип', 'Серийный номер', 'Отдел', 'Всего заявок', 'За период', 'Открытых', 'Критичных'])
+        writer.writerow(['MACHINERAPPORT'])
+        writer.writerow(['Machine', 'Type', 'Serienummer', 'Afdeling', 'Totaal meldingen', 'In periode', 'Open', 'Kritiek'])
         for m in machine_data:
             writer.writerow([m['name'], m['type'], m['serial'], m['section'], m['total'], m['period'], m['open'], m['critical']])
         output.seek(0)
@@ -387,7 +387,7 @@ def stats_export():
         from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
         wb = Workbook()
         ws = wb.active
-        ws.title = 'Статистика'
+        ws.title = 'Statistiek'
         
         header_fill = PatternFill(start_color='2C3E50', end_color='2C3E50', fill_type='solid')
         header_font = Font(bold=True, color='FFFFFF', size=11)
@@ -395,23 +395,23 @@ def stats_export():
         section_font = Font(bold=True, size=12, color='2C3E50')
         thin_border = Border(left=Side(style='thin'), right=Side(style='thin'), top=Side(style='thin'), bottom=Side(style='thin'))
         
-        ws['A1'] = 'Статистика — ProMaster CRM - TechnicheDienst'
+        ws['A1'] = 'Statistiek — ProMaster CRM - TechnicheDienst'
         ws['A1'].font = title_font
-        ws['A2'] = f'Период: {stats["period"]}'
-        ws['A3'] = f'Дата: {stats["date"]}'
+        ws['A2'] = f'Periode: {stats["period"]}'
+        ws['A3'] = f'Datum: {stats["date"]}'
         
         row = 5
-        ws.cell(row=row, column=1, value='ЗАЯВКИ О НЕИСПРАВНОСТИ').font = section_font
+        ws.cell(row=row, column=1, value='STORINGSMELDINGEN').font = section_font
         row += 1
-        for label, val in [('Всего', stats['faults']['total']), ('За период', stats['faults']['period']),
-                           ('Открытых', stats['faults']['open']), ('Решённых', stats['faults']['resolved']),
-                           ('Критичных', stats['faults']['critical'])]:
+        for label, val in [('Totaal', stats['faults']['total']), ('In periode', stats['faults']['period']),
+                           ('Open', stats['faults']['open']), ('Opgelost', stats['faults']['resolved']),
+                           ('Kritiek', stats['faults']['critical'])]:
             ws.cell(row=row, column=1, value=label).border = thin_border
             ws.cell(row=row, column=2, value=val).border = thin_border
             row += 1
         
         row += 1
-        ws.cell(row=row, column=1, value='По приоритету').font = section_font
+        ws.cell(row=row, column=1, value='Per prioriteit').font = section_font
         row += 1
         for p, c in by_priority:
             ws.cell(row=row, column=1, value=p).border = thin_border
@@ -419,7 +419,7 @@ def stats_export():
             row += 1
         
         row += 1
-        ws.cell(row=row, column=1, value='Топ станков').font = section_font
+        ws.cell(row=row, column=1, value='Top machines').font = section_font
         row += 1
         for name, cnt in top_machines:
             ws.cell(row=row, column=1, value=name).border = thin_border
@@ -427,18 +427,18 @@ def stats_export():
             row += 1
         
         row += 1
-        ws.cell(row=row, column=1, value='СКЛАД').font = section_font
+        ws.cell(row=row, column=1, value='VOORRAAD').font = section_font
         row += 1
-        for label, val in [('Всего позиций', stats['warehouse']['total']), ('Низкий запас', stats['warehouse']['low_stock']),
-                           ('Приход', stats['warehouse']['incoming']), ('Расход', stats['warehouse']['outgoing'])]:
+        for label, val in [('Totaal artikelen', stats['warehouse']['total']), ('Lage voorraad', stats['warehouse']['low_stock']),
+                           ('Invoer', stats['warehouse']['incoming']), ('Uitvoer', stats['warehouse']['outgoing'])]:
             ws.cell(row=row, column=1, value=label).border = thin_border
             ws.cell(row=row, column=2, value=val).border = thin_border
             row += 1
         
         row += 1
-        ws.cell(row=row, column=1, value='ОТЧЁТ ПО СТАНКАМ').font = section_font
+        ws.cell(row=row, column=1, value='MACHINERAPPORT').font = section_font
         row += 1
-        machine_headers = ['Станок', 'Тип', 'Серийный номер', 'Отдел', 'Всего заявок', 'За период', 'Открытых', 'Критичных']
+        machine_headers = ['Machine', 'Type', 'Serienummer', 'Afdeling', 'Totaal meldingen', 'In periode', 'Open', 'Kritiek']
         for col, h in enumerate(machine_headers, 1):
             cell = ws.cell(row=row, column=col, value=h)
             cell.fill = header_fill
@@ -472,44 +472,44 @@ def stats_export():
         from docx import Document
         from docx.shared import Pt, RGBColor
         doc = Document()
-        doc.add_heading('Статистика — ProMaster CRM - TechnicheDienst', level=1)
-        doc.add_paragraph(f'Период: {stats["period"]}')
-        doc.add_paragraph(f'Дата: {stats["date"]}')
+        doc.add_heading('Statistiek — ProMaster CRM - TechnicheDienst', level=1)
+        doc.add_paragraph(f'Periode: {stats["period"]}')
+        doc.add_paragraph(f'Datum: {stats["date"]}')
         
-        doc.add_heading('Заявки о неисправности', level=2)
+        doc.add_heading('Storingsmeldingen', level=2)
         table = doc.add_table(rows=6, cols=2)
         table.style = 'Light Grid Accent 1'
-        table.rows[0].cells[0].text = 'Показатель'
-        table.rows[0].cells[1].text = 'Количество'
-        for i, (label, val) in enumerate([('Всего', stats['faults']['total']), ('За период', stats['faults']['period']),
-                                           ('Открытых', stats['faults']['open']), ('Решённых', stats['faults']['resolved']),
-                                           ('Критичных', stats['faults']['critical'])], 1):
+        table.rows[0].cells[0].text = 'Kenmerk'
+        table.rows[0].cells[1].text = 'Aantal'
+        for i, (label, val) in enumerate([('Totaal', stats['faults']['total']), ('In periode', stats['faults']['period']),
+                                           ('Open', stats['faults']['open']), ('Opgelost', stats['faults']['resolved']),
+                                           ('Kritiek', stats['faults']['critical'])], 1):
             table.rows[i].cells[0].text = label
             table.rows[i].cells[1].text = str(val)
         
-        doc.add_heading('Топ станков по заявкам', level=2)
+        doc.add_heading('Top machines per meldingen', level=2)
         table2 = doc.add_table(rows=len(top_machines)+1, cols=2)
         table2.style = 'Light Grid Accent 1'
-        table2.rows[0].cells[0].text = 'Станок'
-        table2.rows[0].cells[1].text = 'Заявок'
+        table2.rows[0].cells[0].text = 'Machine'
+        table2.rows[0].cells[1].text = 'Meldingen'
         for i, (name, cnt) in enumerate(top_machines, 1):
             table2.rows[i].cells[0].text = name
             table2.rows[i].cells[1].text = str(cnt)
         
-        doc.add_heading('Склад', level=2)
+        doc.add_heading('Voorraad', level=2)
         table3 = doc.add_table(rows=5, cols=2)
         table3.style = 'Light Grid Accent 1'
-        table3.rows[0].cells[0].text = 'Показатель'
-        table3.rows[0].cells[1].text = 'Количество'
-        for i, (label, val) in enumerate([('Всего позиций', stats['warehouse']['total']), ('Низкий запас', stats['warehouse']['low_stock']),
-                                           ('Приход', stats['warehouse']['incoming']), ('Расход', stats['warehouse']['outgoing'])], 1):
+        table3.rows[0].cells[0].text = 'Kenmerk'
+        table3.rows[0].cells[1].text = 'Aantal'
+        for i, (label, val) in enumerate([('Totaal artikelen', stats['warehouse']['total']), ('Lage voorraad', stats['warehouse']['low_stock']),
+                                           ('Invoer', stats['warehouse']['incoming']), ('Uitvoer', stats['warehouse']['outgoing'])], 1):
             table3.rows[i].cells[0].text = label
             table3.rows[i].cells[1].text = str(val)
         
-        doc.add_heading('Отчёт по станкам', level=2)
+        doc.add_heading('Machinerapport', level=2)
         table5 = doc.add_table(rows=len(machine_data)+1, cols=8)
         table5.style = 'Light Grid Accent 1'
-        for i, h in enumerate(['Станок', 'Тип', 'Серийный номер', 'Отдел', 'Всего', 'Период', 'Открытых', 'Критичных']):
+        for i, h in enumerate(['Machine', 'Type', 'Serienummer', 'Afdeling', 'Totaal', 'Periode', 'Open', 'Kritiek']):
             table5.rows[0].cells[i].text = h
         for i, m in enumerate(machine_data, 1):
             table5.rows[i].cells[0].text = m['name']
@@ -545,7 +545,7 @@ def stats_export():
             def header(self):
                 fn = 'AppFont' if unicode_font else 'Helvetica'
                 self.set_font(fn, 'B', 14)
-                self.cell(0, 8, pdf_text('Статистика — ProMaster CRM - TechnicheDienst'), new_x='LMARGIN', new_y='NEXT')
+                self.cell(0, 8, pdf_text('Statistiek — ProMaster CRM - TechnicheDienst'), new_x='LMARGIN', new_y='NEXT')
                 self.set_font(fn, '', 9)
                 self.cell(0, 5, pdf_text(f'{stats["period"]} | {stats["date"]}'), new_x='LMARGIN', new_y='NEXT')
                 self.ln(2)
@@ -600,34 +600,34 @@ def stats_export():
                 pdf.ln()
             pdf.ln(2)
 
-        section('Заявки о неисправности')
+        section('Storingsmeldingen')
         kv_table([
-            ('Всего', stats['faults']['total']),
-            ('За период', stats['faults']['period']),
-            ('Открытых', stats['faults']['open']),
-            ('Решённых', stats['faults']['resolved']),
-            ('Критичных', stats['faults']['critical']),
+            ('Totaal', stats['faults']['total']),
+            ('In periode', stats['faults']['period']),
+            ('Open', stats['faults']['open']),
+            ('Opgelost', stats['faults']['resolved']),
+            ('Kritiek', stats['faults']['critical']),
         ])
-        section('По приоритету')
-        data_table(['Приоритет', 'Количество'], [(str(p), str(c)) for p, c in by_priority], [80, 40])
-        section('Топ станков по заявкам')
-        data_table(['Станок', 'Заявок'], [(str(n), str(c)) for n, c in top_machines], [120, 40])
-        section('Склад')
+        section('Per prioriteit')
+        data_table(['Prioriteit', 'Aantal'], [(str(p), str(c)) for p, c in by_priority], [80, 40])
+        section('Top machines per meldingen')
+        data_table(['Machine', 'Meldingen'], [(str(n), str(c)) for n, c in top_machines], [120, 40])
+        section('Voorraad')
         kv_table([
-            ('Всего позиций', stats['warehouse']['total']),
-            ('Низкий запас', stats['warehouse']['low_stock']),
-            ('Приход', stats['warehouse']['incoming']),
-            ('Расход', stats['warehouse']['outgoing']),
+            ('Totaal artikelen', stats['warehouse']['total']),
+            ('Lage voorraad', stats['warehouse']['low_stock']),
+            ('Invoer', stats['warehouse']['incoming']),
+            ('Uitvoer', stats['warehouse']['outgoing']),
         ])
-        section('TWO (наряды)')
+        section('TWO (werkorders)')
         kv_table([
-            ('Всего', stats['two']['total']),
-            ('Активных', stats['two']['active']),
-            ('Завершённых', stats['two']['completed']),
+            ('Totaal', stats['two']['total']),
+            ('Actief', stats['two']['active']),
+            ('Voltooid', stats['two']['completed']),
         ])
-        section('Отчёт по станкам')
+        section('Machinerapport')
         data_table(
-            ['Станок', 'Тип', 'Отдел', 'Всего', 'Период', 'Открытых', 'Критичных'],
+            ['Machine', 'Type', 'Afdeling', 'Totaal', 'Periode', 'Open', 'Kritiek'],
             [(m['name'], m['type'], m['section'], str(m['total']), str(m['period']),
               str(m['open']), str(m['critical'])) for m in machine_data],
             [55, 35, 40, 25, 25, 30, 30],

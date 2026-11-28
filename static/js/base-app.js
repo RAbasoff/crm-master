@@ -537,47 +537,39 @@ function __T(k) { return (window.__BOOT && window.__BOOT.T && window.__BOOT.T[k]
                     }, function () { refreshPushBtn(false); });
             } else {
                 // Автоподписка для всех, кому приходят уведомления (правило
-                // владельца 2026-11-26). Apple разрешает показ системного диалога
-                // ТОЛЬКО из-под касания («Notification prompting can only be done
-                // from a user gesture») — поэтому на iOS: запрос по ПЕРВОМУ
-                // касанию в любом месте экрана (кнопку искать не нужно).
-                // Android/desktop — запрос сразу при входе. Один раз на устройство.
+                // владельца 2026-11-26, усилено 2026-11-28: без флага
+                // «спросили один раз на устройство» — теперь пробуем при
+                // КАЖДОМ входе, пока подписки нет). Apple разрешает показ
+                // системного диалога ТОЛЬКО из-под касания («Notification
+                // prompting can only be done from a user gesture») — поэтому
+                // на iOS: запрос по ПЕРВОМУ касанию в любом месте экрана.
+                // Android/desktop — запрос сразу при входе.
                 var _isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
                     (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-                var _asked = null;
-                try { _asked = localStorage.getItem('push_autoask'); } catch (e) {}
-                if (Notification.permission === 'default' && !_asked) {
-                    try { localStorage.setItem('push_autoask', String(Date.now())); } catch (e) {}
-                    var _doAsk = function () {
-                        try {
-                            Notification.requestPermission().then(function (perm) {
-                                if (perm === 'granted') {
-                                    subscribeNow().then(function () {
-                                        refreshPushBtn(true);
-                                        showToast('✓ ' + __T('Notifications enabled'));
-                                    }, function () { refreshPushBtn(false); });
-                                } else {
-                                    refreshPushBtn(false);
-                                }
-                            }, function () { refreshPushBtn(false); });
-                        } catch (e) { refreshPushBtn(false); }
-                    };
-                    if (!_isIOS) {
-                        _doAsk();
-                    } else {
-                        var _askOnce = function () {
-                            document.removeEventListener('click', _askOnce, true);
-                            document.removeEventListener('touchend', _askOnce, true);
-                            _doAsk();
-                        };
-                        document.addEventListener('click', _askOnce, true);
-                        document.addEventListener('touchend', _askOnce, true);
-                    }
+                var _doAsk = function () {
+                    try {
+                        Notification.requestPermission().then(function (perm) {
+                            if (perm === 'granted') {
+                                subscribeNow().then(function () {
+                                    refreshPushBtn(true);
+                                    showToast('✓ ' + __T('Notifications enabled'));
+                                }, function () { refreshPushBtn(false); });
+                            } else {
+                                refreshPushBtn(false);
+                            }
+                        }, function () { refreshPushBtn(false); });
+                    } catch (e) { refreshPushBtn(false); }
+                };
+                if (!_isIOS) {
+                    _doAsk();
                 } else {
-                    navigator.serviceWorker.ready
-                        .then(function (reg) { return reg.pushManager.getSubscription(); })
-                        .then(function (sub) { refreshPushBtn(!sub); })
-                        .catch(function () { refreshPushBtn(false); });
+                    var _askOnce = function () {
+                        document.removeEventListener('click', _askOnce, true);
+                        document.removeEventListener('touchend', _askOnce, true);
+                        _doAsk();
+                    };
+                    document.addEventListener('click', _askOnce, true);
+                    document.addEventListener('touchend', _askOnce, true);
                 }
             }
         }
@@ -652,11 +644,11 @@ function __T(k) { return (window.__BOOT && window.__BOOT.T && window.__BOOT.T[k]
                     '<div style="flex:1"><strong>' + __T('Install ProMaster') + '</strong><br>' +
                     '<span style="opacity:.85">' +
                     (mode === 'android'
-                        ? 'Добавьте программу на рабочий стол — как обычное приложение.'
-                        : 'Safari → «Поделиться» → «На экран “Домой”»') +
+                        ? 'Voeg het programma toe aan je startscherm — als een gewone app.'
+                        : 'Safari → Delen → Op beginscherm') +
                     '</span></div>' +
                     '<button id="pwaInstallGo" style="background:#5b9cf6;color:#fff;border:none;' +
-                    'border-radius:10px;padding:9px 12px;font-weight:700;font-size:12px;cursor:pointer">Установить</button>' +
+                    'border-radius:10px;padding:9px 12px;font-weight:700;font-size:12px;cursor:pointer">Installeren</button>' +
                     '<button id="pwaInstallX" style="background:transparent;color:#aaa;border:none;' +
                     'font-size:18px;cursor:pointer;padding:4px 6px">×</button>';
                 document.body.appendChild(banner);
@@ -693,14 +685,14 @@ function __T(k) { return (window.__BOOT && window.__BOOT.T && window.__BOOT.T[k]
                     '<p style="color:#666;font-size:13px;text-align:center;margin-bottom:14px">' +
                     __T('The app will open from the icon like a normal app') + '</p>' +
                     '<ol style="margin:0 0 12px 18px;font-size:14px;line-height:1.7;color:#333">' +
-                    '<li>' + __T('Open the site in') + ' <strong>Safari</strong> (не Chrome)</li>' +
-                    '<li>Нажмите <strong>«Поделиться»</strong> <span style="font-size:16px">⬆️</span> внизу</li>' +
-                    '<li>' + __T('Choose') + ' <strong>«На экран “Домой”»</strong></li>' +
-                    '<li>Нажмите <strong>«Добавить»</strong></li>' +
+                    '<li>' + __T('Open the site in') + ' <strong>Safari</strong> (geen Chrome)</li>' +
+                    '<li>Tik onderaan op <strong>Delen</strong> <span style="font-size:16px">⬆️</span></li>' +
+                    '<li>' + __T('Choose') + ' <strong>Op beginscherm</strong></li>' +
+                    '<li>Tik op <strong>Toevoegen</strong></li>' +
                     '</ol>' +
                     '<p style="font-size:12px;color:#888;background:#f5f7fa;border-radius:10px;padding:10px;' +
                     'margin:0 0 14px">' + __T('After install open CRM from the icon') + ' <strong>ProMaster</strong> — ' +
-                    'полный экран, без адресной строки.</p>' +
+                    'volledig scherm, zonder adresbalk.</p>' +
                     '<button id="pwaIosOk" style="width:100%;background:#1a1a2e;color:#fff;border:none;' +
                     'border-radius:12px;padding:12px;font-size:15px;font-weight:700;cursor:pointer">' + __T('OK') + '</button>' +
                     '</div>';

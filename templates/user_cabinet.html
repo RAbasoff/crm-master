@@ -38,6 +38,7 @@
                 <select name="role">
                     <option value="user" {% if user.role == 'user' %}selected{% endif %}>user</option>
                     <option value="technician" {% if user.role == 'technician' %}selected{% endif %}>technician</option>
+                    <option value="planner" {% if user.role == 'planner' %}selected{% endif %}>planner</option>
                     <option value="director" {% if user.role == 'director' %}selected{% endif %}>director</option>
                     <option value="admin" {% if user.role == 'admin' %}selected{% endif %}>admin</option>
                 </select>

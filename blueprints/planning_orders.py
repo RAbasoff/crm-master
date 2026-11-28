@@ -1,0 +1,699 @@
+# -*- coding: utf-8 -*-
+"""planning_orders blueprint — заказ клиента и вся цепочка стадий.
+
+Правило владельца 2026-11-28 (Вариант А):
+  Заказ клиента (шапка + позиции 1..N, объём любой)
+    └─ позиция: продукт/вид/тип/ТИПЫ УПАКОВКИ/кол-во/дата отгрузки
+         ├─ Закупка сырья            (PlanPurchase.order_line_id)
+         ├─ Переработка  process     (PlanProduction, часы СТАНКА → нагрузка)
+         │    ║ ПАРАЛЛЕЛЬНО, то же окно:
+         │    ╚═ Ручная фасовка pack_manual — РАЗВЕТВЛЕНИЕ ПО ТИПУ УПАКОВКИ
+         │         machine_id=NULL, count_in_load=FALSE (нет двойного счёта),
+         │         people_count + people_hours (учёт труда)
+         ├─ Упаковка    pack         (CAVECO / ProSeal, последовательно)
+         ├─ Этикетирование label     (Oktopus MAX 1–4, последовательно)
+         └─ Отгрузка                 (PlanShipment.order_line_id)
+"""
+from datetime import date, datetime, timedelta
+
+from flask import (Blueprint, render_template, request, redirect, url_for,
+                   flash, jsonify)
+from flask_login import login_required, current_user
+from flask_babel import gettext as _
+
+from models import (db, PlanOrder, PlanOrderLine, PlanOrderLinePackaging,
+                    PackagingType, PlanPurchase, PlanProduction, PlanShipment,
+                    Machine, Contractor, FaultReport, MaintenancePlan,
+                    now_local)
+from utils import (resolve_user_id, log_audit, role_required, safe_commit,
+                   safe_date, safe_float, safe_int, retry_unique_number)
+
+bp = Blueprint('planning_orders', __name__)
+
+ORDER_STATUSES = {
+    'planned': 'Gepland',
+    'confirmed': 'Bevestigd',
+    'in_progress': 'In behandeling',
+    'done': 'Afgerond',
+    'cancelled': 'Geannuleerd',
+}
+
+STAGE_LABELS = {
+    'process': 'Verwerking',
+    'pack_manual': 'Handmatig portioneren',
+    'pack': 'Verpakken',
+    'label': 'Etiketteren',
+}
+
+# Какие стадии идут в карту загрузки станка (часы станка).
+STAGE_IN_LOAD = ('process', 'pack', 'label')
+
+
+# ───────────────────────────── helpers ─────────────────────────────
+
+def _gen_order_no():
+    d = now_local().strftime('%Y%m%d')
+    prefix = f'KO-{d}-'
+
+    def _make():
+        like = prefix + '%'
+        max_n = 0
+        for (val,) in db.session.query(PlanOrder.order_no).filter(
+                PlanOrder.order_no.like(like)).all():
+            try:
+                max_n = max(max_n, int(str(val).rsplit('-', 1)[1]))
+            except Exception:
+                pass
+        return PlanOrder(order_no=f'{prefix}{max_n + 1:04d}', client_name='?')
+
+    return _make
+
+
+def _order_chain(line):
+    """Собрать всю цепочку позиции: закупки → стадии → отгрузки."""
+    purchases = PlanPurchase.query.filter_by(order_line_id=line.id).order_by(
+        PlanPurchase.planned_date.asc()).all()
+    stages = PlanProduction.query.filter_by(order_line_id=line.id).order_by(
+        PlanProduction.prod_date.asc(), PlanProduction.id.asc()).all()
+    shipments = PlanShipment.query.filter_by(order_line_id=line.id).order_by(
+        PlanShipment.ship_date.asc()).all()
+    return purchases, stages, shipments
+
+
+def _free_capacity(machine_id, day):
+    """Свободные часы станка на день = 16 ч − занято − недоступно (fault/to)."""
+    from blueprints.planning import DAY_CAPACITY_HOURS, _week_conflicts
+    if not machine_id:
+        return DAY_CAPACITY_HOURS
+    busy = (db.session.query(db.func.coalesce(db.func.sum(PlanProduction.hours), 0))
+            .filter(PlanProduction.machine_id == machine_id,
+                    PlanProduction.prod_date == day,
+                    PlanProduction.status.in_(['planned', 'done']),
+                    PlanProduction.count_in_load.isnot(False))
+            .scalar()) or 0
+    monday = day - timedelta(days=day.weekday())
+    try:
+        _day_tags, _alerts = _week_conflicts(monday)
+    except Exception:
+        _day_tags = {}
+    tags = (_day_tags.get(machine_id) or {}).get(day) or []
+    blocked = DAY_CAPACITY_HOURS * 0.5 if tags else 0  # окно недоступности ≈ смена
+    return max(0.0, float(DAY_CAPACITY_HOURS) - float(busy) - blocked)
+
+
+def _line_progress(line):
+    """Сколько закрыто по позиции: план/факт/брак/потери/выход %."""
+    purchases, stages, shipments = _order_chain(line)
+    planned = sum(float(s.qty or 0) for s in stages if s.stage == 'process')
+    done = sum(float(s.output_qty or s.qty or 0) for s in stages
+               if s.stage == 'process' and s.status == 'done')
+    defect = sum(float(s.defect_qty or 0) for s in stages)
+    writeoff = sum(float(s.writeoff_qty or 0) for s in stages)
+    ret = sum(float(s.return_qty or 0) for s in stages)
+    inp = sum(float(s.input_qty or 0) for s in stages if s.input_qty)
+    out = sum(float(s.output_qty or 0) for s in stages if s.output_qty)
+    yield_pct = (out / inp * 100.0) if inp > 0 else None
+    return {
+        'purchases': purchases, 'stages': stages, 'shipments': shipments,
+        'planned_qty': planned, 'done_qty': done,
+        'defect_qty': defect, 'writeoff_qty': writeoff, 'return_qty': ret,
+        'input_qty': inp, 'output_qty': out, 'yield_pct': yield_pct,
+    }
+
+
+def _deadline_risk(line, stages):
+    """Помещается ли план позиции в ёмкость станков до даты отгрузки.
+
+    Возвращает None (всё ок / нечего проверять) или dict:
+      need_hours — сколько часов стадий осталось запланировать;
+      free_hours — свободная ёмкость нужных станков от сегодня до ship_date;
+      short      — на сколько часов не хватает.
+    Правило владельца 2026-11-28: «заказы на грани срыва» должны быть видны.
+    """
+    if line.fulfilment == 'stock' or not line.ship_date:
+        return None
+    today = now_local().date()
+    ship = line.ship_date.date() if hasattr(line.ship_date, 'date') else line.ship_date
+    if ship < today:
+        return {'need_hours': 0.0, 'free_hours': 0.0, 'short': 0.0, 'overdue': True}
+    need = 0.0
+    machine_ids = set()
+    for s in stages:
+        if s.count_in_load is False:
+            continue
+        if s.status == 'cancelled':
+            continue
+        need += float(s.hours or 0)
+        if s.machine_id:
+            machine_ids.add(s.machine_id)
+    if not machine_ids:
+        return None
+    from blueprints.planning import DAY_CAPACITY_HOURS, _week_conflicts
+    free = 0.0
+    d = today
+    while d <= ship:
+        monday = d - timedelta(days=d.weekday())
+        try:
+            day_tags, _ = _week_conflicts(monday, monday + timedelta(days=6))
+        except Exception:
+            day_tags = {}
+        for mid in machine_ids:
+            avail = _free_capacity(mid, d)
+            free += avail
+        d += timedelta(days=1)
+    short = max(0.0, need - free)
+    return {'need_hours': round(need, 1), 'free_hours': round(free, 1),
+            'short': round(short, 1), 'overdue': False}
+
+
+# ───────────────────────────── заказы ─────────────────────────────
+
+@bp.route('/planning/orders')
+@login_required
+@role_required('admin', 'director', 'planner', 'technician')
+def order_list():
+    q = PlanOrder.query
+    f_client = (request.args.get('client') or '').strip()
+    if f_client:
+        q = q.filter(PlanOrder.client_name.ilike(f'%{f_client}%'))
+    f_status = (request.args.get('status') or '').strip()
+    if f_status in ORDER_STATUSES:
+        q = q.filter(PlanOrder.status == f_status)
+    f_from = safe_date(request.args.get('date_from'))
+    f_to = safe_date(request.args.get('date_to'))
+    if f_from:
+        d = f_from.date() if hasattr(f_from, 'date') else f_from
+        q = q.filter(PlanOrder.lines.any(PlanOrderLine.ship_date >= d))
+    if f_to:
+        d = f_to.date() if hasattr(f_to, 'date') else f_to
+        q = q.filter(PlanOrder.lines.any(PlanOrderLine.ship_date <= d))
+    orders = q.order_by(PlanOrder.created_at.desc()).limit(300).all()
+    return render_template('planning_orders.html', orders=orders,
+                           statuses=ORDER_STATUSES,
+                           f_client=f_client, f_status=f_status,
+                           f_from=f_from.strftime('%Y-%m-%d') if f_from else '',
+                           f_to=f_to.strftime('%Y-%m-%d') if f_to else '')
+
+
+@bp.route('/planning/orders/save', methods=['POST'])
+@login_required
+@role_required('admin', 'director', 'planner')
+def order_save():
+    oid = safe_int(request.form.get('id'))
+    if oid:
+        order = PlanOrder.query.get_or_404(oid)
+    else:
+        try:
+            order = retry_unique_number(_gen_order_no(), number_attr='order_no')
+        except RuntimeError:
+            flash(_('Save failed'), 'error')
+            return redirect(url_for('planning_orders.order_list'))
+        order.created_by = resolve_user_id()
+    order.client_name = (request.form.get('client_name') or '').strip() or '?'
+    order.contact = (request.form.get('contact') or '').strip()
+    order.notes = (request.form.get('notes') or '').strip()
+    st = (request.form.get('status') or '').strip()
+    if st in ORDER_STATUSES:
+        order.status = st
+    if not safe_commit():
+        flash(_('Save failed'), 'error')
+    else:
+        log_audit('create' if not oid else 'edit', 'plan_order', order.id, order.order_no)
+        flash(_('Saved') + f' {order.order_no}', 'success')
+        return redirect(url_for('planning_orders.order_detail', order_id=order.id))
+    return redirect(url_for('planning_orders.order_list'))
+
+
+@bp.route('/planning/orders/<int:order_id>')
+@login_required
+@role_required('admin', 'director', 'planner', 'technician')
+def order_detail(order_id):
+    order = PlanOrder.query.get_or_404(order_id)
+    chains = []
+    for line in order.lines:
+        p = _line_progress(line)
+        p['line'] = line
+        p['risk'] = _deadline_risk(line, p['stages'])
+        chains.append(p)
+    machines = Machine.query.order_by(Machine.name).all()
+    packagings = PackagingType.query.filter_by(is_active=True).order_by(
+        PackagingType.name).all()
+    contractors = Contractor.query.order_by(Contractor.company_name).all()
+    return render_template('planning_order_detail.html', order=order, chains=chains,
+                           machines=machines, packagings=packagings,
+                           contractors=contractors,
+                           today=now_local().date().isoformat(),
+                           statuses=ORDER_STATUSES, stage_labels=STAGE_LABELS)
+
+
+@bp.route('/planning/orders/<int:order_id>/status', methods=['POST'])
+@login_required
+@role_required('admin', 'director', 'planner')
+def order_status(order_id):
+    order = PlanOrder.query.get_or_404(order_id)
+    st = (request.form.get('status') or '').strip()
+    if st in ORDER_STATUSES:
+        order.status = st
+        if safe_commit():
+            log_audit('status', 'plan_order', order.id, f'{order.order_no} → {st}')
+            flash(_('Saved'), 'success')
+    return redirect(url_for('planning_orders.order_detail', order_id=order.id))
+
+
+@bp.route('/planning/orders/<int:order_id>/delete', methods=['POST'])
+@login_required
+@role_required('admin', 'director', 'planner')
+def order_delete(order_id):
+    order = PlanOrder.query.get_or_404(order_id)
+    no = order.order_no
+    db.session.delete(order)
+    if safe_commit():
+        log_audit('delete', 'plan_order', order_id, no)
+        flash(_('Deleted'), 'success')
+    else:
+        flash(_('Save failed'), 'error')
+    return redirect(url_for('planning_orders.order_list'))
+
+
+# ─────────────────────────── позиции заказа ───────────────────────────
+
+@bp.route('/planning/orders/<int:order_id>/line/save', methods=['POST'])
+@login_required
+@role_required('admin', 'director', 'planner')
+def line_save(order_id):
+    order = PlanOrder.query.get_or_404(order_id)
+    lid = safe_int(request.form.get('line_id'))
+    line = PlanOrderLine.query.get(lid) if lid else PlanOrderLine(order_id=order.id)
+    if line is None:
+        flash(_('Save failed'), 'error')
+        return redirect(url_for('planning_orders.order_detail', order_id=order.id))
+    line.article_code = (request.form.get('article_code') or '').strip()
+    line.article_name = (request.form.get('article_name') or '').strip() or line.article_code or '?'
+    line.product_kind = (request.form.get('product_kind') or '').strip()
+    line.product_type = (request.form.get('product_type') or '').strip()
+    line.qty = safe_float(request.form.get('qty'), 0) or 0
+    line.unit = (request.form.get('unit') or 'kg').strip()
+    d = safe_date(request.form.get('ship_date'))
+    line.ship_date = d.date() if hasattr(d, 'date') else d
+    line.fulfilment = 'stock' if request.form.get('fulfilment') == 'stock' else 'produce'
+    line.work_order = (request.form.get('work_order') or '').strip()
+    line.lot = (request.form.get('lot') or '').strip()
+    line.notes = (request.form.get('notes') or '').strip()
+    if not lid:
+        db.session.add(line)
+    if not safe_commit():
+        flash(_('Save failed'), 'error')
+    else:
+        log_audit('create' if not lid else 'edit', 'plan_order_line', line.id, line.article_name)
+        flash(_('Saved'), 'success')
+    return redirect(url_for('planning_orders.order_detail', order_id=order.id))
+
+
+@bp.route('/planning/orders/<int:order_id>/line/<int:line_id>/delete', methods=['POST'])
+@login_required
+@role_required('admin', 'director', 'planner')
+def line_delete(order_id, line_id):
+    line = PlanOrderLine.query.get_or_404(line_id)
+    db.session.delete(line)
+    if safe_commit():
+        log_audit('delete', 'plan_order_line', line_id, line.article_name)
+        flash(_('Deleted'), 'success')
+    return redirect(url_for('planning_orders.order_detail', order_id=order.id))
+
+
+@bp.route('/planning/line/<int:line_id>/packaging/save', methods=['POST'])
+@login_required
+@role_required('admin', 'director', 'planner')
+def packaging_save(line_id):
+    """Разветвление позиции по типам упаковки (300 пластик + 200 алюминий)."""
+    line = PlanOrderLine.query.get_or_404(line_id)
+    pid = safe_int(request.form.get('packaging_id'))
+    ptype = PackagingType.query.get(pid)
+    if not ptype:
+        flash(_('Save failed'), 'error')
+        return redirect(url_for('planning_orders.order_detail', order_id=line.order_id))
+    row = PlanOrderLinePackaging(
+        order_line_id=line.id, packaging_type_id=ptype.id,
+        qty=safe_float(request.form.get('qty'), 0) or 0,
+        unit=(request.form.get('unit') or 'kg').strip())
+    db.session.add(row)
+    if safe_commit():
+        log_audit('create', 'plan_order_line_packaging', row.id,
+                  f'{line.article_name} → {ptype.name}')
+        flash(_('Saved'), 'success')
+    return redirect(url_for('planning_orders.order_detail', order_id=line.order_id))
+
+
+@bp.route('/planning/packaging/<int:row_id>/delete', methods=['POST'])
+@login_required
+@role_required('admin', 'director', 'planner')
+def packaging_delete(row_id):
+    row = PlanOrderLinePackaging.query.get_or_404(row_id)
+    oid = row.order_line.order_id
+    db.session.delete(row)
+    if safe_commit():
+        log_audit('delete', 'plan_order_line_packaging', row_id, '')
+        flash(_('Deleted'), 'success')
+    return redirect(url_for('planning_orders.order_detail', order_id=oid))
+
+
+# ─────────────────────── стадии производства ───────────────────────
+
+@bp.route('/planning/line/<int:line_id>/stage/save', methods=['POST'])
+@login_required
+@role_required('admin', 'director', 'planner')
+def stage_save(line_id):
+    """Создать/изменить стадию позиции (process / pack_manual / pack / label).
+
+    Вариант А: стадии лежат в PlanProduction. `pack_manual` идёт ПАРАЛЛЕЛЬНО
+    с `process` в то же окно (prod_date + shift), поэтому machine_id = NULL и
+    count_in_load = False — иначе часы посчитаются дважды.
+    """
+    line = PlanOrderLine.query.get_or_404(line_id)
+    sid = safe_int(request.form.get('stage_id'))
+    item = PlanProduction.query.get(sid) if sid else PlanProduction(
+        created_by=resolve_user_id(), order_line_id=line.id)
+    if item is None:
+        flash(_('Save failed'), 'error')
+        return redirect(url_for('planning_orders.order_detail', order_id=line.order_id))
+
+    stage = (request.form.get('stage') or 'process').strip()
+    if stage not in STAGE_LABELS:
+        stage = 'process'
+    item.stage = stage
+    item.order_line_id = line.id
+    item.article_code = line.article_code
+    item.article_name = line.article_name
+    item.work_order = line.work_order
+    item.lot = line.lot
+    item.qty = safe_float(request.form.get('qty'), 0) or line.qty or 0
+    item.unit = line.unit or 'kg'
+
+    packaging_id = safe_int(request.form.get('packaging_type_id'))
+    item.packaging_type_id = packaging_id or None
+
+    if stage == 'pack_manual':
+        # Ручная фасовка: станка нет, часы станка НЕ считаем.
+        item.machine_id = None
+        item.machine_name = ''
+        item.hours = None
+        item.count_in_load = False
+        item.people_count = safe_int(request.form.get('people_count')) or 0
+        item.people_hours = safe_float(request.form.get('people_hours'), 0) or 0
+    else:
+        item.machine_id = safe_int(request.form.get('machine_id')) or None
+        item.machine_name = (request.form.get('machine_name') or '').strip()
+        if item.machine_id:
+            m = db.session.get(Machine, item.machine_id)
+            if m is not None:
+                item.machine_name = m.name
+        _h = request.form.get('hours')
+        item.hours = safe_float(_h, None) if _h not in (None, '') else None
+        item.count_in_load = True
+        item.people_count = None
+        item.people_hours = None
+
+    item.shift = (request.form.get('shift') or '').strip() or None
+    d = safe_date(request.form.get('prod_date'))
+    item.prod_date = d.date() if hasattr(d, 'date') else (d or item.prod_date)
+    if item.prod_date is None:
+        item.prod_date = now_local().date()
+    item.priority = safe_int(request.form.get('priority')) or 0
+    item.notes = (request.form.get('notes') or '').strip()
+
+    # Факт (брак и потери) — если пришёл в форме
+    for f in ('input_qty', 'output_qty', 'defect_qty', 'writeoff_qty', 'return_qty'):
+        raw = request.form.get(f)
+        if raw not in (None, ''):
+            setattr(item, f, safe_float(raw, 0) or 0)
+    item.defect_reason = (request.form.get('defect_reason') or '').strip()
+
+    if not sid:
+        db.session.add(item)
+    if not safe_commit():
+        flash(_('Save failed'), 'error')
+    else:
+        log_audit('create' if not sid else 'edit', 'plan_production', item.id,
+                  f'{STAGE_LABELS.get(stage, stage)} {item.article_name}')
+        flash(_('Saved'), 'success')
+    return redirect(url_for('planning_orders.order_detail', order_id=line.order_id))
+
+
+@bp.route('/planning/stage/<int:stage_id>/delete', methods=['POST'])
+@login_required
+@role_required('admin', 'director', 'planner')
+def stage_delete(stage_id):
+    item = PlanProduction.query.get_or_404(stage_id)
+    oid = item.order_line.order_id if item.order_line else None
+    db.session.delete(item)
+    if safe_commit():
+        log_audit('delete', 'plan_production', stage_id, item.article_name)
+        flash(_('Deleted'), 'success')
+    return redirect(url_for('planning_orders.order_detail', order_id=oid)
+                    if oid else url_for('planning.planning_production'))
+
+
+@bp.route('/planning/stage/<int:stage_id>/fact', methods=['POST'])
+@login_required
+@role_required('admin', 'director', 'planner', 'technician')
+def stage_fact(stage_id):
+    """Отметить факт: вход/выход/брак/списание/возврат (брак и потери)."""
+    item = PlanProduction.query.get_or_404(stage_id)
+    for f in ('input_qty', 'output_qty', 'defect_qty', 'writeoff_qty', 'return_qty'):
+        raw = request.form.get(f)
+        if raw not in (None, ''):
+            setattr(item, f, safe_float(raw, 0) or 0)
+    item.defect_reason = (request.form.get('defect_reason') or '').strip()
+    st = (request.form.get('status') or '').strip()
+    if st in ('planned', 'done', 'cancelled'):
+        item.status = st
+    if safe_commit():
+        log_audit('fact', 'plan_production', item.id, item.article_name)
+        flash(_('Saved'), 'success')
+    oid = item.order_line.order_id if item.order_line else None
+    return redirect(url_for('planning_orders.order_detail', order_id=oid)
+                    if oid else url_for('planning.planning_production'))
+
+
+# ─────────────────── перенос нагрузки на другой станок ───────────────────
+
+@bp.route('/planning/stage/<int:stage_id>/reassign', methods=['POST'])
+@login_required
+@role_required('admin', 'director', 'planner')
+def stage_reassign(stage_id):
+    """Перенести стадию на другой станок / день / смену (поломка, ТО, перегруз).
+
+    Правило владельца 2026-11-28: планировщик видит, что станок неисправен /
+    в обслуживании, и переносит нагрузку на другой станок.
+    """
+    item = PlanProduction.query.get_or_404(stage_id)
+    old = (item.machine_name or f'#{item.machine_id}', item.prod_date, item.shift)
+    reason = (request.form.get('reason') or '').strip()
+
+    new_machine = safe_int(request.form.get('machine_id')) or None
+    d = safe_date(request.form.get('prod_date'))
+    new_date = d.date() if hasattr(d, 'date') else d
+    new_shift = (request.form.get('shift') or '').strip() or None
+
+    if new_machine:
+        item.machine_id = new_machine
+        m = db.session.get(Machine, new_machine)
+        item.machine_name = m.name if m is not None else item.machine_name
+    if new_date:
+        item.prod_date = new_date
+    if new_shift:
+        item.shift = new_shift
+
+    if safe_commit():
+        log_audit('reassign', 'plan_production', item.id,
+                  f'{old[0]} {old[1]} shift {old[2]} → '
+                  f'{item.machine_name} {item.prod_date} shift {item.shift}'
+                  + (f' ({reason})' if reason else ''))
+        flash(_('Saved'), 'success')
+        # уведомление планировщику о переносе (правило владельца)
+        try:
+            from logs import create_notification
+            create_notification(
+                resolve_user_id(),
+                'Stage moved',
+                f'{item.article_name}: {old[0]} {old[1]} → '
+                f'{item.machine_name} {item.prod_date}'
+                + (f' — {reason}' if reason else ''),
+                'info',
+                f'/planning/orders/{item.order_line.order_id}' if item.order_line else '/planning/production')
+        except Exception:
+            pass
+    else:
+        flash(_('Save failed'), 'error')
+    oid = item.order_line.order_id if item.order_line else None
+    return redirect(url_for('planning_orders.order_detail', order_id=oid)
+                    if oid else url_for('planning.planning_production'))
+
+
+@bp.route('/planning/stage/<int:stage_id>/reassign/options')
+@login_required
+@role_required('admin', 'director', 'planner')
+def reassign_options(stage_id):
+    """JSON: станки со свободной ёмкостью на дату стадии (для модалки переноса)."""
+    item = PlanProduction.query.get_or_404(stage_id)
+    day = item.prod_date or now_local().date()
+    out = []
+    for m in Machine.query.order_by(Machine.name).all():
+        free = _free_capacity(m.id, day)
+        out.append({'id': m.id, 'name': m.name,
+                    'free_hours': round(free, 2),
+                    'current': m.id == item.machine_id})
+    return jsonify({'date': day.isoformat(), 'machines': out,
+                    'stage': {'id': item.id, 'hours': item.hours,
+                              'machine_id': item.machine_id,
+                              'machine_name': item.machine_name}})
+
+
+@bp.route('/planning/production/bulk-reassign', methods=['POST'])
+@login_required
+@role_required('admin', 'director', 'planner')
+def bulk_reassign():
+    """Пакетный перенос: несколько стадий разом на другой станок / день / смену.
+
+    Правило владельца 2026-11-28: при поломке/ТО планировщик должен иметь
+    возможность сдвинуть не одну стадию, а весь связанный пакет.
+    """
+    ids_raw = (request.form.get('ids') or '').strip()
+    ids = [safe_int(x) for x in ids_raw.split(',') if x.strip()]
+    if not ids:
+        flash(_('Select items'), 'error')
+        return redirect(url_for('planning.planning_production'))
+    new_machine = safe_int(request.form.get('machine_id')) or None
+    d = safe_date(request.form.get('prod_date'))
+    new_date = d.date() if hasattr(d, 'date') else d
+    new_shift = (request.form.get('shift') or '').strip() or None
+    reason = (request.form.get('reason') or '').strip()
+
+    moved = 0
+    m_name = None
+    if new_machine:
+        m = db.session.get(Machine, new_machine)
+        m_name = m.name if m is not None else None
+    for sid in ids:
+        item = PlanProduction.query.get(sid)
+        if item is None:
+            continue
+        old = (item.machine_name or f'#{item.machine_id}', item.prod_date, item.shift)
+        if new_machine:
+            item.machine_id = new_machine
+            if m_name:
+                item.machine_name = m_name
+        if new_date:
+            item.prod_date = new_date
+        if new_shift:
+            item.shift = new_shift
+        log_audit('reassign', 'plan_production', item.id,
+                  f'{old[0]} {old[1]} shift {old[2]} → '
+                  f'{item.machine_name} {item.prod_date} shift {item.shift}'
+                  + (f' ({reason})' if reason else ''))
+        moved += 1
+
+    if safe_commit():
+        flash(_('Saved') + f': {moved}', 'success')
+        try:
+            from logs import create_notification
+            create_notification(
+                resolve_user_id(),
+                'Stages moved',
+                f'{moved} × → {m_name or "?"} {new_date or "?"}'
+                + (f' — {reason}' if reason else ''),
+                'info', '/planning/production')
+        except Exception:
+            pass
+    else:
+        flash(_('Save failed'), 'error')
+    return redirect(url_for('planning.planning_production'))
+
+
+# ─────────────────────── закупки и отгрузки по позиции ───────────────────────
+
+@bp.route('/planning/line/<int:line_id>/purchase/save', methods=['POST'])
+@login_required
+@role_required('admin', 'director', 'planner')
+def purchase_save(line_id):
+    line = PlanOrderLine.query.get_or_404(line_id)
+    pid = safe_int(request.form.get('purchase_id'))
+    item = PlanPurchase.query.get(pid) if pid else PlanPurchase(
+        created_by=resolve_user_id(), order_line_id=line.id)
+    if item is None:
+        flash(_('Save failed'), 'error')
+        return redirect(url_for('planning_orders.order_detail', order_id=line.order_id))
+    item.order_line_id = line.id
+    item.article_code = line.article_code
+    item.article_name = (request.form.get('article_name') or '').strip() or line.article_name
+    item.qty = safe_float(request.form.get('qty'), 0) or 0
+    item.unit = (request.form.get('unit') or 'kg').strip()
+    item.contractor_id = safe_int(request.form.get('contractor_id')) or None
+    d = safe_date(request.form.get('planned_date'))
+    item.planned_date = d.date() if hasattr(d, 'date') else (d or now_local().date())
+    item.notes = (request.form.get('notes') or '').strip()
+    st = (request.form.get('status') or '').strip()
+    if st in ('planned', 'done', 'cancelled'):
+        item.status = st
+    if not pid:
+        db.session.add(item)
+    if not safe_commit():
+        flash(_('Save failed'), 'error')
+    else:
+        log_audit('create' if not pid else 'edit', 'plan_purchase', item.id, item.article_name)
+        flash(_('Saved'), 'success')
+    return redirect(url_for('planning_orders.order_detail', order_id=line.order_id))
+
+
+@bp.route('/planning/line/<int:line_id>/shipment/save', methods=['POST'])
+@login_required
+@role_required('admin', 'director', 'planner')
+def shipment_save(line_id):
+    line = PlanOrderLine.query.get_or_404(line_id)
+    sid = safe_int(request.form.get('shipment_id'))
+    item = PlanShipment.query.get(sid) if sid else PlanShipment(
+        created_by=resolve_user_id(), order_line_id=line.id)
+    if item is None:
+        flash(_('Save failed'), 'error')
+        return redirect(url_for('planning_orders.order_detail', order_id=line.order_id))
+    item.order_line_id = line.id
+    item.article_code = line.article_code
+    item.article_name = line.article_name
+    item.product_kind = line.product_kind
+    item.product_type = line.product_type
+    item.qty = safe_float(request.form.get('qty'), 0) or line.qty or 0
+    item.unit = (request.form.get('unit') or 'kg').strip()
+    item.client_name = (request.form.get('client_name') or '').strip() or line.order.client_name
+    item.transport = (request.form.get('transport') or '').strip()
+    d = safe_date(request.form.get('ship_date'))
+    item.ship_date = d.date() if hasattr(d, 'date') else (d or line.ship_date or now_local().date())
+    item.packaging_type_id = safe_int(request.form.get('packaging_type_id')) or None
+    st = (request.form.get('status') or '').strip()
+    if st in ('planned', 'done', 'cancelled'):
+        item.status = st
+    item.notes = (request.form.get('notes') or '').strip()
+    if not sid:
+        db.session.add(item)
+    if not safe_commit():
+        flash(_('Save failed'), 'error')
+    else:
+        log_audit('create' if not sid else 'edit', 'plan_shipment', item.id, item.article_name)
+        flash(_('Saved'), 'success')
+    return redirect(url_for('planning_orders.order_detail', order_id=line.order_id))
+
+
+@bp.route('/planning/machine/<int:machine_id>/rate')
+@login_required
+@role_required('admin', 'director', 'planner', 'technician')
+def machine_rate(machine_id):
+    """JSON: плановая производительность станка (кг/ч) для автосчёта часов.
+
+    Правило владельца 2026-11-28: планировщик вводит только объём и дату,
+    часы = количество / производительность. Если нормы нет — часы вводятся
+    вручную, как раньше.
+    """
+    m = db.session.get(Machine, machine_id)
+    rate = float(m.plan_rate_kg_per_hour) if (m and m.plan_rate_kg_per_hour) else None
+    return jsonify({'machine_id': machine_id,
+                    'name': m.name if m else None,
+                    'rate_kg_per_hour': rate})

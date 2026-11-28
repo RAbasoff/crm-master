@@ -150,7 +150,7 @@ def test_broadcast():
             'nl': 'Testbericht: ',
             'en': 'Test message: ',
             'pl': 'Test: ',
-            'ru': 'Тестовое сообщение: ',
+            'ru': 'Testbericht: ',
         }
         for u in users:
             if lang == 'auto':

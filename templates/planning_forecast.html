@@ -9,6 +9,7 @@
         <a href="/planning/load/forecast?weeks=2" class="btn btn-sm" style="background:{% if horizon_weeks == 2 %}#3498db;color:white{% else %}#eee{% endif %}">2w</a>
         <a href="/planning/load/forecast?weeks=4" class="btn btn-sm" style="background:{% if horizon_weeks == 4 %}#3498db;color:white{% else %}#eee{% endif %}">4w</a>
         <a href="/planning/load/forecast?weeks=8" class="btn btn-sm" style="background:{% if horizon_weeks == 8 %}#3498db;color:white{% else %}#eee{% endif %}">8w</a>
+        <a href="/planning/orders" class="btn btn-sm" style="background:#eee">📋 {{ _('Customer orders') }}</a>
         <a href="/planning" class="btn btn-sm" style="background:#eee">📅 {{ _('Planning') }}</a>
     </div>
 </div>
@@ -86,15 +87,15 @@
                 {% for d in grid_days %}
                 {% set c = row.cells.get(d) %}
                 <td style="text-align:center;padding:2px;{% if c and c.is_today %}outline:2px solid #3498db;outline-offset:-2px{% endif %}"
-                    title="{{ d.strftime('%d.%m.%Y') }}{% if c %}: {{ c.total }}h / {{ capacity }}h{% if c.free > 0 %} ({{ _('free') }} {{ c.free }}h){% endif %}{% if c.overload > 0 %} ({{ _('overload') }} +{{ c.overload }}h){% endif %}{% endif %}">
+                    title="{{ d.strftime('%d.%m.%Y') }}{% if c %}: {{ c.total }}h / {{ c.avail|int }}h{% if c.free > 0 %} ({{ _('free') }} {{ c.free }}h){% endif %}{% if c.overload > 0 %} ({{ _('overload') }} +{{ c.overload }}h){% endif %}{% if c.pct %} — {{ c.pct|int }}%{% endif %}{% endif %}">
                     {% if c %}
                     <div style="background:{{ c.color }};border-radius:3px;height:22px;line-height:22px;font-size:9px;color:{% if c.ratio > 0.5 %}#fff{% else %}#555{% endif %};font-weight:600">
-                        {% if c.total > 0 %}{{ c.total }}{% endif %}
+                        {% if c.total > 0 %}{{ c.pct|int }}%{% endif %}
                     </div>
                     {% if c.tags %}
                     <div style="font-size:8px;line-height:1">
                         {% for t in c.tags %}
-                        {% if t == 'fault' %}🔧{% elif t == 'to' %}🔩{% elif t == 'overload' %}🔴{% endif %}
+                        {% if t == 'fault' %}🔧{% elif t == 'to' %}🔩{% elif t == 'mro' %}🛠{% elif t == 'overload' %}🔴{% endif %}
                         {% endfor %}
                     </div>
                     {% endif %}

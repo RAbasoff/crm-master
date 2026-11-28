@@ -1,0 +1,26 @@
+ЧТО НОВОГО В ВЕРСИИ 2.20.0.04  (2026-11-28 17:09)
+============================================================
+
+• Модуль «Планировщик»: заказ клиента (шапка + позиции 1..N), закупка сырья, стадии производства (переработка / ручная фасовка / упаковка / этикетирование), разбивка позиции по типам упаковки, отгрузка клиенту
+• Роль «Planner»: планировщик видит заказы, производство и загрузку станков — и может переносить нагрузку при поломке или обслуживании
+• Загрузка станков: процент в каждой клетке недели = занято / (16 ч − недоступно); учитываются поломки, ТО и обслуживание оборудования
+• Перенос нагрузки: одной стадии («↔ Move») и пакетом (галочки + «Move selected») — с причиной, записью в журнал и уведомлением
+• Предупреждения по дедлайнам: в карточке заказа видно, что план не помещается в свободную ёмкость до даты отгрузки
+• Часы стадий считаются автоматически: часы = количество / производительность станка (кг/ч — новое поле в карточке станка)
+• Брак и потери: вход / выход / брак / списание / возврат + выход % по каждой позиции
+• Уведомления: в настройках список, у кого нет push-подписки, + кнопка напомнить; автоподписка оформляется при каждом входе
+• Интерфейс полностью на нидерландском: русский язык вырезан из программы
+
+
+WHAT'S NEW IN VERSION 2.20.0.04  (2026-11-28 17:09)
+============================================================
+
+• Module «Planning»: klantorder (kop + regels 1..N), inkoop grondstof, productiestappen (verwerking / handmatig portioneren / verpakken / etiketteren), splitsing per verpakkingstype, verzending naar de klant
+• Rol «Planner»: de planner ziet orders, productie en machinelast — en kan de belasting verplaatsen bij storing of onderhoud
+• Machinelast: percentage in elke weekcel = bezet / (16 u − onbeschikbaar); storingen, OH en onderhoud aan apparatuur tellen mee
+• Belasting verplaatsen: één stap («↔ Move») of in bulk (vinkjes + «Move selected») — met reden, logboek en melding
+• Deadline-waarschuwingen: in de orderkaart ziet u of het plan past in de vrije capaciteit vóór de verzenddatum
+• Stapuren worden automatisch berekend: uren = aantal / machinesnelheid (kg/u — nieuw veld bij de machine)
+• Breuk en verliezen: input / output / breuk / afschrijving / retour + uitval % per orderregel
+• Meldingen: in de instellingen ziet u wie geen push-inschrijving heeft, plus een herinneringsknop; de inschrijving komt er bij elke login
+• Interface volledig in het Nederlands: de Russische taal is uit het programma verwijderd

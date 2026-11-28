@@ -167,7 +167,7 @@ def order_edit(order_id):
                 for m in VoorraadMutatie.query.filter_by(opdracht_id=order.id, type='uitgaand').all():
                     if m.item_id and not (m.opmerking or '').endswith('[REVERSED]'):
                         adjust_stock(m.item_id, m.hoeveelheid, mt='inkomend',
-                                     opmerking=f'Возврат: отмена заказа {order.nummer}',
+                                     opmerking=f'Retour: order {order.nummer} geannuleerd',
                                      user_id=resolve_user_id())
                         m.opmerking = ((m.opmerking or '') + ' [REVERSED]').strip()
             order.status = ns

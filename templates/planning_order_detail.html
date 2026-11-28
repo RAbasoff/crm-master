@@ -1,0 +1,400 @@
+{% extends "base.html" %}
+{% block title %}{{ order.order_no }} — {{ _('Customer order') }} — CRM{% endblock %}
+{% block content %}
+<div class="page-header">
+    <h1>📋 {{ order.order_no }} <small style="font-size:13px;color:#888">{{ order.client_name }}</small></h1>
+    <div style="display:flex;gap:8px;flex-wrap:wrap" class="no-print">
+        <a href="/planning/orders" class="btn btn-sm" style="background:#eee">← {{ _('Orders') }}</a>
+        <a href="/planning/load" class="btn btn-sm" style="background:#eee">📊 {{ _('Machine load') }}</a>
+    </div>
+</div>
+
+{# ─── шапка заказа ─── #}
+<div class="card" style="margin-bottom:12px">
+    <form method="POST" action="/planning/orders/save" style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="id" value="{{ order.id }}">
+        <div class="form-group" style="margin:0"><label style="font-size:11px">{{ _('Client') }} *</label>
+            <input type="text" name="client_name" required value="{{ order.client_name }}" style="width:200px;padding:6px;border:1px solid #ddd;border-radius:6px"></div>
+        <div class="form-group" style="margin:0"><label style="font-size:11px">{{ _('Contact') }}</label>
+            <input type="text" name="contact" value="{{ order.contact or '' }}" style="width:160px;padding:6px;border:1px solid #ddd;border-radius:6px"></div>
+        <div class="form-group" style="margin:0"><label style="font-size:11px">{{ _('Status') }}</label>
+            <select name="status" style="padding:6px;border:1px solid #ddd;border-radius:6px">
+                {% for k, v in statuses.items() %}
+                <option value="{{ k }}" {% if order.status == k %}selected{% endif %}>{{ v }}</option>
+                {% endfor %}
+            </select></div>
+        <div class="form-group" style="margin:0"><label style="font-size:11px">{{ _('Notes') }}</label>
+            <input type="text" name="notes" value="{{ order.notes or '' }}" style="width:240px;padding:6px;border:1px solid #ddd;border-radius:6px"></div>
+        <button type="submit" class="btn btn-sm" style="background:#27ae60;color:white">{{ _('Save') }}</button>
+    </form>
+    <p style="font-size:11px;color:#888;margin:8px 0 0">
+        {{ _('Created') }}: {{ order.created_at.strftime('%d.%m.%Y %H:%M') if order.created_at else '—' }}
+        {% if order.contact %} · {{ _('Contact') }}: {{ order.contact }}{% endif %}
+    </p>
+</div>
+
+{# ─── добавить позицию ─── #}
+<div class="card" style="margin-bottom:12px">
+    <h3 style="margin:0 0 10px;font-size:14px">➕ {{ _('New line') }}</h3>
+    <form method="POST" action="/planning/orders/{{ order.id }}/line/save" style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="form-group" style="margin:0"><label style="font-size:11px">{{ _('Code') }}</label>
+            <input type="text" name="article_code" style="width:90px;padding:6px;border:1px solid #ddd;border-radius:6px"></div>
+        <div class="form-group" style="margin:0"><label style="font-size:11px">{{ _('Product') }} *</label>
+            <input type="text" name="article_name" required style="width:180px;padding:6px;border:1px solid #ddd;border-radius:6px"></div>
+        <div class="form-group" style="margin:0"><label style="font-size:11px">{{ _('Kind') }}</label>
+            <input type="text" name="product_kind" placeholder="{{ _('kind') }}" style="width:120px;padding:6px;border:1px solid #ddd;border-radius:6px"></div>
+        <div class="form-group" style="margin:0"><label style="font-size:11px">{{ _('Type') }}</label>
+            <input type="text" name="product_type" placeholder="{{ _('type') }}" style="width:120px;padding:6px;border:1px solid #ddd;border-radius:6px"></div>
+        <div class="form-group" style="margin:0"><label style="font-size:11px">{{ _('Qty') }}</label>
+            <input type="number" name="qty" step="0.01" min="0" style="width:90px;padding:6px;border:1px solid #ddd;border-radius:6px"></div>
+        <div class="form-group" style="margin:0"><label style="font-size:11px">{{ _('Unit') }}</label>
+            <input type="text" name="unit" value="kg" style="width:60px;padding:6px;border:1px solid #ddd;border-radius:6px"></div>
+        <div class="form-group" style="margin:0"><label style="font-size:11px">{{ _('Shipment date') }}</label>
+            <input type="date" name="ship_date" style="padding:6px;border:1px solid #ddd;border-radius:6px"></div>
+        <div class="form-group" style="margin:0"><label style="font-size:11px">{{ _('Fulfilment') }}</label>
+            <select name="fulfilment" style="padding:6px;border:1px solid #ddd;border-radius:6px">
+                <option value="produce">{{ _('Produce') }}</option>
+                <option value="stock">{{ _('From stock') }}</option>
+            </select></div>
+        <div class="form-group" style="margin:0"><label style="font-size:11px">{{ _('Work order') }}</label>
+            <input type="text" name="work_order" style="width:110px;padding:6px;border:1px solid #ddd;border-radius:6px"></div>
+        <div class="form-group" style="margin:0"><label style="font-size:11px">{{ _('Lot') }}</label>
+            <input type="text" name="lot" style="width:90px;padding:6px;border:1px solid #ddd;border-radius:6px"></div>
+        <button type="submit" class="btn btn-sm" style="background:#27ae60;color:white">{{ _('Add') }}</button>
+    </form>
+    <p style="font-size:11px;color:#888;margin:8px 0 0">
+        {{ _('A line can be closed from stock (no production) or produced.') }}
+        {{ _('One line can split into several packaging types — add them on the line below.') }}
+    </p>
+</div>
+
+{# ─── позиции и цепочка ─── #}
+{% for c in chains %}
+{% set line = c.line %}
+<div class="card" style="margin-bottom:14px">
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap">
+        <div>
+            <h3 style="margin:0 0 4px;font-size:15px">
+                {{ line.article_name }}
+                {% if line.article_code %}<small style="color:#888">({{ line.article_code }})</small>{% endif %}
+            </h3>
+            <div style="font-size:12px;color:#666">
+                {% if line.product_kind %}{{ _('Kind') }}: <strong>{{ line.product_kind }}</strong> · {% endif %}
+                {% if line.product_type %}{{ _('Type') }}: <strong>{{ line.product_type }}</strong> · {% endif %}
+                {{ _('Qty') }}: <strong>{{ '%.1f'|format(line.qty or 0) }} {{ line.unit or 'kg' }}</strong>
+                {% if line.ship_date %} · {{ _('Shipment date') }}: <strong>{{ line.ship_date.strftime('%d.%m.%Y') }}</strong>{% endif %}
+                {% if line.work_order %} · {{ _('Work order') }}: <strong>{{ line.work_order }}</strong>{% endif %}
+                {% if line.lot %} · {{ _('Lot') }}: <strong>{{ line.lot }}</strong>{% endif %}
+                · {% if line.fulfilment == 'stock' %}<span class="badge badge-active">{{ _('From stock') }}</span>{% else %}<span class="badge" style="background:#eaf2ff;color:#2c3e50">{{ _('Produce') }}</span>{% endif %}
+            </div>
+            {# брак и потери #}
+            <div style="font-size:11px;color:#888;margin-top:4px">
+                {{ _('Plan') }}: {{ '%.1f'|format(c.planned_qty) }} ·
+                {{ _('Done') }}: {{ '%.1f'|format(c.done_qty) }} ·
+                {{ _('Defect') }}: {{ '%.1f'|format(c.defect_qty) }} ·
+                {{ _('Write-off') }}: {{ '%.1f'|format(c.writeoff_qty) }} ·
+                {{ _('Return') }}: {{ '%.1f'|format(c.return_qty) }}
+                {% if c.yield_pct is not none %} · {{ _('Yield') }}: <strong>{{ '%.1f'|format(c.yield_pct) }} %</strong>{% endif %}
+            </div>
+            {# предупреждение по дедлайну #}
+            {% if c.risk and (c.risk.short > 0 or c.risk.overdue) %}
+            <div style="margin-top:8px;padding:8px 12px;border-radius:8px;font-size:12px;
+                        background:{% if c.risk.overdue %}#fdecea{% else %}#fef9e7{% endif %};
+                        border:1px solid {% if c.risk.overdue %}#e74c3c{% else %}#f0c040{% endif %};
+                        color:{% if c.risk.overdue %}#c0392b{% else %}#8a6d3b{% endif %}">
+                ⚠️ {% if c.risk.overdue %}
+                    <strong>{{ _('Shipment date is in the past') }}</strong>
+                {% else %}
+                    <strong>{{ _('Not enough free capacity before the shipment date') }}</strong> —
+                    {{ _('needed') }} {{ c.risk.need_hours }} h,
+                    {{ _('available') }} {{ c.risk.free_hours }} h,
+                    {{ _('short') }} <strong>{{ c.risk.short }} h</strong>.
+                    {{ _('Add a machine, move stages earlier, or move the shipment date.') }}
+                {% endif %}
+            </div>
+            {% endif %}
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button class="btn btn-sm" style="background:#3498db;color:#fff"
+                    onclick="document.getElementById('line-form-{{ line.id }}').style.display = document.getElementById('line-form-{{ line.id }}').style.display==='none'?'block':'none'">{{ _('Edit') }}</button>
+            <form method="POST" action="/planning/orders/{{ order.id }}/line/{{ line.id }}/delete" style="display:inline"
+                  onsubmit="return confirm('{{ _('Delete this line?') }}')">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="btn btn-sm" style="background:#e74c3c;color:#fff">🗑</button>
+            </form>
+        </div>
+    </div>
+
+    <div id="line-form-{{ line.id }}" style="display:none;margin-top:10px;padding:10px;background:#f8f9fa;border-radius:8px">
+        <form method="POST" action="/planning/orders/{{ order.id }}/line/save" style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="line_id" value="{{ line.id }}">
+            <div class="form-group" style="margin:0"><label style="font-size:11px">{{ _('Code') }}</label>
+                <input type="text" name="article_code" value="{{ line.article_code or '' }}" style="width:90px;padding:6px;border:1px solid #ddd;border-radius:6px"></div>
+            <div class="form-group" style="margin:0"><label style="font-size:11px">{{ _('Product') }} *</label>
+                <input type="text" name="article_name" required value="{{ line.article_name }}" style="width:180px;padding:6px;border:1px solid #ddd;border-radius:6px"></div>
+            <div class="form-group" style="margin:0"><label style="font-size:11px">{{ _('Kind') }}</label>
+                <input type="text" name="product_kind" value="{{ line.product_kind or '' }}" style="width:120px;padding:6px;border:1px solid #ddd;border-radius:6px"></div>
+            <div class="form-group" style="margin:0"><label style="font-size:11px">{{ _('Type') }}</label>
+                <input type="text" name="product_type" value="{{ line.product_type or '' }}" style="width:120px;padding:6px;border:1px solid #ddd;border-radius:6px"></div>
+            <div class="form-group" style="margin:0"><label style="font-size:11px">{{ _('Qty') }}</label>
+                <input type="number" name="qty" step="0.01" min="0" value="{{ line.qty or 0 }}" style="width:90px;padding:6px;border:1px solid #ddd;border-radius:6px"></div>
+            <div class="form-group" style="margin:0"><label style="font-size:11px">{{ _('Shipment date') }}</label>
+                <input type="date" name="ship_date" value="{{ line.ship_date.isoformat() if line.ship_date else '' }}" style="padding:6px;border:1px solid #ddd;border-radius:6px"></div>
+            <div class="form-group" style="margin:0"><label style="font-size:11px">{{ _('Fulfilment') }}</label>
+                <select name="fulfilment" style="padding:6px;border:1px solid #ddd;border-radius:6px">
+                    <option value="produce" {% if line.fulfilment != 'stock' %}selected{% endif %}>{{ _('Produce') }}</option>
+                    <option value="stock" {% if line.fulfilment == 'stock' %}selected{% endif %}>{{ _('From stock') }}</option>
+                </select></div>
+            <div class="form-group" style="margin:0"><label style="font-size:11px">{{ _('Work order') }}</label>
+                <input type="text" name="work_order" value="{{ line.work_order or '' }}" style="width:110px;padding:6px;border:1px solid #ddd;border-radius:6px"></div>
+            <div class="form-group" style="margin:0"><label style="font-size:11px">{{ _('Lot') }}</label>
+                <input type="text" name="lot" value="{{ line.lot or '' }}" style="width:90px;padding:6px;border:1px solid #ddd;border-radius:6px"></div>
+            <button type="submit" class="btn btn-sm" style="background:#27ae60;color:#fff">{{ _('Save') }}</button>
+        </form>
+    </div>
+
+    {# ─── типы упаковки (разветвление) ─── #}
+    <div style="margin-top:10px">
+        <div style="font-size:12px;font-weight:700;margin-bottom:4px">📦 {{ _('Packaging types') }}</div>
+        {% if line.packagings %}
+        <div class="table-wrap"><table style="font-size:12px">
+            <tr><th>{{ _('Packaging') }}</th><th>{{ _('Qty') }}</th><th></th></tr>
+            {% for p in line.packagings %}
+            <tr>
+                <td>{{ p.packaging_type.name if p.packaging_type else '?' }}</td>
+                <td>{{ '%.1f'|format(p.qty or 0) }} {{ p.unit or 'kg' }}</td>
+                <td>
+                    <form method="POST" action="/planning/packaging/{{ p.id }}/delete" style="display:inline">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button type="submit" class="btn btn-sm" style="background:#e74c3c;color:#fff">🗑</button>
+                    </form>
+                </td>
+            </tr>
+            {% endfor %}
+        </table></div>
+        {% else %}
+        <div class="help-text" style="font-size:11px">{{ _('No packaging split yet.') }}</div>
+        {% endif %}
+        <form method="POST" action="/planning/line/{{ line.id }}/packaging/save" style="display:flex;gap:6px;flex-wrap:wrap;align-items:flex-end;margin-top:6px">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <select name="packaging_type_id" style="padding:5px;border:1px solid #ddd;border-radius:5px;font-size:12px">
+                {% for p in packagings %}<option value="{{ p.id }}">{{ p.name }}</option>{% endfor %}
+            </select>
+            <input type="number" name="qty" step="0.01" min="0" placeholder="{{ _('Qty') }}" style="width:90px;padding:5px;border:1px solid #ddd;border-radius:5px;font-size:12px">
+            <input type="text" name="unit" value="kg" style="width:55px;padding:5px;border:1px solid #ddd;border-radius:5px;font-size:12px">
+            <button type="submit" class="btn btn-sm" style="background:#27ae60;color:#fff">➕</button>
+        </form>
+    </div>
+
+    {# ─── закупка сырья ─── #}
+    <div style="margin-top:12px">
+        <div style="font-size:12px;font-weight:700;margin-bottom:4px">🛒 {{ _('Raw material purchase') }}</div>
+        {% if c.purchases %}
+        <div class="table-wrap"><table style="font-size:12px">
+            <tr><th>{{ _('Name') }}</th><th>{{ _('Qty') }}</th><th>{{ _('Supplier') }}</th><th>{{ _('Date') }}</th><th>{{ _('Status') }}</th></tr>
+            {% for p in c.purchases %}
+            <tr>
+                <td>{{ p.article_name }}</td>
+                <td>{{ '%.1f'|format(p.qty or 0) }} {{ p.unit or 'kg' }}</td>
+                <td>{{ p.contractor.company_name if p.contractor else '—' }}</td>
+                <td>{{ p.planned_date.strftime('%d.%m.%Y') if p.planned_date else '—' }}</td>
+                <td>{{ p.status }}</td>
+            </tr>
+            {% endfor %}
+        </table></div>
+        {% endif %}
+        <form method="POST" action="/planning/line/{{ line.id }}/purchase/save" style="display:flex;gap:6px;flex-wrap:wrap;align-items:flex-end;margin-top:6px">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="number" name="qty" step="0.01" min="0" placeholder="{{ _('Qty') }}" style="width:90px;padding:5px;border:1px solid #ddd;border-radius:5px;font-size:12px">
+            <input type="text" name="unit" value="kg" style="width:55px;padding:5px;border:1px solid #ddd;border-radius:5px;font-size:12px">
+            <select name="contractor_id" style="padding:5px;border:1px solid #ddd;border-radius:5px;font-size:12px">
+                <option value="">{{ _('Supplier') }}</option>
+                {% for s in contractors %}<option value="{{ s.id }}">{{ s.company_name }}</option>{% endfor %}
+            </select>
+            <input type="date" name="planned_date" style="padding:5px;border:1px solid #ddd;border-radius:5px;font-size:12px">
+            <button type="submit" class="btn btn-sm" style="background:#27ae60;color:#fff">➕</button>
+        </form>
+    </div>
+
+    {# ─── стадии производства ─── #}
+    <div style="margin-top:12px">
+        <div style="font-size:12px;font-weight:700;margin-bottom:4px">⚙️ {{ _('Production stages') }}</div>
+        {% if c.stages %}
+        <div class="table-wrap"><table style="font-size:12px">
+            <tr>
+                <th>{{ _('Stage') }}</th><th>{{ _('Packaging') }}</th><th>{{ _('Machine') }}</th>
+                <th>{{ _('Date') }}</th><th>{{ _('Shift') }}</th><th>{{ _('Hours') }}</th>
+                <th>{{ _('People') }}</th><th>{{ _('Status') }}</th><th></th>
+            </tr>
+            {% for s in c.stages %}
+            <tr {% if s.count_in_load == false %}style="background:#fffbe6"{% endif %}>
+                <td><strong>{{ stage_labels.get(s.stage, s.stage) }}</strong>
+                    {% if s.count_in_load == false %}<br><small style="color:#b58900">{{ _('parallel — not counted in machine load') }}</small>{% endif %}
+                </td>
+                <td>{{ s.packaging_type.name if s.packaging_type else '—' }}</td>
+                <td>{{ s.machine_name or (s.machine.name if s.machine else '—') }}</td>
+                <td>{{ s.prod_date.strftime('%d.%m.%Y') if s.prod_date else '—' }}</td>
+                <td>{{ s.shift or '—' }}</td>
+                <td>{% if s.count_in_load != false %}{{ s.hours if s.hours is not none else '—' }}{% else %}<span style="color:#b58900">—</span>{% endif %}</td>
+                <td>{% if s.people_count %}{{ s.people_count }} × {{ s.people_hours or 0 }} {{ _('h') }}{% else %}—{% endif %}</td>
+                <td>{{ s.status }}</td>
+                <td style="white-space:nowrap">
+                    <button class="btn btn-sm" style="background:#f39c12;color:#fff"
+                            onclick="openReassign({{ s.id }})">↔ {{ _('Move') }}</button>
+                    <form method="POST" action="/planning/stage/{{ s.id }}/delete" style="display:inline"
+                          onsubmit="return confirm('{{ _('Delete this stage?') }}')">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button type="submit" class="btn btn-sm" style="background:#e74c3c;color:#fff">🗑</button>
+                    </form>
+                </td>
+            </tr>
+            {% endfor %}
+        </table></div>
+        {% else %}
+        <div class="help-text" style="font-size:11px">{{ _('No stages planned yet.') }}</div>
+        {% endif %}
+
+        <form method="POST" action="/planning/line/{{ line.id }}/stage/save" style="display:flex;gap:6px;flex-wrap:wrap;align-items:flex-end;margin-top:8px">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <select name="stage" style="padding:5px;border:1px solid #ddd;border-radius:5px;font-size:12px" onchange="togglePackManual(this)">
+                {% for k, v in stage_labels.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}
+            </select>
+            <select name="packaging_type_id" style="padding:5px;border:1px solid #ddd;border-radius:5px;font-size:12px">
+                <option value="">{{ _('Packaging') }} —</option>
+                {% for p in packagings %}<option value="{{ p.id }}">{{ p.name }}</option>{% endfor %}
+            </select>
+            <select name="machine_id" class="stage-machine" onchange="calcHours(this)" style="padding:5px;border:1px solid #ddd;border-radius:5px;font-size:12px">
+                <option value="">{{ _('Machine') }} —</option>
+                {% for m in machines %}<option value="{{ m.id }}" data-rate="{{ m.plan_rate_kg_per_hour or '' }}">{{ m.name }}{% if m.plan_rate_kg_per_hour %} ({{ m.plan_rate_kg_per_hour }} kg/h){% endif %}</option>{% endfor %}
+            </select>
+            <input type="number" name="qty" step="0.01" min="0" placeholder="{{ _('Qty') }}" class="stage-qty"
+                   oninput="calcHours(this)" style="width:85px;padding:5px;border:1px solid #ddd;border-radius:5px;font-size:12px">
+            <input type="number" name="hours" step="0.1" min="0" placeholder="{{ _('Hours') }}" class="stage-hours" style="width:80px;padding:5px;border:1px solid #ddd;border-radius:5px;font-size:12px">
+            <input type="number" name="people_count" min="0" placeholder="{{ _('People') }}" class="stage-people" style="width:80px;padding:5px;border:1px solid #ddd;border-radius:5px;font-size:12px;display:none">
+            <input type="number" name="people_hours" step="0.1" min="0" placeholder="{{ _('Person-hours') }}" class="stage-phours" style="width:100px;padding:5px;border:1px solid #ddd;border-radius:5px;font-size:12px;display:none">
+            <input type="date" name="prod_date" value="{{ today }}" style="padding:5px;border:1px solid #ddd;border-radius:5px;font-size:12px">
+            <select name="shift" style="padding:5px;border:1px solid #ddd;border-radius:5px;font-size:12px">
+                <option value="">{{ _('Shift') }} —</option>
+                <option value="1">1</option>
+                <option value="2">2</option>
+            </select>
+            <button type="submit" class="btn btn-sm" style="background:#27ae60;color:#fff">➕</button>
+        </form>
+        <p style="font-size:11px;color:#888;margin:6px 0 0">
+            {{ _('Hand portioning runs parallel to processing in the same window — its hours are NOT added to the machine load (that would be double counting).') }}
+            {{ _('Hours are calculated automatically as quantity / machine rate (kg/h); you can still adjust them by hand.') }}
+        </p>
+    </div>
+
+    {# ─── отгрузка ─── #}
+    <div style="margin-top:12px">
+        <div style="font-size:12px;font-weight:700;margin-bottom:4px">🚚 {{ _('Shipment') }}</div>
+        {% if c.shipments %}
+        <div class="table-wrap"><table style="font-size:12px">
+            <tr><th>{{ _('Qty') }}</th><th>{{ _('Packaging') }}</th><th>{{ _('Client') }}</th><th>{{ _('Transport') }}</th><th>{{ _('Date') }}</th><th>{{ _('Status') }}</th></tr>
+            {% for sh in c.shipments %}
+            <tr>
+                <td>{{ '%.1f'|format(sh.qty or 0) }} {{ sh.unit or 'kg' }}</td>
+                <td>{{ sh.packaging_type.name if sh.packaging_type else '—' }}</td>
+                <td>{{ sh.client_name or '—' }}</td>
+                <td>{{ sh.transport or '—' }}</td>
+                <td>{{ sh.ship_date.strftime('%d.%m.%Y') if sh.ship_date else '—' }}</td>
+                <td>{{ sh.status }}</td>
+            </tr>
+            {% endfor %}
+        </table></div>
+        {% endif %}
+        <form method="POST" action="/planning/line/{{ line.id }}/shipment/save" style="display:flex;gap:6px;flex-wrap:wrap;align-items:flex-end;margin-top:6px">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="number" name="qty" step="0.01" min="0" value="{{ line.qty or 0 }}" style="width:90px;padding:5px;border:1px solid #ddd;border-radius:5px;font-size:12px">
+            <select name="packaging_type_id" style="padding:5px;border:1px solid #ddd;border-radius:5px;font-size:12px">
+                <option value="">{{ _('Packaging') }} —</option>
+                {% for p in packagings %}<option value="{{ p.id }}">{{ p.name }}</option>{% endfor %}
+            </select>
+            <input type="text" name="transport" placeholder="{{ _('Transport') }}" style="width:130px;padding:5px;border:1px solid #ddd;border-radius:5px;font-size:12px">
+            <input type="date" name="ship_date" value="{{ line.ship_date.isoformat() if line.ship_date else '' }}" style="padding:5px;border:1px solid #ddd;border-radius:5px;font-size:12px">
+            <button type="submit" class="btn btn-sm" style="background:#27ae60;color:#fff">➕</button>
+        </form>
+    </div>
+</div>
+{% else %}
+<div class="card"><div class="help-text">{{ _('No lines yet. Add the first line above.') }}</div></div>
+{% endfor %}
+
+{# ─── модалка переноса стадии ─── #}
+<div id="reassignModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:10000;align-items:center;justify-content:center;padding:16px">
+    <div style="background:#fff;border-radius:16px;max-width:520px;width:100%;padding:20px">
+        <h3 style="margin:0 0 10px">↔ {{ _('Move stage') }}</h3>
+        <p style="font-size:12px;color:#666;margin:0 0 12px" id="reassignInfo"></p>
+        <form method="POST" id="reassignForm" action="">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <div class="form-group"><label style="font-size:11px">{{ _('Machine') }}</label>
+                <select name="machine_id" id="reassignMachine" style="width:100%;padding:7px;border:1px solid #ddd;border-radius:6px"></select></div>
+            <div class="form-group"><label style="font-size:11px">{{ _('Date') }}</label>
+                <input type="date" name="prod_date" id="reassignDate" style="width:100%;padding:7px;border:1px solid #ddd;border-radius:6px"></div>
+            <div class="form-group"><label style="font-size:11px">{{ _('Shift') }}</label>
+                <select name="shift" style="width:100%;padding:7px;border:1px solid #ddd;border-radius:6px">
+                    <option value="">—</option><option value="1">1</option><option value="2">2</option>
+                </select></div>
+            <div class="form-group"><label style="font-size:11px">{{ _('Reason') }} ({{ _('e.g. breakdown, maintenance') }})</label>
+                <input type="text" name="reason" style="width:100%;padding:7px;border:1px solid #ddd;border-radius:6px"></div>
+            <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px">
+                <button type="button" class="btn btn-sm" style="background:#eee" onclick="closeReassign()">{{ _('Cancel') }}</button>
+                <button type="submit" class="btn btn-sm" style="background:#27ae60;color:#fff">{{ _('Move') }}</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script>
+function togglePackManual(sel) {
+    const form = sel.closest('form');
+    const isManual = sel.value === 'pack_manual';
+    form.querySelector('.stage-machine').style.display = isManual ? 'none' : '';
+    form.querySelector('.stage-hours').style.display = isManual ? 'none' : '';
+    form.querySelector('.stage-people').style.display = isManual ? '' : 'none';
+    form.querySelector('.stage-phours').style.display = isManual ? '' : 'none';
+}
+// Автосчёт часов: часы = количество / производительность станка (кг/ч).
+// Правило владельца 2026-11-28: планировщик вводит только объём и дату.
+function calcHours(el) {
+    const form = el.closest('form');
+    const mach = form.querySelector('.stage-machine');
+    const qty = parseFloat(form.querySelector('.stage-qty').value || '0');
+    const hoursEl = form.querySelector('.stage-hours');
+    if (!mach || !mach.value || !qty) return;
+    const opt = mach.options[mach.selectedIndex];
+    const rate = parseFloat(opt.getAttribute('data-rate') || '0');
+    if (!rate || rate <= 0) return;
+    hoursEl.value = (Math.round((qty / rate) * 10) / 10).toString();
+}
+function openReassign(stageId) {
+    const modal = document.getElementById('reassignModal');
+    modal.style.display = 'flex';
+    document.getElementById('reassignForm').action = '/planning/stage/' + stageId + '/reassign';
+    fetch('/planning/stage/' + stageId + '/reassign/options')
+        .then(r => r.json())
+        .then(d => {
+            const sel = document.getElementById('reassignMachine');
+            sel.innerHTML = '';
+            (d.machines || []).forEach(m => {
+                const o = document.createElement('option');
+                o.value = m.id;
+                o.textContent = m.name + ' — ' + m.free_hours + ' h {{ _('free') }}' + (m.current ? ' ({{ _('current') }})' : '');
+                if (m.current) o.selected = true;
+                sel.appendChild(o);
+            });
+            document.getElementById('reassignDate').value = d.date || '';
+            document.getElementById('reassignInfo').textContent =
+                '{{ _('Stage') }}: ' + (d.stage && d.stage.machine_name || '?') + ' · ' + (d.stage && d.stage.hours || '?') + ' h · ' + (d.date || '');
+        })
+        .catch(() => {});
+}
+function closeReassign() {
+    document.getElementById('reassignModal').style.display = 'none';
+}
+</script>
+{% endblock %}

@@ -23,6 +23,7 @@
     <button onclick="showTab('faults')" class="btn btn-sm tab-btn" id="tab-faults" style="background:#eee">⚠️ {{ _('Fault Types') }}</button>
     <button onclick="showTab('groups')" class="btn btn-sm tab-btn" id="tab-groups" style="background:#eee">👥 {{ _('Groups') }}</button>
     <button onclick="showTab('system')" class="btn btn-sm tab-btn" id="tab-system" style="background:#eee">🧩 {{ _('System') }}</button>
+    <button onclick="showTab('push')" class="btn btn-sm tab-btn" id="tab-push" style="background:#eee">🔔 {{ _('Notifications') }}</button>
     <a href="/map-editor" class="btn btn-sm" style="background:#2c3e50;color:white">🗺️ {{ _('Map Editor') }}</a>
 </div>
 
@@ -53,6 +54,7 @@
                 <select id="role-{{ u.id }}" onchange="updateUserRole({{ u.id }}, this.value)" style="padding:4px 8px;border:1px solid #ddd;border-radius:6px;font-size:11px" onclick="event.stopPropagation()">
                     <option value="user" {% if u.role=='user' %}selected{% endif %}>👤 User</option>
                     <option value="technician" {% if u.role=='technician' %}selected{% endif %}>🔧 Technician</option>
+                    <option value="planner" {% if u.role=='planner' %}selected{% endif %}>🗓️ Planner</option>
                     <option value="director" {% if u.role=='director' %}selected{% endif %}>📋 Director</option>
                     <option value="admin" {% if u.role=='admin' %}selected{% endif %}>⚡ Admin</option>
                 </select>
@@ -479,6 +481,73 @@
 </div>
 
 <!-- ==================== TAB: SYSTEM (license + updates) ==================== -->
+<div id="tab-content-push" class="tab-content" style="display:none">
+    <div class="card">
+        <h2 style="margin:0 0 8px">🔔 {{ _('Phone notifications') }}</h2>
+        <p style="font-size:12px;color:#666;margin-bottom:14px">
+            {{ _('Who receives notifications on the phone.') }}
+            {{ _('A user without a subscription sees notifications only in the program.') }}
+            {{ _('To enable: log in on the device and click "Enable notifications".') }}
+        </p>
+
+        {% set no_subs = push_users | selectattr('subs', 'equalto', 0) | list %}
+        {% if no_subs %}
+        <div style="background:#fff3cd;border:1px solid #ffc107;border-radius:8px;padding:10px 12px;margin-bottom:14px;font-size:13px;color:#856404">
+            ⚠️ <strong>{{ no_subs|length }}</strong> {{ _('user(s) without phone notifications') }}:
+            {% for u in no_subs %}<strong>{{ u.name }}</strong>{% if not loop.last %}, {% endif %}{% endfor %}
+        </div>
+        {% endif %}
+
+        <div class="table-wrap"><table>
+            <tr>
+                <th>{{ _('Name') }}</th>
+                <th>{{ _('Role') }}</th>
+                <th>{{ _('Status') }}</th>
+                <th>{{ _('Subscriptions') }}</th>
+                <th>{{ _('Last sent') }}</th>
+                <th>{{ _('Action') }}</th>
+            </tr>
+            {% for u in push_users %}
+            <tr>
+                <td style="font-weight:600">{{ u.name }}</td>
+                <td>{{ u.role }}</td>
+                <td>
+                    {% if not u.active %}<span class="badge badge-offline">{{ _('Inactive') }}</span>
+                    {% elif u.subs > 0 %}<span class="badge badge-active">{{ _('Enabled') }}</span>
+                    {% else %}<span class="badge badge-offline">{{ _('Not enabled') }}</span>{% endif %}
+                </td>
+                <td>
+                    {% if u.subs > 0 %}
+                    <span class="badge badge-active">{{ u.subs }} × 📱</span>
+                    {% else %}
+                    <span class="badge badge-offline">0</span>
+                    {% endif %}
+                </td>
+                <td style="font-size:12px;color:#666">{{ u.last.strftime('%d.%m.%Y %H:%M') if u.last else '—' }}</td>
+                <td>
+                    {% if u.subs == 0 and u.active %}
+                    <button class="btn btn-sm" style="background:#e67e22;color:#fff"
+                            onclick="pushRemind({{ u.id }}, {{ u.name|tojson }})">{{ _('Send reminder') }}</button>
+                    {% endif %}
+                </td>
+            </tr>
+            {% endfor %}
+        </table></div>
+        <p style="font-size:12px;color:#666;margin:10px 0 0">
+            {{ _('A subscription can only be created by the phone itself.') }}
+            {{ _('The reminder puts a message in the program; the person then opens the app on the phone and taps once — the subscription is created automatically.') }}
+        </p>
+        <script>
+        function pushRemind(uid, name) {
+            if (!confirm('{{ _('Send a reminder to') }} ' + name + '?')) return;
+            csrfFetch('/settings/push-remind/' + uid, {method: 'POST'})
+                .then(function () { location.reload(); })
+                .catch(function () { alert('{{ _('Something went wrong') }}'); });
+        }
+        </script>
+    </div>
+</div>
+
 <div id="tab-content-system" class="tab-content" style="display:none">
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px">
         <!-- License -->

@@ -35,7 +35,7 @@
         <div style="font-size:11px;color:#888">{{ _('Lines') }}</div>
     </div>
     <div class="card" style="text-align:center;padding:14px">
-        <div style="font-size:22px;font-weight:700;color:#16a085">{{ stats.lines_len }} м</div>
+        <div style="font-size:22px;font-weight:700;color:#16a085">{{ stats.lines_len }} m</div>
         <div style="font-size:11px;color:#888">{{ _('Total length') }}</div>
     </div>
 </div>
@@ -148,7 +148,7 @@
                 <td>{{ l.section.name if l.section else '—' }}</td>
                 <td style="font-size:12px">{{ l.from_point.name if l.from_point else '—' }}</td>
                 <td style="font-size:12px">{{ l.to_point.name if l.to_point else '—' }}</td>
-                <td>{{ l.length_m or '—' }} м</td>
+                <td>{{ l.length_m or '—' }} m</td>
                 <td>{{ l.diameter_mm or '—' }} {{ _('mm') }}</td>
                 <td>{{ _(l.MATERIALS.get(l.material, l.material)) }}</td>
                 <td>

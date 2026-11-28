@@ -8,7 +8,7 @@ from flask_login import login_required, current_user
 from flask_babel import gettext as _
 
 from models import (db, VoorraadItem, VoorraadMutatie, WarehouseGroup, WarehouseReservation,
-                    SupplierPrice, Machine, Contractor)
+                    SupplierPrice, Machine, Contractor, now_local)
 from utils import resolve_user_id
 from utils import role_required, log_audit, sanitize_like, safe_commit, safe_int, safe_float, safe_date, adjust_stock, set_stock
 from security import director_only
@@ -489,7 +489,7 @@ def warehouse_inventory_check():
             item_id=item_id,
             type='inkomend' if diff > 0 else 'uitgaand',
             hoeveelheid=abs(diff),
-            opmerking=f'Инвентаризация: было {item.hoeveelheid}, стало {actual_qty}',
+            opmerking=f'Inventarisatie: was {item.hoeveelheid}, is {actual_qty}',
             user_id=resolve_user_id()
         )
         item.hoeveelheid = actual_qty

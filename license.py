@@ -46,28 +46,28 @@ def make_license(client: str, expire: str, seats: int = 15, secret: str = None) 
 def parse_license(key: str, secret: str = None):
     """Проверка подписи и срока. Возвращает (ok, payload|error)."""
     if not key or '.' not in key:
-        return False, 'Формат ключа неверный'
+        return False, 'Sleutelformaat ongeldig'
     b64, sig = key.strip().split('.', 1)
     try:
         raw = _b64d(b64)
         sig_b = _b64d(sig)
     except Exception:
-        return False, 'Ключ повреждён'
+        return False, 'Sleutel beschadigd'
     secret = (secret or _secret()).encode()
     expect = hmac.new(secret, raw, hashlib.sha256).digest()
     if not hmac.compare_digest(sig_b, expect):
-        return False, 'Ключ не подтверждён (недействителен)'
+        return False, 'Sleutel niet geverifieerd (ongeldig)'
     try:
         payload = json.loads(raw.decode())
     except Exception:
-        return False, 'Ключ повреждён'
+        return False, 'Sleutel beschadigd'
     exp = payload.get('expire') or ''
     try:
         exp_d = datetime.strptime(exp, '%Y-%m-%d').date()
     except ValueError:
-        return False, 'Нет срока действия'
+        return False, 'Geen vervaldatum'
     if date.today() > exp_d:
-        return False, f'Срок действия истёк ({exp})'
+        return False, f'Vervaldatum verstreken ({exp})'
     return True, payload
 
 

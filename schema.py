@@ -1174,6 +1174,23 @@ def ensure_schema():
         report['errors'].append(f"chat_message backfill: {e}")
         _schema_err(f"chat_message backfill: {e}")
 
+    # Стартовые типы упаковки (правило владельца 2026-11-28: ручная фасовка
+    # идёт в несколько типов — пластик, алюминий и др.). Справочник расширяемый.
+    try:
+        cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='packaging_type'")
+        if cur.fetchone():
+            cur.execute("SELECT COUNT(*) FROM packaging_type")
+            if (cur.fetchone()[0] or 0) == 0:
+                for code, name in (('plastic', 'Plastic'), ('aluminium', 'Aluminium')):
+                    cur.execute(
+                        "INSERT INTO packaging_type (code, name, is_active) VALUES (?,?,1)",
+                        (code, name))
+                report['backfills'] += 1
+                _schema_log("seeded packaging_type: plastic, aluminium")
+    except Exception as e:
+        report['errors'].append(f"packaging_type seed: {e}")
+        _schema_err(f"packaging_type seed: {e}")
+
     # Fix empty datetime strings that cause ValueError on read
     try:
         cur.execute("SELECT name FROM sqlite_master WHERE type='table'")

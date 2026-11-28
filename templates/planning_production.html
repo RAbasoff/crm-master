@@ -4,6 +4,7 @@
 <div class="page-header">
     <h1>⚙️ {{ _('Production') }} <small style="font-size:13px;color:#888">{{ _('distribution to machines') }}</small></h1>
     <div style="display:flex;gap:8px;flex-wrap:wrap" class="no-print">
+        <a href="/planning/orders" class="btn btn-sm" style="background:#eee">📋 {{ _('Customer orders') }}</a>
         <a href="/planning" class="btn btn-sm" style="background:#eee">📅 {{ _('Planning') }}</a>
         <a href="/planning/load" class="btn btn-sm" style="background:#e74c3c;color:white">🔥 {{ _('Machine load') }}</a>
         <a href="/planning/purchases" class="btn btn-sm" style="background:#2ecc71;color:white">🛒 {{ _('Purchases') }}</a>
@@ -99,12 +100,31 @@
             </select>
             <button type="submit" class="btn btn-sm" style="background:#8e44ad;color:white">{{ _('Apply') }}</button>
         </form>
+        <form method="POST" action="/planning/production/bulk-reassign" style="display:flex;gap:6px;align-items:center;margin-left:12px;flex-wrap:wrap"
+              onsubmit="var ids=[...document.querySelectorAll('.bulk-cb:checked')].map(c=>c.value).join(',');if(!ids){alert('{{ _('Select items') }}');return false}document.getElementById('bulk-move-ids').value=ids">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="ids" id="bulk-move-ids" value="">
+            <span style="font-size:11px;font-weight:700;color:#e67e22">↔ {{ _('Move selected') }}</span>
+            <select name="machine_id" style="padding:4px;border:1px solid #ddd;border-radius:4px;font-size:11px">
+                <option value="">{{ _('Machine') }} —</option>
+                {% for m in machines %}<option value="{{ m.id }}">{{ m.name }}</option>{% endfor %}
+            </select>
+            <input type="date" name="prod_date" style="padding:4px;border:1px solid #ddd;border-radius:4px;font-size:11px">
+            <select name="shift" style="padding:4px;border:1px solid #ddd;border-radius:4px;font-size:11px">
+                <option value="">{{ _('Shift') }} —</option>
+                <option value="1">1</option>
+                <option value="2">2</option>
+            </select>
+            <input type="text" name="reason" placeholder="{{ _('Reason') }}" style="width:110px;padding:4px;border:1px solid #ddd;border-radius:4px;font-size:11px">
+            <button type="submit" class="btn btn-sm" style="background:#e67e22;color:white">{{ _('Move') }}</button>
+        </form>
     </div>
     <div class="table-wrap">
         <table class="mule-table" style="width:100%">
             <thead><tr style="background:#2c3e50;color:#fff">
                 <th class="no-print" style="width:28px"></th>
                 <th>{{ _('Date') }}</th><th>{{ _('Code') }}</th><th>{{ _('Name') }}</th>
+                <th>{{ _('Stage') }}</th>
                 <th>{{ _('Qty') }}</th><th>{{ _('Machine') }}</th><th>WO</th><th>Lot</th><th>Prio</th>
                 <th>{{ _('Hours') }}</th><th>{{ _('Shift') }}</th>
                 <th>{{ _('Status') }}</th><th class="no-print" style="width:230px"></th>
@@ -116,6 +136,14 @@
                     <td>{{ p.prod_date.strftime('%d.%m.%Y') if p.prod_date else '—' }}</td>
                     <td style="font-family:monospace">{{ p.article_code or '—' }}</td>
                     <td><strong>{{ p.article_name }}</strong></td>
+                    <td>
+                        {% if p.stage and p.stage != 'process' %}
+                        <span style="background:#fffbe6;border:1px solid #f0d77a;border-radius:4px;padding:1px 5px;font-size:11px">
+                            {{ {'process':'Verwerking','pack_manual':'Handmatig portioneren','pack':'Verpakken','label':'Etiketteren'}.get(p.stage, p.stage) }}
+                        </span>
+                        {% else %}—{% endif %}
+                        {% if p.count_in_load == false %}<br><small style="color:#b58900">{{ _('not in load') }}</small>{% endif %}
+                    </td>
                     <td>{{ p.qty }} {{ p.unit }}</td>
                     <td>🔧 {{ p.machine.name if p.machine else (p.machine_name or '—') }}</td>
                     <td style="font-family:monospace">{{ p.work_order or '—' }}</td>

@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% block title %}{{ _('Customer orders') }} — {{ _('Planning') }} — CRM{% endblock %}
+{% block content %}
+<div class="page-header">
+    <h1>📋 {{ _('Customer orders') }} <small style="font-size:13px;color:#888">{{ _('from order to shipment') }}</small></h1>
+    <div style="display:flex;gap:8px;flex-wrap:wrap" class="no-print">
+        <a href="/planning" class="btn btn-sm" style="background:#eee">📅 {{ _('Planning') }}</a>
+        <a href="/planning/purchases" class="btn btn-sm" style="background:#eee">🛒 {{ _('Purchases') }}</a>
+        <a href="/planning/production" class="btn btn-sm" style="background:#eee">⚙️ {{ _('Production') }}</a>
+        <a href="/planning/shipments" class="btn btn-sm" style="background:#eee">🚚 {{ _('Shipments') }}</a>
+        <a href="/planning/load" class="btn btn-sm" style="background:#eee">📊 {{ _('Machine load') }}</a>
+    </div>
+</div>
+
+<div class="card no-print" style="padding:8px 12px;margin-bottom:10px">
+    <form method="GET" action="/planning/orders" style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end">
+        <div style="display:flex;flex-direction:column"><label style="font-size:10px;color:#888">{{ _('Client') }}</label>
+            <input type="text" name="client" value="{{ f_client or '' }}" style="width:180px;padding:5px;border:1px solid #ddd;border-radius:5px;font-size:12px"></div>
+        <div style="display:flex;flex-direction:column"><label style="font-size:10px;color:#888">{{ _('Status') }}</label>
+            <select name="status" style="padding:5px;border:1px solid #ddd;border-radius:5px;font-size:12px">
+                <option value="">{{ _('All') }}</option>
+                {% for k, v in statuses.items() %}
+                <option value="{{ k }}" {% if f_status == k %}selected{% endif %}>{{ v }}</option>
+                {% endfor %}
+            </select></div>
+        <div style="display:flex;flex-direction:column"><label style="font-size:10px;color:#888">{{ _('Shipment date') }} ≥</label>
+            <input type="date" name="date_from" value="{{ f_from }}" style="padding:5px;border:1px solid #ddd;border-radius:5px;font-size:12px"></div>
+        <div style="display:flex;flex-direction:column"><label style="font-size:10px;color:#888">{{ _('Shipment date') }} ≤</label>
+            <input type="date" name="date_to" value="{{ f_to }}" style="padding:5px;border:1px solid #ddd;border-radius:5px;font-size:12px"></div>
+        <button type="submit" class="btn btn-sm" style="background:#3498db;color:white">🔍</button>
+        <a href="/planning/orders" class="btn btn-sm" style="background:#eee">✕</a>
+    </form>
+</div>
+
+<div class="card" style="margin-bottom:12px">
+    <h3 style="margin:0 0 10px;font-size:14px">➕ {{ _('New customer order') }}</h3>
+    <form method="POST" action="/planning/orders/save" style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="form-group" style="margin:0"><label style="font-size:11px">{{ _('Client') }} *</label>
+            <input type="text" name="client_name" required style="width:200px;padding:6px;border:1px solid #ddd;border-radius:6px"></div>
+        <div class="form-group" style="margin:0"><label style="font-size:11px">{{ _('Contact') }}</label>
+            <input type="text" name="contact" style="width:160px;padding:6px;border:1px solid #ddd;border-radius:6px"></div>
+        <div class="form-group" style="margin:0"><label style="font-size:11px">{{ _('Notes') }}</label>
+            <input type="text" name="notes" style="width:220px;padding:6px;border:1px solid #ddd;border-radius:6px"></div>
+        <button type="submit" class="btn btn-sm" style="background:#27ae60;color:white">{{ _('Create') }}</button>
+    </form>
+    <p style="font-size:11px;color:#888;margin:8px 0 0">
+        {{ _('The order number (KO-YYYYMMDD-NNNN) is assigned automatically.') }}
+        {{ _('Add lines with product, quantity, packaging types and shipment date on the order card.') }}
+    </p>
+</div>
+
+<div class="card">
+    <div class="table-wrap"><table>
+        <tr>
+            <th>{{ _('Order') }}</th>
+            <th>{{ _('Client') }}</th>
+            <th>{{ _('Contact') }}</th>
+            <th>{{ _('Lines') }}</th>
+            <th>{{ _('Total qty') }}</th>
+            <th>{{ _('Shipment date') }}</th>
+            <th>{{ _('Status') }}</th>
+            <th></th>
+        </tr>
+        {% for o in orders %}
+        {% set ns = namespace(total=0, ship='') %}
+        {% for l in o.lines %}
+            {% set ns.total = ns.total + (l.qty or 0) %}
+            {% if l.ship_date and (not ns.ship or l.ship_date.isoformat() < ns.ship) %}{% set ns.ship = l.ship_date.isoformat() %}{% endif %}
+        {% endfor %}
+        <tr>
+            <td><a href="/planning/orders/{{ o.id }}" style="font-weight:700;color:#2c3e50">{{ o.order_no }}</a></td>
+            <td>{{ o.client_name }}</td>
+            <td style="color:#888">{{ o.contact or '—' }}</td>
+            <td>{{ o.lines|length }}</td>
+            <td>{{ '%.1f'|format(ns.total) }} kg</td>
+            <td>{{ ns.ship or '—' }}</td>
+            <td>
+                {% if o.status == 'done' %}<span class="badge badge-active">{{ statuses[o.status] }}</span>
+                {% elif o.status == 'cancelled' %}<span class="badge badge-offline">{{ statuses[o.status] }}</span>
+                {% else %}<span class="badge" style="background:#eaf2ff;color:#2c3e50">{{ statuses.get(o.status, o.status) }}</span>{% endif %}
+            </td>
+            <td style="white-space:nowrap">
+                <a href="/planning/orders/{{ o.id }}" class="btn btn-sm" style="background:#eee">{{ _('Open') }}</a>
+            </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="8" class="help-text">{{ _('No orders yet. Create the first one above.') }}</td></tr>
+        {% endfor %}
+    </table></div>
+</div>
+{% endblock %}

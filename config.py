@@ -1,7 +1,7 @@
 import os, secrets
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-APP_VERSION = '2.20.0.03'
+APP_VERSION = '2.20.0.04'
 
 # Час самоочистки (0-23, локальное время): старые логи/уведомления + VACUUM.
 # Переопределяется без перезаливки файлом instance/.cleanup_hour (число).
@@ -57,12 +57,12 @@ class Config:
         SQLALCHEMY_ENGINE_OPTIONS['pool_recycle'] = 280
         SQLALCHEMY_ENGINE_OPTIONS['pool_size'] = 5
     BABEL_DEFAULT_LOCALE = 'nl'
-    BABEL_SUPPORTED_LOCALES = ['nl', 'en', 'ru', 'pl']
+    BABEL_SUPPORTED_LOCALES = ['nl', 'en', 'pl']
     BABEL_TRANSLATION_DIRECTORIES = os.path.join(BASE_DIR, 'translations')
     UPLOAD_FOLDER = os.path.join(BASE_DIR, 'static', 'uploads')
     MAX_CONTENT_LENGTH = 50 * 1024 * 1024  # 50MB
 
-LANGUAGES = {'nl': 'Nederlands', 'ru': 'Русский'}
+LANGUAGES = {'nl': 'Nederlands'}
 
 SECTION_KEYS = [
     # Production

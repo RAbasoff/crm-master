@@ -289,7 +289,7 @@ def fault_new():
             _notif_rows += _director_rows(f, 'created')
             create_notifications(_notif_rows)
 
-            log_audit('create', 'fault', f.id, f'{f.title} — {target} (приоритет: {f.priority}, заявитель: {who})')
+            log_audit('create', 'fault', f.id, f'{f.title} - {target} (prioriteit: {f.priority}, melder: {who})')
             try:
                 # Email — в фоне; если SMTP не настроен — не трогаем БД из другого потока
                 if not email_configured():
@@ -494,7 +494,7 @@ def fault_edit_info(fault_id):
     if not safe_commit():
         flash(_('Save failed. Please try again.'), 'error')
         return redirect(url_for('faults.fault_detail', fault_id=f.id))
-    log_audit('edit', 'fault', f.id, f'Корректировка описания: {f.title}')
+    log_audit('edit', 'fault', f.id, f'Beschrijving aangepast: {f.title}')
     add_work_report(f"#{f.id} {f.title} — {_('Fault updated')} ({current_user.display_name or current_user.username})")
     flash(_('Fault updated'), 'success')
     return redirect(url_for('faults.fault_detail', fault_id=f.id))

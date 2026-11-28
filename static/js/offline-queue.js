@@ -119,11 +119,11 @@
         btn.classList.add('offline-pending');
         cnt.style.display = 'block';
         cnt.textContent = String(n);
-        btn.title = 'Оффлайн: ' + n + ' шт. в очереди';
+        btn.title = 'Offline: ' + n + ' in de wachtrij';
       } else {
         btn.classList.remove('offline-pending');
         cnt.style.display = 'none';
-        btn.title = navigator.onLine ? 'Онлайн' : 'Оффлайн';
+        btn.title = navigator.onLine ? 'Online' : 'Offline';
       }
       btn.classList.toggle('offline-down', !navigator.onLine);
     });
@@ -134,7 +134,7 @@
     if (!list) return;
     getAllPending().then((rows) => {
       if (!rows.length) {
-        list.innerHTML = '<div class="offline-empty">Очередь пуста — все данные отправлены</div>';
+        list.innerHTML = '<div class="offline-empty">Wachtrij leeg — alle gegevens zijn verzonden</div>';
         return;
       }
       list.innerHTML = rows.map((r) => {
@@ -167,19 +167,19 @@
 
   window.syncOfflineNow = function () {
     if (!navigator.onLine) {
-      toast('Нет интернета — синхронизация недоступна', 'warn');
+      toast('Geen internet — synchronisatie niet beschikbaar', 'warn');
       return;
     }
-    toast('Синхронизация…', 'info');
+    toast('Synchroniseren…', 'info');
     processQueue().then((res) => {
       if (res.synced > 0) {
-        toast(`Синхронизировано: ${res.synced}`, 'success');
+        toast(`Gesynchroniseerd: ${res.synced}`, 'success');
       }
       if (res.failed > 0) {
-        toast(`Ошибок: ${res.failed}`, 'error');
+        toast(`Fouten: ${res.failed}`, 'error');
       }
       if (res.synced === 0 && res.failed === 0) {
-        toast('Очередь пуста', 'info');
+        toast('Wachtrij leeg', 'info');
       }
       renderQueuePanel();
       updateBadge();
@@ -234,8 +234,8 @@
     await putRecord(entry);
     updateBadge();
     toast(
-      `<b>Сохранено локально</b><br><span class="offline-toast-num">${esc(entry.temp_number)}</span><br>` +
-      `<small>Номер будет присвоен сервером при синхронизации</small>`,
+      `<b>Lokaal opgeslagen</b><br><span class="offline-toast-num">${esc(entry.temp_number)}</span><br>` +
+      `<small>Het nummer wordt bij de synchronisatie door de server toegekend</small>`,
       'success'
     );
     try { navigator.vibrate && navigator.vibrate([80, 40, 80]); } catch (e) {}
@@ -518,8 +518,8 @@
           const msg = (res.flashes && res.flashes[0] && res.flashes[0].message) || '';
           const real = res.number || (msg.match(/\b((?:TWO|EQ|EPO|WO|INV|ORD)-[A-Z0-9]+-\d+)\b/) || [])[1];
           toast(
-            `<b>Синхронизировано</b><br><span class="offline-toast-num">${esc(real || num)}</span>` +
-            (real && real !== entry.temp_number ? `<br><small>было ${esc(entry.temp_number)} → стало ${esc(real)}</small>` : ''),
+            `<b>Gesynchroniseerd</b><br><span class="offline-toast-num">${esc(real || num)}</span>` +
+            (real && real !== entry.temp_number ? `<br><small>was ${esc(entry.temp_number)} → is ${esc(real)}</small>` : ''),
             'success'
           );
         } else if (res.network) {
@@ -546,10 +546,10 @@
   // ---------- Connectivity listeners ----------
   function onOnline() {
     updateBadge();
-    toast('Интернет появился — синхронизация…', 'info');
+    toast('Internet is terug — synchroniseren…', 'info');
     setTimeout(() => processQueue().then((r) => {
-      if (r.synced > 0) toast(`Синхронизировано: ${r.synced}`, 'success');
-      if (r.failed > 0) toast(`Ошибок синхронизации: ${r.failed}`, 'error');
+      if (r.synced > 0) toast(`Gesynchroniseerd: ${r.synced}`, 'success');
+      if (r.failed > 0) toast(`Synchronisatiefouten: ${r.failed}`, 'error');
       updateBadge();
       renderQueuePanel();
     }), 600);
@@ -557,7 +557,7 @@
 
   function onOffline() {
     updateBadge();
-    toast('Нет интернета — данные будут сохраняться локально', 'warn');
+    toast('Geen internet — gegevens worden lokaal bewaard', 'warn');
   }
 
   window.addEventListener('online', onOnline);
@@ -585,7 +585,7 @@
       }
     });
     if (!navigator.onLine) {
-      toast('Работа в оффлайн-режиме', 'warn');
+      toast('Offline-modus actief', 'warn');
     } else {
       // Silent catch-up after reload
       processQueue().then(updateBadge);

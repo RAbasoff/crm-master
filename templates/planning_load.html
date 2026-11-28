@@ -8,6 +8,7 @@
         <a href="/planning/load" class="btn btn-sm" style="background:#eee">{{ _('Week') }}</a>
         <a href="/planning/load?d={{ next_d }}" class="btn btn-sm" style="background:#eee">{{ _('Next') }} →</a>
         <a href="/planning/load/forecast" class="btn btn-sm" style="background:#9b59b6;color:white">📈 {{ _('Forecast') }}</a>
+        <a href="/planning/orders" class="btn btn-sm" style="background:#eee">📋 {{ _('Customer orders') }}</a>
         <a href="/planning" class="btn btn-sm" style="background:#eee">📅 {{ _('Planning') }}</a>
         <a href="/planning/production" class="btn btn-sm" style="background:#3498db;color:white">⚙️ {{ _('Production') }}</a>
     </div>
@@ -41,14 +42,20 @@
                     {% endif %}
                 </td>
                 {% for cell in row.cells %}
-                <td style="vertical-align:top;{% if cell.hot %}background:#fdecea{% endif %}">
+                <td style="vertical-align:top;{% if cell.hot %}background:#fdecea{% elif cell.pct >= 80 %}background:#fdebd0{% elif cell.pct >= 50 %}background:#fef9e7{% endif %}">
                     {% if cell.hot %}{% for t in cell.tags %}
                         {% if t == 'fault' %}<span title="{{ _('Breakdown') }}">🔧</span>
                         {% elif t == 'to' %}<span title="{{ _('Maintenance (TO)') }}">🔩</span>
+                        {% elif t == 'mro' %}<span title="{{ _('Equipment maintenance') }}">🛠</span>
                         {% elif t == 'overload' %}<span title="{{ _('Overload') }}">🔴</span>
                         {% elif t == 'duplicate' %}<span title="{{ _('Duplicate plan') }}">⚠️</span>
                         {% endif %}
                     {% endfor %}{% endif %}
+                    {% if cell.total %}
+                    <div style="font-size:11px;font-weight:700;color:{% if cell.pct >= 100 %}#c0392b{% elif cell.pct >= 80 %}#e67e22{% elif cell.pct >= 50 %}#b58900{% else %}#27ae60{% endif %};text-align:right">
+                        {{ cell.pct|int }}%
+                    </div>
+                    {% endif %}
                     {% for p in cell.plans %}
                     <div style="font-size:10.5px;padding:1px 3px;border-left:2px solid #3498db;margin:1px 0;background:#f4f9ff">
                         {{ p.article_name }} <b>{{ p.qty }}{{ p.unit }}</b>
@@ -57,6 +64,7 @@
                     </div>
                     {% endfor %}
                     {% if cell.total %}<div style="font-size:10px;color:#555;text-align:right">Σ {{ cell.total }}h</div>{% endif %}
+                    {% if cell.blocked %}<div style="font-size:9px;color:#c0392b;text-align:right" title="{{ _('Unavailable (breakdown / maintenance)') }}">−{{ cell.blocked|int }}h</div>{% endif %}
                 </td>
                 {% endfor %}
                 <td style="text-align:center;font-weight:700">{{ row.week_hours or '' }}</td>
@@ -70,5 +78,6 @@
 
 <p style="color:#888;font-size:12px;margin-top:10px">
     {{ _('Hours are entered in the production plan; a day turns red on conflicts (breakdown / TO / overload / duplicate plan).') }}
+    {{ _('The percentage is occupied / (16 h − unavailable); one conflict day removes one shift (8 h) from the capacity.') }}
 </p>
 {% endblock %}

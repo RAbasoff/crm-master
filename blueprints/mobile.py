@@ -92,8 +92,8 @@ def mobile_fault_new():
 
         target = fault.target_name
         who = fault.reporter_label
-        log_audit('create', 'fault_report', fault.id, f'Mobile: {title} — {target} (заявитель: {who})')
-        add_work_report(f'⚠️ Новая поломка (моб.): {title} — {target} (приоритет: {priority}, заявитель: {who})')
+        log_audit('create', 'fault_report', fault.id, f'Mobiel: {title} - {target} (melder: {who})')
+        add_work_report(f'⚠️ Nieuwe storing (mob.): {title} - {target} (prioriteit: {priority}, melder: {who})')
 
         # Notify all technicians
         for tech in User.query.filter_by(role='technician', is_active_user=True).all():

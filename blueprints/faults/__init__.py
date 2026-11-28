@@ -38,18 +38,18 @@ LEGACY_STATUSES = ('diagnosis',)
 ALL_WORK_STATUSES = FAULT_STATUSES
 
 STATUS_LABELS = {
-    'open': 'Новая',
-    'accepted': 'Принята',
-    'diagnosis': 'Диагностика',
-    'in_progress': 'В работе',
-    'paused': 'Приостановлена',
-    'waiting_parts': 'Ожидание запчасти',
-    'parts_ordered': 'Запчасть заказана',
-    'testing': 'Тестирование',
-    'resolved': 'Устранена',
-    'rejected': 'Отказано',
-    'closed': 'Закрыта',
-    'reopened': 'Переоткрыта',
+    'open': 'Nieuw',
+    'accepted': 'Aanvaard',
+    'diagnosis': 'Diagnose',
+    'in_progress': 'In behandeling',
+    'paused': 'Gepauzeerd',
+    'waiting_parts': 'Wacht op onderdeel',
+    'parts_ordered': 'Onderdeel besteld',
+    'testing': 'Testen',
+    'resolved': 'Opgelost',
+    'rejected': 'Geweigerd',
+    'closed': 'Gesloten',
+    'reopened': 'Heropend',
 }
 
 # msgid для перевода при показе (см. translate_status)
@@ -115,14 +115,14 @@ def sla_info(f):
 
 # Пауза: статус один, причины — отдельно (для аналитики)
 PAUSE_REASONS = {
-    'waiting_production': 'Машину нельзя остановить / ожидание производства',
-    'waiting_approval': 'Ожидание согласования',
-    'waiting_specialist': 'Ожидание другого специалиста',
-    'no_access': 'Нет доступа к оборудованию',
-    'no_tools': 'Нет необходимых инструментов',
-    'need_info': 'Требуется дополнительная информация',
-    'scheduled_other': 'Работа запланирована на другую дату',
-    'other': 'Другая причина',
+    'waiting_production': 'Machine kan niet stoppen / wacht op productie',
+    'waiting_approval': 'Wacht op goedkeuring',
+    'waiting_specialist': 'Wacht op een andere specialist',
+    'no_access': 'Geen toegang tot de machine',
+    'no_tools': 'Gereedschap ontbreekt',
+    'need_info': 'Aanvullende informatie nodig',
+    'scheduled_other': 'Werk gepland op een andere datum',
+    'other': 'Andere reden',
 }
 
 PAUSE_REASON_MSGIDS = {
@@ -316,7 +316,7 @@ _LIFECYCLE_WORDS = {
 }
 
 
-def _lifecycle_msg(f, kind, detail=None, lang='ru'):
+def _lifecycle_msg(f, kind, detail=None, lang='nl'):
     """Локализованный текст: СЛОВО: <заголовок> — <дата время>[. причина]"""
     title_msgid, word_msgid = _LIFECYCLE_WORDS[kind]
     when = now_local().strftime('%d.%m.%Y %H:%M')
@@ -334,9 +334,9 @@ def _lifecycle_msg(f, kind, detail=None, lang='ru'):
 
 def _lang_for(f):
     try:
-        return _user_language(f.reporter_id) if getattr(f, 'reporter_id', None) else 'ru'
+        return _user_language(f.reporter_id) if getattr(f, 'reporter_id', None) else 'nl'
     except Exception:
-        return 'ru'
+        return 'nl'
 
 
 def _notify_reporter_status(f, kind, detail=None):

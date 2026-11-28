@@ -10,7 +10,7 @@ from werkzeug.utils import secure_filename
 import os, io, json
 
 from config import SECTIONS_TREE
-from models import (db, FactorySection, FaultReport, Machine, ResponsibleGroup, User, UserSectionAccess, Verantwoordelijke, UserActivityLog, AuditLog, FloorMapLine, SystemLog)
+from models import (db, FactorySection, FaultReport, Machine, ResponsibleGroup, User, UserSectionAccess, Verantwoordelijke, UserActivityLog, AuditLog, FloorMapLine, SystemLog, now_local)
 from utils import resolve_user_id
 from utils import log_audit, role_required, safe_commit
 from security import director_only
@@ -166,13 +166,37 @@ def settings():
             'access': {k: (k in responsible_access.get(r.id, [])) for (k, n, i) in _entries},
         }
 
+    # Статус push-подписок по ВСЕМ сотрудникам: кто получает уведомления на
+    # телефон, а у кого подписки нет вообще (такие уведомления в программе
+    # видят, на телефон — нет). Правило владельца 2026-11-28: список нужен по
+    # всем, включая ролей user (Tim тоже должен быть виден).
+    from models import PushSubscription
+    _subs = {}
+    for s in PushSubscription.query.all():
+        d = _subs.setdefault(s.user_id, {'n': 0, 'last': None})
+        d['n'] += 1
+        if s.last_used_at and (d['last'] is None or s.last_used_at > d['last']):
+            d['last'] = s.last_used_at
+    push_users = []
+    for u in users:
+        st = _subs.get(u.id, {'n': 0, 'last': None})
+        push_users.append({
+            'id': u.id,
+            'name': u.display_name or u.username,
+            'role': u.role,
+            'active': bool(u.is_active_user),
+            'subs': st['n'],
+            'last': st['last'],
+        })
+    push_users.sort(key=lambda r: (r['subs'] > 0, r['name'] or ''))
+
     return render_template('settings.html', users=users, mechanics=mechanics, sections=sections, groups=groups,
         responsible=responsible, responsible_list=responsible_list,
         responsible_access=responsible_access, machines=machines,
         faults_by_priority=faults_by_priority, faults_by_status=faults_by_status,
         top_machines_faults=top_machines_faults,
         sections_tree=SECTIONS_TREE, factory_sections=factory_sections, all_machines=all_machines,
-        access_json=access_json,
+        access_json=access_json, push_users=push_users,
         license_info=license_info)
 
 
@@ -187,6 +211,31 @@ def settings_backup():
         flash(_('Backup created: {}').format(os.path.basename(path)), 'success')
     else:
         flash(_('Backup failed'), 'error')
+    return redirect(url_for('settings.settings'))
+
+
+@bp.route('/settings/push-remind/<int:user_id>', methods=['POST'])
+@login_required
+@role_required('admin')
+def settings_push_remind(user_id):
+    """Напомнить сотруднику включить уведомления на телефоне.
+
+    Подписку создаёт браузер на устройстве — принудительно с сервера её не
+    сделать. Поэтому шлём уведомление в программу: человек заходит с телефона,
+    тикает по экрану, и автоподписка (base-app.js) сама оформит подписку.
+    """
+    from logs import create_notification
+    u = User.query.get_or_404(user_id)
+    create_notification(
+        u.id,
+        _('Turn on phone notifications'),
+        _('Open the program on your phone and tap the screen once — '
+          'notifications will be enabled automatically.'),
+        'info',
+        '/settings',
+    )
+    log_audit('push_remind', f'target_user_id={u.id} target={u.username}')
+    flash(_('Reminder sent to {}').format(u.display_name or u.username), 'success')
     return redirect(url_for('settings.settings'))
 
 
@@ -756,7 +805,7 @@ def test_push():
         from models import Notification
         before = Notification.query.filter_by(user_id=resolve_user_id()).count()
         create_notifications([{'user_id': current_user.id,
-                               'title': 'Test notification / Тестовое уведомление',
+                               'title': 'Testmelding',
                                'message': 'Push notifications are working / Pushmeldingen werken',
                                'type': 'info', 'link': '/settings'}])
         after = Notification.query.filter_by(user_id=resolve_user_id()).count()

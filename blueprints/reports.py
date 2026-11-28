@@ -226,42 +226,42 @@ def reports_export():
     title = ''
     
     if report_type == 'activity':
-        title = 'Активность пользователей'
-        headers = ['Дата', 'Пользователь', 'Действие', 'Страница', 'Детали', 'IP']
+        title = 'Gebruikersactiviteit'
+        headers = ['Datum', 'Gebruiker', 'Actie', 'Pagina', 'Details', 'IP']
         q = UserActivityLog.query.filter(UserActivityLog.created_at >= d_from, UserActivityLog.created_at < d_to)
         if user_id: q = q.filter_by(user_id=safe_int(user_id))
         for r in q.order_by(UserActivityLog.created_at.desc()).limit(1000).all():
             rows.append([r.created_at.strftime('%Y-%m-%d %H:%M'), r.username or '', r.action or '', r.page or '', r.details or '', r.ip_address or ''])
     elif report_type == 'faults':
-        title = 'Заявки о неисправности'
-        headers = ['ID', 'Дата', 'Заголовок', 'Станок', 'Приоритет', 'Статус', 'Репортер']
+        title = 'Storingsmeldingen'
+        headers = ['ID', 'Datum', 'Titel', 'Machine', 'Prioriteit', 'Status', 'Melder']
         q = FaultReport.query.filter(FaultReport.created_at >= d_from, FaultReport.created_at < d_to)
         if user_id: q = q.filter_by(reporter_id=safe_int(user_id))
         for f in q.order_by(FaultReport.created_at.desc()).all():
             rows.append([str(f.id), f.created_at.strftime('%Y-%m-%d %H:%M'), f.title or '', f.machine.name if f.machine else '', f.priority or '', f.status or '', f.reporter_label])
     elif report_type == 'warehouse':
-        title = 'Движение склада'
-        headers = ['Дата', 'Товар', 'Тип', 'Количество', 'Комментарий']
+        title = 'Voorraadmutaties'
+        headers = ['Datum', 'Artikel', 'Type', 'Aantal', 'Opmerking']
         q = VoorraadMutatie.query.filter(VoorraadMutatie.aangemaakt >= d_from, VoorraadMutatie.aangemaakt < d_to)
         for m in q.order_by(VoorraadMutatie.aangemaakt.desc()).limit(1000).all():
             rows.append([m.aangemaakt.strftime('%Y-%m-%d %H:%M'), m.item.naam if m.item else '', m.type or '', str(m.hoeveelheid), m.opmerking or ''])
     elif report_type == 'errors':
-        title = 'Ошибки и предупреждения'
-        headers = ['Дата', 'Уровень', 'Категория', 'Сообщение', 'Источник', 'Пользователь']
+        title = 'Fouten en waarschuwingen'
+        headers = ['Datum', 'Niveau', 'Categorie', 'Bericht', 'Bron', 'Gebruiker']
         q = SystemLog.query.filter(SystemLog.created_at >= d_from, SystemLog.created_at < d_to)
         if user_id: q = q.filter_by(user_id=safe_int(user_id))
         for r in q.order_by(SystemLog.created_at.desc()).limit(1000).all():
             rows.append([r.created_at.strftime('%Y-%m-%d %H:%M'), r.level or '', r.category or '', r.message or '', r.source or '', r.user.display_name if r.user else ''])
     elif report_type == 'users':
-        title = 'Журнал аудита'
-        headers = ['Дата', 'Пользователь', 'Действие', 'Тип', 'Детали', 'IP']
+        title = 'Auditlogboek'
+        headers = ['Datum', 'Gebruiker', 'Actie', 'Type', 'Details', 'IP']
         q = AuditLog.query.filter(AuditLog.created_at >= d_from, AuditLog.created_at < d_to)
         if user_id: q = q.filter_by(user_id=safe_int(user_id))
         for r in q.order_by(AuditLog.created_at.desc()).limit(1000).all():
             rows.append([r.created_at.strftime('%Y-%m-%d %H:%M'), r.user.display_name if r.user else '', r.action or '', r.entity_type or '', r.details or '', r.ip_address or ''])
     elif report_type == 'responsible':
-        title = 'Отчёт по ответственным'
-        headers = ['Ответственный', 'Должность', 'Телефон', 'Внутр. номер', 'Email', 'Всего заявок', 'Открытых', 'Решённых']
+        title = 'Rapport verantwoordelijken'
+        headers = ['Verantwoordelijke', 'Functie', 'Telefoon', 'Intern nummer', 'E-mail', 'Totaal meldingen', 'Open', 'Opgelost']
         persons = Verantwoordelijke.query.filter(Verantwoordelijke.is_active == True).order_by(Verantwoordelijke.naam).all()
         for p in persons:
             fault_count = FaultReport.query.filter(
@@ -280,8 +280,8 @@ def reports_export():
             ).count()
             rows.append([p.naam or '', p.position or '', p.telefoon or '', p.internal_phone or '', p.email or '', str(fault_count), str(open_count), str(resolved_count)])
     elif report_type == 'machines':
-        title = 'Отчёт по станкам'
-        headers = ['Станок', 'Тип', 'Серийный номер', 'Отдел', 'Заявок за период', 'Всего заявок', 'Открытых', 'Критичных']
+        title = 'Machinerapport'
+        headers = ['Machine', 'Type', 'Serienummer', 'Afdeling', 'Meldingen in periode', 'Totaal meldingen', 'Open', 'Kritiek']
         machines_q = Machine.query.order_by(Machine.name)
         if section_id: machines_q = machines_q.filter_by(section_id=safe_int(section_id))
         for m in machines_q.all():
@@ -318,7 +318,7 @@ def reports_export():
         ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=len(headers))
         ws['A1'] = title
         ws['A1'].font = Font(bold=True, size=14)
-        ws['A2'] = f'Период: {period}'
+        ws['A2'] = f'Periode: {period}'
         ws['A2'].font = Font(size=10, color='666666')
         
         # Headers
@@ -365,8 +365,8 @@ def reports_export():
         
         # Title
         doc.add_heading(title, level=1)
-        doc.add_paragraph(f'Период: {period}')
-        doc.add_paragraph(f'Сгенерировано: {now_local().strftime("%d.%m.%Y %H:%M")}')
+        doc.add_paragraph(f'Periode: {period}')
+        doc.add_paragraph(f'Gegenereerd: {now_local().strftime("%d.%m.%Y %H:%M")}')
         
         # Table
         table = doc.add_table(rows=1, cols=len(headers))

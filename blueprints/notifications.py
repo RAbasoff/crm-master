@@ -229,7 +229,7 @@ def notifications_test():
     create_notification(
         current_user.id,
         'Test notification',
-        'Привет! Это тестовое уведомление из ProMaster. Если видите его — попап, звук и вибрация работают.',
+        'Hallo! Dit is een testmelding van ProMaster. Als u dit ziet, werken pop-up, geluid en trilling.',
         'info',
         '/',
     )

@@ -99,7 +99,7 @@ def fault_work_end(fault_id):
         return redirect(url_for('faults.fault_detail', fault_id=f.id))
 
     log_audit('work_end', 'fault', f.id,
-              f'{f.title} — {minutes} мин ({current_user.display_name or current_user.username})')
+              f'{f.title} - {minutes} min ({current_user.display_name or current_user.username})')
     add_work_report(f"{_('Work finished')}: #{f.id} {f.title} ({minutes} {_('min')})")
     flash(_('Work finished') + f' — {minutes} ' + _('min'), 'success')
     if request.is_json:

@@ -58,7 +58,7 @@ def email_configured():
 def send_email(to_addr, subject, body_html):
     """SMTP email. Возвращает True/False."""
     if not email_configured():
-        log.info('Email не настроен (SMTP_USER пуст)')
+        log.info('E-mail niet geconfigureerd (SMTP_USER is leeg)')
         return False
     if not to_addr:
         return False
@@ -83,10 +83,10 @@ def send_email(to_addr, subject, body_html):
         server.login(_env('SMTP_USER'), _env('SMTP_PASSWORD'))
         server.send_message(msg)
         server.quit()
-        log.info(f'Email отправлен: {to_addr} / {subject[:40]}')
+        log.info(f'E-mail verzonden: {to_addr} / {subject[:40]}')
         return True
     except Exception as e:
-        log.error(f'Email ошибка: {e}')
+        log.error(f'E-mailfout: {e}')
         return False
 
 
@@ -251,9 +251,9 @@ def daily_notify_check(force=False):
     try:
         subs = PushSubscription.query.all()
         if not subs:
-            problems.append('нет push-подписок')
+            problems.append('geen push-abonnementen')
     except Exception as e:
-        problems.append('подписки: %s' % e)
+        problems.append('abonnementen: %s' % e)
 
     sent_ok = sent_err = 0
     try:
@@ -275,7 +275,7 @@ def daily_notify_check(force=False):
         problems.append('push: %s' % e)
         sent_err += 1
     if sent_err:
-        problems.append('push-ошибок: %d' % sent_err)
+        problems.append('push-fouten: %d' % sent_err)
 
     status = 'ok subs=%d test-ok=%d' % (len(subs), sent_ok) if not problems \
         else 'FAIL: ' + '; '.join(problems)
@@ -345,7 +345,7 @@ def maybe_email_logs():
     """Отправка логов на почту (если задан LOG_EMAIL) — как в Рекламации."""
     to = _env('LOG_EMAIL')
     if not to:
-        log.info('Отправка логов на почту отключена (не задан LOG_EMAIL/SMTP)')
+        log.info('Versturen van logboeken per e-mail is uitgeschakeld (LOG_EMAIL/SMTP niet ingesteld)')
         return False
     try:
         from logs_util import read_log_tail

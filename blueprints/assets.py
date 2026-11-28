@@ -229,7 +229,7 @@ def assets_upload_document(eq_id):
     if not safe_commit():
         flash(_('Save failed'), 'error')
         return redirect(url_for('assets.assets_detail', eq_id=eq.id))
-    log_audit('upload', 'equipment_document', eq.id, f'PDF отчётов: {saved}')
+    log_audit('upload', 'equipment_document', eq.id, f'PDF-rapporten: {saved}')
     flash(_('Work reports uploaded') + f': {saved}', 'success')
     return redirect(url_for('assets.assets_detail', eq_id=eq.id))
 

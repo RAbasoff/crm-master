@@ -25,7 +25,7 @@ def _ensure_default_schedule(worker):
     name = worker.naam or 'Standard'
     db.session.add(WorkSchedule(
         user_id=worker.user_id,
-        name=f'{name} (Пн–Пт)',
+        name=f'{name} (Ma–Vr)',
         shift_start='08:00',
         shift_end='17:00',
         break_minutes=60,

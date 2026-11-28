@@ -58,8 +58,8 @@ def purchase_request_new():
             flash(_('Save failed'), 'error')
             return redirect(url_for('purchase.purchase_request_new'))
         
-        log_audit('create', 'purchase_request', pr.id, f'{pr.part_name} x{pr.quantity} — {pr.machine.name} (срочность: {pr.urgency}, заявитель: {pr.requester.name if pr.requester else "?"})')
-        add_work_report(f'🛒 Новая заявка: {pr.part_name} x{pr.quantity} — {pr.machine.name} (срочность: {pr.urgency}, заявитель: {pr.requester.name if pr.requester else "?"})')
+        log_audit('create', 'purchase_request', pr.id, f'{pr.part_name} x{pr.quantity} - {pr.machine.name} (urgentie: {pr.urgency}, aanvrager: {pr.requester.name if pr.requester else "?"})')
+        add_work_report(f'🛒 Nieuwe aanvraag: {pr.part_name} x{pr.quantity} - {pr.machine.name} (urgentie: {pr.urgency}, aanvrager: {pr.requester.name if pr.requester else "?"})')
 
         admins = User.query.filter(User.role.in_(['admin', 'director']), User.is_active_user == True).all()
         for admin in admins:
@@ -105,7 +105,7 @@ def purchase_request_approve(request_id):
         return redirect(request.referrer or '/')
     
     log_audit('approve', 'purchase_request', pr.id, f'{pr.part_name} x{pr.quantity} — {pr.machine.name}')
-    add_work_report(f'✅ Заявка одобрена: {pr.part_name} x{pr.quantity} — {pr.machine.name}')
+    add_work_report(f'✅ Aanvraag goedgekeurd: {pr.part_name} x{pr.quantity} - {pr.machine.name}')
     
     create_notification(pr.requester_id, 'Purchase request approved',
         f"{pr.part_name} x{pr.quantity} — {pr.machine.name}",
@@ -131,7 +131,7 @@ def purchase_request_reject(request_id):
         return redirect(request.referrer or '/')
     
     log_audit('reject', 'purchase_request', pr.id, f'{pr.part_name} x{pr.quantity} — {pr.machine.name}')
-    add_work_report(f'❌ Заявка отклонена: {pr.part_name} x{pr.quantity} — {pr.machine.name}')
+    add_work_report(f'❌ Aanvraag geweigerd: {pr.part_name} x{pr.quantity} - {pr.machine.name}')
     
     create_notification(pr.requester_id, 'Purchase request rejected',
         f"{pr.part_name} x{pr.quantity} — {pr.machine.name}",

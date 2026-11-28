@@ -23,6 +23,15 @@
                 </select>
             </div>
         </div>
+        <div class="form-row">
+            <div class="form-group">
+                <label>{{ _('Planning rate') }} (kg/h)</label>
+                <input type="number" name="plan_rate_kg_per_hour" step="0.1" min="0"
+                       value="{{ machine.plan_rate_kg_per_hour if machine and machine.plan_rate_kg_per_hour else '' }}"
+                       placeholder="{{ _('kg per hour') }}">
+                <small style="color:#888">{{ _('Used by the Planner to calculate stage hours: hours = quantity / rate.') }}</small>
+            </div>
+        </div>
 
         <div class="card" style="background:#f8f9fa;margin:16px 0;padding:16px">
             <h3 style="font-size:14px;margin-bottom:12px">{{ _('Map Icon') }}</h3>

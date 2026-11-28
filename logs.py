@@ -1,7 +1,7 @@
 """Notifications and audit/system/activity logging."""
 from flask import request, session
 from flask_login import current_user
-from models import db, Notification, AuditLog, UserActivityLog, SystemLog
+from models import db, Notification, AuditLog, UserActivityLog, SystemLog, now_local
 from schema import safe_commit
 import logging
 _log = logging.getLogger(__name__)
@@ -10,7 +10,48 @@ _log = logging.getLogger(__name__)
 # подписку) блокировала ответ на 5–30 секунд — «кнопки откликаются медленно».
 import threading
 from concurrent.futures import ThreadPoolExecutor
+# Сеть — параллельно (2 потока). БД-обслуживание подписок — ОДИН поток:
+# sqlite держит блокировку на запись, и параллельные коммиты из нескольких
+# потоков заставляли ждать сохранение заявки (кнопки тормозили на секунды).
 _push_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix='webpush')
+_db_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix='pushdb')
+
+# ── Кеш push-подписок ─────────────────────────────────────────────
+# Подписки меняются редко (пользователь разрешил уведомления на устройстве),
+# а читать их из БД при каждом уведомлении = конфликт с записью: фоновый
+# SELECT держал sqlite-лок и заставлял ждать сохранение заявки. Теперь
+# диспетчеризация push ходит в кеш, БД трогается только при изменении
+# подписки или раз в _SUB_TTL секунд.
+_SUB_CACHE = {'at': 0.0, 'by_user': {}}
+_SUB_TTL = 60.0
+
+
+def invalidate_push_cache():
+    """Вызывать при подписке/отписке — данные в кеше устарели."""
+    _SUB_CACHE['at'] = 0.0
+    _SUB_CACHE['by_user'] = {}
+
+
+def _subs_for_users(ids):
+    """{user_id: [(sid, endpoint, p256dh, auth, user_id), ...]} — без запроса,
+    если кеш свежий."""
+    import time as _t
+    ids = set(ids)
+    fresh = (_t.time() - _SUB_CACHE['at']) < _SUB_TTL
+    if fresh and all(i in _SUB_CACHE['by_user'] for i in ids):
+        return {i: _SUB_CACHE['by_user'].get(i, []) for i in ids}
+    try:
+        from models import PushSubscription
+        rows = PushSubscription.query.filter(PushSubscription.user_id.in_(list(ids))).all()
+        by_user = {}
+        for s in rows:
+            by_user.setdefault(s.user_id, []).append(
+                (s.id, s.endpoint, s.p256dh, s.auth, s.user_id))
+        _SUB_CACHE['by_user'] = by_user
+        _SUB_CACHE['at'] = _t.time()
+    except Exception:
+        pass
+    return {i: _SUB_CACHE['by_user'].get(i, []) for i in ids}
 
 
 def _user_language(user_id):
@@ -65,7 +106,7 @@ def mechanic_team_ids(exclude=None, include_admin=True, include_head=True):
     return sorted(ids)
 
 
-def _send_push_job(row, title, message, ntype, link, lang='ru'):
+def _send_push_job(row, title, message, ntype, link, lang='nl'):
     """Фоновая задача: ТОЛЬКО сетевая отправка (без БД!).
 
     Любая работа с БД в потоках держит sqlite-лок и тормозит основной
@@ -91,9 +132,9 @@ def _send_push_job(row, title, message, ntype, link, lang='ru'):
     # Сначала служебные действия, потом логирование: print/logger в фоновых
     # потоках на сервере может бросать OSError — и всё после него не выполнится.
     if res == 'dead':
-        _push_pool.submit(_cleanup_dead_sub, sid)
+        _db_pool.submit(_cleanup_dead_sub, sid)
     elif res == 'ok':
-        _push_pool.submit(_touch_sub, sid)
+        _db_pool.submit(_touch_sub, sid)
     if res != 'ok':
         try:
             _log.warning('PUSH %s sub=%s user=%s', res, sid, user_id)
@@ -116,6 +157,18 @@ def _cleanup_dead_sub(sid):
 
 
 def _touch_sub(sid):
+    """Обновить last_used_at подписки — НЕ чаще раза в 5 минут на подписку.
+
+    Раньше писалось при КАЖДОЙ успешной отправке: одна рассылка на 20
+    уведомлений × 8 подписок = 160 записей в sqlite, каждая держала блокировку
+    и тормозила сохранение заявки. Теперь счётчик в памяти, запись — по троттлингу.
+    """
+    import time as _t
+    now = _t.time()
+    last = _TOUCH_LAST.get(sid, 0.0)
+    if now - last < 300:
+        return
+    _TOUCH_LAST[sid] = now
     try:
         from app import app as _app
         with _app.app_context():
@@ -136,6 +189,11 @@ def create_notifications(rows):
     rows: [{'user_id', 'title', 'message', 'type', 'link'}, ...]
     Раньше каждое уведомление коммитилось отдельно: при создании заявки
     10-12 получателей = 10-12 физических записей на диск.
+
+    Время сохранения — миллисекунды: в запросе делается ТОЛЬКО вставка и один
+    commit. Разбор подписок и отправка push уходят в фоновый поток — раньше
+    на каждую строку шёл отдельный SELECT подписок (N+1) и диспетчеризация
+    стояла в общем запросе.
     """
     if not rows:
         return
@@ -154,24 +212,41 @@ def create_notifications(rows):
         except Exception:
             pass
         return
-    # push — в фоне, сетевая часть без БД
-    try:
-        from models import PushSubscription
-        for r in rows:
-            if not r.get('user_id'):
-                continue
-            lang = _user_language(r['user_id'])
-            subs = [(s.id, s.endpoint, s.p256dh, s.auth, s.user_id)
-                    for s in PushSubscription.query.filter_by(user_id=r['user_id']).all()]
-            for sub in subs:
-                _push_pool.submit(_send_push_job, sub, r['title'], r.get('message') or '',
-                                  r.get('type'), r.get('link'), lang)
-    except Exception as _pe:
-        # не молчим: иначе сбой push-диспетчеризации невидим (было «телефон молчит»)
+
+    # push — целиком в фоне: запрос не ждёт ни чтения подписок, ни сети
+    payload = [dict(r) for r in rows]
+
+    def _dispatch_push(_rows):
         try:
-            _log.warning('create_notifications push dispatch: %s', _pe)
-        except Exception:
-            pass
+            from app import app as _app
+            with _app.app_context():
+                ids = {r['user_id'] for r in _rows if r.get('user_id')}
+                if not ids:
+                    return
+                # Кеш подписок: без SELECT на каждое уведомление и вообще без
+                # обращения к БД (иначе фоновый чтение держал sqlite-лок и
+                # тормозил сохранение следующей заявки)
+                by_user = _subs_for_users(ids)
+                for r in _rows:
+                    uid = r.get('user_id')
+                    if not uid:
+                        continue
+                    lang = _user_language(uid)
+                    for sub in by_user.get(uid, ()):
+                        _push_pool.submit(_send_push_job, sub, r['title'],
+                                          r.get('message') or '',
+                                          r.get('type'), r.get('link'), lang)
+        except Exception as _pe:
+            try:
+                _log.warning('create_notifications push dispatch: %s', _pe)
+            except Exception:
+                pass
+
+    try:
+        import threading
+        threading.Thread(target=_dispatch_push, args=(payload,), daemon=True).start()
+    except Exception:
+        pass
 
 
 def create_notification(user_id, title, message, ntype='info', link=None):
