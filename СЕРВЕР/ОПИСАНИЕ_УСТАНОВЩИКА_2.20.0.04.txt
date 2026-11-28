@@ -1,0 +1,92 @@
+ProMaster Server 2.20.0.04 — что внутри установщика
+====================================================
+Файл: ProMaster_Server_Setup_2.20.0.04.exe  (9,3 МБ)
+Дата: 28.11.2026
+Установка: C:\ProMasterServer (от имени администратора), порт 8080 открывается
+в брандмауэре автоматически, ярлык в меню «Пуск» + автозапуск с Windows.
+
+ЧТО НОВОГО В ЭТОЙ ВЕРСИИ (подробно — в ЧТО_НОВОГО_2.20.0.04.txt):
+- Модуль «Планировщик»: заказ клиента (шапка + позиции) → закупка сырья →
+  переработка → ручная фасовка → упаковка → этикетирование → отгрузка.
+  Разбивка позиции по типам упаковки (пластик / алюминий / …). Роль Planner.
+- Загрузка станков: процент в каждой клетке недели = занято / (16 ч −
+  недоступно); учитываются поломки, ТО и обслуживание оборудования.
+  Перенос нагрузки одной стадией и пакетом; предупреждения по дедлайнам.
+- Часы стадий считаются автоматически: часы = количество / производительность
+  станка (кг/ч — новое поле в карточке станка).
+- Брак и потери: вход / выход / брак / списание / возврат + выход %.
+- Уведомления: список, у кого нет push-подписки, + кнопка напомнить;
+  автоподписка при каждом входе.
+- Интерфейс полностью на нидерландском — русский язык вырезан из программы.
+
+ЧТО ВНУТРИ (папка CRM_Server, 382 файла):
+1. ЯДРО ПРОГРАММЫ (Python/Flask):
+   app.py, models.py, schema.py, config.py, utils.py, security.py, logs.py,
+   logs_util.py, pdf_utils.py, push.py, notify.py, wsgi.py, run_server.py,
+   license.py, maintenance_jobs.py, github_update.py
+2. МОДУЛИ (blueprints/): заявки Storingen, наряды TWO, склад, машины и
+   оборудование (включая реестр муле), техобслуживание и календарь ТО,
+   газовое хозяйство, электричество, вода/воздух, планирование (заказы
+   клиентов / закупки / производство / отгрузки, карта загрузки, KPI, PDF),
+   статистика, отчёты, пользователи и права, сообщения и чат, время и табель,
+   QR-коды, инвентарь/активы, архив, экспорт, настройки, уведомления
+3. ИНТЕРФЕЙС (templates/, static/): все страницы (ПК + телефон),
+   офлайн-режим, сканер QR/штрихкодов, карты цеха 2D/3D, иконки PWA
+4. РУКОВОДСТВА (static/docs/): PDF-инструкции на NL/RU/EN/PL
+   (пользователь, механик, администратор)
+5. ПЕРЕВОДЫ: нидерландский (каталога «ru» больше нет — русский убран)
+6. БИБЛИОТЕКА PDF (vendor_fpdf/) — генерация актов и отчётов
+7. ФАЙЛЫ УСТАНОВКИ И ОБНОВЛЕНИЯ:
+   install.bat — установка/обновление кода (данные не трогает)
+   install_server.sh — установка на Linux-сервер
+   update_from_github.bat — самобновление с GitHub
+   README_SERVER.txt — инструкция по установке
+   .env.example — шаблон настроек (секреты, часовой пояс)
+   ЧТО_НОВОГО_2.20.0.04.txt — список изменений этой версии
+8. ЧТО НЕ ВХОДИТ (сохраняется при обновлении):
+   instance/ (база данных), static/uploads/ (фото и документы),
+   backups/ (резервные копии), .env (настройки сервера)
+
+ПОРЯДОК ОБНОВЛЕНИЯ СУЩЕСТВУЮЩЕГО СЕРВЕРА:
+  1. Сделать резервную копию: скопировать C:\ProMasterServer\instance
+     (или запустить «Сборка.bat» — бэкап в backups/).
+  2. Запустить ProMaster_Server_Setup_2.20.0.04.exe от администратора.
+     Указывать ТУ ЖЕ папку, где уже стоит программа (C:\ProMasterServer).
+     Установщик перезапишет код и НЕ тронет instance / uploads / backups / .env.
+  3. Перезапустить ProMaster Server (ярлык в меню «Пуск»).
+  4. Проверить в браузере: http://IP_СЕРВЕРА:8080 — внизу страницы версия
+     должна быть 2.20.0.04.
+  При первом входе после обновления всем пользователям автоматически придёт
+  уведомление «Programma-update 2.20.0.04» со списком изменений.
+
+
+================================================================================
+What's inside ProMaster Server 2.20.0.04  (English / Nederlands onderaan)
+================================================================================
+File: ProMaster_Server_Setup_2.20.0.04.exe  (9.3 MB)
+Installs to C:\ProMasterServer as Administrator; opens firewall port 8080,
+adds a Start-menu shortcut and a Windows autostart entry.
+
+New in this version:
+- Module «Planning»: customer order (header + lines) → raw material purchase →
+  processing → hand portioning → packing → labelling → shipment. Lines split
+  per packaging type (plastic / aluminium / …). New role «Planner».
+- Machine load: percentage per week cell = occupied / (16 h − unavailable);
+  breakdowns, OH and equipment maintenance are taken into account. Move load
+  for one stage or in bulk; deadline warnings.
+- Stage hours are calculated automatically: hours = quantity / machine rate
+  (kg/h — new field on the machine).
+- Defects and losses: input / output / defect / write-off / return + yield %.
+- Notifications: overview of who has no push subscription + a reminder button;
+  auto-subscribe on every login.
+- Interface fully in Dutch — the Russian language has been removed.
+
+Updating an existing server:
+  1. Back up the instance folder (or run the backup script).
+  2. Run ProMaster_Server_Setup_2.20.0.04.exe as Administrator into the SAME
+     folder. The installer replaces the code and leaves instance / uploads /
+     backups / .env untouched.
+  3. Restart ProMaster Server.
+  4. Open http://IP_SERVER:8080 — the footer must show 2.20.0.04.
+  Every user receives the «Programma-update 2.20.0.04» announcement
+  automatically after the update.

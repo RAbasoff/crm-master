@@ -449,3 +449,23 @@ d2248ec — 2026-11-26 — Push: web-процесс PA (python3.10) не вид�
   Сборка: СЕРВЕР/ProMaster_Server_Setup_2.20.0.02.exe (CRM_Server, 380 файлов).
   Прод: UPDATE ANNOUNCE 2.20.0.02 -> 18 users; тест Tim/Peter/admin — доставка ok
   (Tim без подписок, Peter только FCM). Тест-заявки 196/198 удалены.
+
+1223439 — 2026-11-28 — Версия 2.20.0.04: модуль «Планировщик» + нидерландский интерфейс
+  Заказ клиента (PlanOrder/PlanOrderLine/PackagingType) — цепочка заказ → закупка →
+  переработка → ручная фасовка → упаковка → этикетирование → отгрузка. Стадии в
+  PlanProduction (process/pack_manual/pack/label); ручная фасовка ПАРАЛЛЕЛЬНО с
+  переработкой (machine_id=NULL, count_in_load=FALSE) — без двойного счёта часов;
+  разветвление позиции по типам упаковки. Роль Planner (23 маршрута + списки ролей).
+  Загрузка: % = занято / (16 ч − недоступно), учтён MRO (EquipmentMaintenance),
+  перенос нагрузки одной стадией («↔ Move») и пакетом (bulk-reassign), плашки
+  дедлайна, часы = количество / норма кг/ч (Machine.plan_rate_kg_per_hour).
+  Русский язык ВЫРЕЗАН из программы: LANGUAGES только nl, удалён translations/ru,
+  переведено ~230 строк (stats.py 145 подписей, 76 в 25 файлах, offline-queue.js,
+  base-app.js, материалы models.py, сообщения notify/app/github_update).
+  Push: список подписок по ВСЕМ сотрудникам в настройках + кнопка «Send reminder»
+  (POST /settings/push-remind/<id>), автоподписка при каждом входе без флага
+  «спросили один раз». Фоновые обслуживания вынесены из before_request в _bg_job.
+  Фикс: NameError now_local в settings.py/logs.py/warehouse.py (audit_now_local.py).
+  Документация: PLANNER_PRESENTATIE.pptx (NL+RU), PLANNER_MANUAL_ru/nl/pl.md.
+  Сборка: СЕРВЕР/CRM_Server (382 файла) → ProMaster_Server_Setup_2.20.0.04.exe
+  (9,3 МБ) + ОПИСАНИЕ_УСТАНОВЩИКА_2.20.0.04.txt (RU+EN).
