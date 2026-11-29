@@ -153,15 +153,19 @@
                     <td>{{ p.shift or '—' }}</td>
                     <td>
                         {% if p.status == 'planned' %}<span style="color:#3498db">● {{ statuses.get(p.status, p.status) }}</span>
+                        {% elif p.status == 'in_progress' %}<span style="color:#e67e22;font-weight:700">▶ {{ statuses.get(p.status, p.status) }}</span>
                         {% elif p.status == 'done' %}<span style="color:#27ae60">✓ {{ statuses.get(p.status, p.status) }}</span>
                         {% else %}<span style="color:#999">✕ {{ statuses.get(p.status, p.status) }}</span>{% endif %}
                     </td>
                     <td class="no-print">
                         {% if p.status == 'planned' %}
-                        <form method="POST" action="/planning/production/{{ p.id }}/status" style="display:inline">
+                        <form method="POST" action="/planning/stage/{{ p.id }}/start" style="display:inline">
                             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                            <input type="hidden" name="status" value="done">
-                            <button type="submit" class="btn btn-sm" style="background:#27ae60;color:white" title="{{ _('Done') }}">✓</button>
+                            <button type="submit" class="btn btn-sm" style="background:#e67e22;color:white" title="{{ _('Start') }}">▶</button>
+                        </form>
+                        <form method="POST" action="/planning/stage/{{ p.id }}/finish" style="display:inline">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <button type="submit" class="btn btn-sm" style="background:#27ae60;color:white" title="{{ _('Finished') }}">✓</button>
                         </form>
                         <form method="POST" action="/planning/production/{{ p.id }}/status" style="display:inline">
                             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -169,10 +173,14 @@
                             <button type="submit" class="btn btn-sm" style="background:#95a5a6;color:white" title="{{ _('Cancel') }}">✕</button>
                         </form>
                         <a href="/planning/production/{{ p.id }}/consume" class="btn btn-sm" style="background:#3498db;color:white" title="{{ _('Write off raw material') }}">📦</a>
-                        {% elif p.status == 'done' %}
-                        <form method="POST" action="/planning/production/{{ p.id }}/status" style="display:inline">
+                        {% elif p.status == 'in_progress' %}
+                        <form method="POST" action="/planning/stage/{{ p.id }}/finish" style="display:inline">
                             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                            <input type="hidden" name="status" value="planned">
+                            <button type="submit" class="btn btn-sm" style="background:#27ae60;color:white" title="{{ _('Finished') }}">✓</button>
+                        </form>
+                        {% elif p.status == 'done' %}
+                        <form method="POST" action="/planning/stage/{{ p.id }}/reopen" style="display:inline">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                             <button type="submit" class="btn btn-sm" style="background:#f39c12;color:white" title="{{ _('Reopen') }}">↩</button>
                         </form>
                         {% elif p.status == 'cancelled' %}

@@ -118,7 +118,8 @@
             {# ПЛАНИРОВАНИЕ: заказы / закупки / переработка / отгрузки #}
             {% if current_user.has_role('admin', 'director', 'planner', 'technician') %}
             <a href="/planning/orders" class="sb-item {% if request.endpoint and request.endpoint == 'planning_orders.order_list' %}active{% endif %}"><span class="sb-icon">📋</span>{{ _('Customer orders') }}</a>
-            <a href="/planning" class="sb-item {% if request.endpoint and request.endpoint.startswith('planning') and request.endpoint != 'planning_orders.order_list' %}active{% endif %}"><span class="sb-icon">📊</span>{{ _('Planning') }}</a>
+            <a href="/planning/floor" class="sb-item {% if request.endpoint and request.endpoint == 'planning_orders.floor' %}active{% endif %}"><span class="sb-icon">🏭</span>{{ _('Shop floor') }}</a>
+            <a href="/planning" class="sb-item {% if request.endpoint and request.endpoint.startswith('planning') and request.endpoint not in ('planning_orders.order_list', 'planning_orders.floor') %}active{% endif %}"><span class="sb-icon">📊</span>{{ _('Planning') }}</a>
             {% endif %}
             {# КАЛЕНДАРЬ ТО — свёрнутый модуль #}
             {% if has_access('maintenance') %}

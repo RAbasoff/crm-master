@@ -912,3 +912,156 @@ def order_import_cancel(batch_id):
         log_audit('import_cancel', 'plan_import_batch', batch.id, batch.filename)
         flash(_('Deleted'), 'success')
     return redirect(url_for('planning_orders.order_import_form'))
+
+
+# ─────────────── цех: «Начать / Готово» и авто-закрытие стадий ───────────────
+#
+# Вариант 1 (правило владельца 2026-11-29): планировщик должен ЗНАТЬ, что
+# фасовка на одном станке закончена и продукция перешла на следующий. Раньше
+# это жило только в голове оператора. Теперь:
+#   - у стадии есть состояние «Bezig» (в работе);
+#   - оператор на телефоне жмёт «Starten» на следующей стадии;
+#   - система сама закрывает предыдущие стадии этой позиции — начало
+#     следующей стадии физически означает, что предыдущая закончена.
+
+# Порядок стадий в цепочке. pack_manual идёт ПАРАЛЛЕЛЬНО с process (тот же
+# ранг) — поэтому при старте `pack` закрываются обе.
+STAGE_RANK = {
+    'process': 0,
+    'pack_manual': 0,
+    'pack': 1,
+    'label': 2,
+}
+
+
+def _stage_rank(item):
+    return STAGE_RANK.get(item.stage or 'process', 0)
+
+
+@bp.route('/planning/floor')
+@login_required
+@role_required('admin', 'director', 'planner', 'technician')
+def floor():
+    """Экран для цеха (телефон/планшет): что сейчас делать по каждой позиции.
+
+    Показывает стадии на сегодня и в ближайшие дни, с большими кнопками
+    «Starten» / «Gereed». Планировщик видит тот же экран и понимает, где
+    продукция реально находится.
+    """
+    today = now_local().date()
+    horizon = safe_int(request.args.get('days')) or 3
+    horizon = min(max(horizon, 1), 14)
+    end = today + timedelta(days=horizon)
+
+    # Показываем всю цепочку: и то, что уже сделано (серым), и то, что в
+    # работе, и то, что впереди. Готовые стадии берём с вчерашнего дня —
+    # старое в цеху не нужно.
+    q = PlanProduction.query.filter(
+        PlanProduction.status.in_(['planned', 'in_progress', 'done']),
+        PlanProduction.prod_date >= today - timedelta(days=1),
+        PlanProduction.prod_date <= end)
+    f_machine = safe_int(request.args.get('machine_id'))
+    if f_machine:
+        q = q.filter(PlanProduction.machine_id == f_machine)
+    items = q.order_by(PlanProduction.prod_date.asc(),
+                       PlanProduction.id.asc()).all()
+
+    # группируем по позиции заказа — так видно всю цепочку
+    groups = []
+    by_line = {}
+    for it in items:
+        key = it.order_line_id or 0
+        g = by_line.get(key)
+        if g is None:
+            g = {'line': it.order_line, 'stages': []}
+            by_line[key] = g
+            groups.append(g)
+        g['stages'].append(it)
+    for g in groups:
+        g['stages'].sort(key=lambda s: (_stage_rank(s),
+                                        s.prod_date or today, s.id))
+        # какая стадия «текущая» — первая незакрытая
+        g['current'] = next((s for s in g['stages']
+                             if s.status in ('planned', 'in_progress')), None)
+
+    machines = Machine.query.order_by(Machine.name).all()
+    return render_template('planning_floor.html', groups=groups,
+                           machines=machines, today=today, horizon=horizon,
+                           f_machine=f_machine,
+                           stage_labels=STAGE_LABELS,
+                           rank=_stage_rank)
+
+
+@bp.route('/planning/stage/<int:stage_id>/start', methods=['POST'])
+@login_required
+@role_required('admin', 'director', 'planner', 'technician')
+def stage_start(stage_id):
+    """Оператор начал стадию.
+
+    Автоматически закрываем ВСЕ предыдущие стадии этой позиции заказа,
+    которые ещё «planned»: раз следующая началась — предыдущая физически
+    закончена (продукция перешла на новый станок).
+    """
+    item = PlanProduction.query.get_or_404(stage_id)
+    oid = item.order_line.order_id if item.order_line else None
+    auto_closed = []
+
+    if item.order_line_id:
+        for prev in PlanProduction.query.filter_by(
+                order_line_id=item.order_line_id).all():
+            if prev.id == item.id:
+                continue
+            if _stage_rank(prev) < _stage_rank(item) and prev.status == 'planned':
+                prev.status = 'done'
+                auto_closed.append(prev)
+
+    item.status = 'in_progress'
+    if safe_commit():
+        log_audit('stage_start', 'plan_production', item.id,
+                  item.article_name + (
+                      ' | auto-closed: %s' % ', '.join(
+                          '%s#%d' % (p.stage, p.id) for p in auto_closed)
+                      if auto_closed else ''))
+        flash(_('Started') + (': ' + _('auto-closed {} previous step(s)').format(
+            len(auto_closed)) if auto_closed else ''), 'success')
+    else:
+        flash(_('Save failed'), 'error')
+    return redirect(_floor_or_planning(oid))
+
+
+@bp.route('/planning/stage/<int:stage_id>/finish', methods=['POST'])
+@login_required
+@role_required('admin', 'director', 'planner', 'technician')
+def stage_finish(stage_id):
+    """Стадия закончена — продукция готова перейти на следующий станок."""
+    item = PlanProduction.query.get_or_404(stage_id)
+    oid = item.order_line.order_id if item.order_line else None
+    item.status = 'done'
+    if safe_commit():
+        log_audit('stage_finish', 'plan_production', item.id, item.article_name)
+        flash(_('Done'), 'success')
+    else:
+        flash(_('Save failed'), 'error')
+    return redirect(_floor_or_planning(oid))
+
+
+@bp.route('/planning/stage/<int:stage_id>/reopen', methods=['POST'])
+@login_required
+@role_required('admin', 'director', 'planner')
+def stage_reopen(stage_id):
+    """Вернуть стадию в план (ошибочно закрыли / перенос)."""
+    item = PlanProduction.query.get_or_404(stage_id)
+    oid = item.order_line.order_id if item.order_line else None
+    item.status = 'planned'
+    if safe_commit():
+        log_audit('stage_reopen', 'plan_production', item.id, item.article_name)
+        flash(_('Reopened'), 'success')
+    return redirect(_floor_or_planning(oid))
+
+
+def _floor_or_planning(order_id):
+    """Вернуться туда, откуда пришли: карточка заказа или экран цеха."""
+    back = (request.form.get('back') or '').strip()
+    if back == 'order' and order_id:
+        return url_for('planning_orders.order_detail', order_id=order_id)
+    return url_for('planning_orders.floor')

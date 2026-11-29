@@ -23,6 +23,7 @@ bp = Blueprint('planning', __name__)
 
 STATUS_LABELS = {
     'planned': 'Gepland',
+    'in_progress': 'Bezig',
     'done': 'Gereed',
     'cancelled': 'Geannuleerd',
 }

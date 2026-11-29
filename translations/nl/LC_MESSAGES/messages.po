@@ -7842,3 +7842,54 @@ msgstr "Product"
 
 msgid "Code"
 msgstr "Code"
+
+msgid "Shop floor"
+msgstr "Werkvloer"
+
+msgid "what runs now"
+msgstr "wat er nu draait"
+
+msgid "Days ahead"
+msgstr "Dagen vooruit"
+
+msgid "Show"
+msgstr "Tonen"
+
+msgid "Nothing planned for these days."
+msgstr "Niets gepland voor deze dagen."
+
+msgid "Standalone stages"
+msgstr "Losse stappen"
+
+msgid "Delivery"
+msgstr "Levering"
+
+msgid "now"
+msgstr "nu"
+
+msgid "people"
+msgstr "mensen"
+
+msgid "person-hours"
+msgstr "manuren"
+
+msgid "parallel, not in machine load"
+msgstr "parallel, telt niet in de machinelast"
+
+msgid "Finished"
+msgstr "Afgerond"
+
+msgid "In progress"
+msgstr "In behandeling"
+
+msgid "Started"
+msgstr "Gestart"
+
+msgid "Reopened"
+msgstr "Heropend"
+
+msgid "auto-closed {} previous step(s)"
+msgstr "{} eerdere stap(pen) automatisch afgesloten"
+
+msgid "Press «Start» on the next step — the previous steps of this line are closed automatically."
+msgstr "Druk op «Starten» bij de volgende stap — de eerdere stappen van deze regel worden automatisch afgesloten."

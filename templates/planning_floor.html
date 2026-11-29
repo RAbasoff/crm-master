@@ -1,0 +1,138 @@
+{% extends "base.html" %}
+{% block title %}{{ _('Shop floor') }} — {{ _('Planning') }} — CRM{% endblock %}
+{% block content %}
+<div class="page-header">
+    <h1>🏭 {{ _('Shop floor') }} <small style="font-size:13px;color:#888">{{ _('what runs now') }}</small></h1>
+    <div style="display:flex;gap:8px;flex-wrap:wrap" class="no-print">
+        <a href="/planning/orders" class="btn btn-sm" style="background:#eee">📋 {{ _('Orders') }}</a>
+        <a href="/planning/production" class="btn btn-sm" style="background:#eee">⚙️ {{ _('Production') }}</a>
+        <a href="/planning/load" class="btn btn-sm" style="background:#eee">📊 {{ _('Machine load') }}</a>
+    </div>
+</div>
+
+<div class="card no-print" style="padding:8px 12px;margin-bottom:12px">
+    <form method="GET" action="/planning/floor" style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap">
+        <div style="display:flex;flex-direction:column"><label style="font-size:10px;color:#888">{{ _('Machine') }}</label>
+            <select name="machine_id" style="padding:6px;border:1px solid #ddd;border-radius:6px;font-size:13px">
+                <option value="">{{ _('All') }}</option>
+                {% for m in machines %}
+                <option value="{{ m.id }}" {% if f_machine == m.id %}selected{% endif %}>{{ m.name }}</option>
+                {% endfor %}
+            </select></div>
+        <div style="display:flex;flex-direction:column"><label style="font-size:10px;color:#888">{{ _('Days ahead') }}</label>
+            <select name="days" style="padding:6px;border:1px solid #ddd;border-radius:6px;font-size:13px">
+                {% for d in [1, 2, 3, 7, 14] %}
+                <option value="{{ d }}" {% if horizon == d %}selected{% endif %}>{{ d }}</option>
+                {% endfor %}
+            </select></div>
+        <button type="submit" class="btn btn-sm" style="background:#3498db;color:#fff">{{ _('Show') }}</button>
+    </form>
+</div>
+
+{% if not groups %}
+<div class="card"><div class="help-text" style="padding:20px;text-align:center;font-size:15px">
+    🎉 {{ _('Nothing planned for these days.') }}
+</div></div>
+{% endif %}
+
+{% for g in groups %}
+<div class="card" style="margin-bottom:14px">
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap">
+        <div>
+            <div style="font-size:17px;font-weight:700">
+                {% if g.line %}{{ g.line.article_name }}
+                    {% if g.line.order %}<span style="color:#888;font-size:13px;font-weight:400">· {{ g.line.order.client_name }} · {{ g.line.order.order_no }}</span>{% endif %}
+                {% else %}{{ _('Standalone stages') }}{% endif %}
+            </div>
+            <div style="font-size:12px;color:#666">
+                {% if g.line %}
+                {{ _('Qty') }}: <strong>{{ '%.1f'|format(g.line.qty or 0) }} {{ g.line.unit or 'kg' }}</strong>
+                {% if g.line.ship_date %} · {{ _('Delivery') }}: <strong>{{ g.line.ship_date.strftime('%d.%m') }}</strong>{% endif %}
+                {% endif %}
+            </div>
+        </div>
+        {% if g.current %}
+        <div style="text-align:right">
+            <div style="font-size:10px;color:#888;text-transform:uppercase;letter-spacing:.5px">{{ _('now') }}</div>
+            <div style="font-size:13px;font-weight:700;color:#2c3e50">
+                {{ stage_labels.get(g.current.stage, g.current.stage) }}
+                {% if g.current.machine_name or g.current.machine %}
+                    · {{ g.current.machine_name or g.current.machine.name }}
+                {% endif %}
+            </div>
+        </div>
+        {% endif %}
+    </div>
+
+    {# ─── цепочка стадий ─── #}
+    <div style="margin-top:12px;display:flex;flex-direction:column;gap:8px">
+        {% for s in g.stages %}
+        {% set is_current = (g.current and s.id == g.current.id) %}
+        <div style="border:2px solid {% if s.status == 'done' %}#cfd8e3{% elif s.status == 'in_progress' %}#27ae60{% elif is_current %}#e67e22{% else %}#e0e6ee{% endif %};
+                    border-radius:12px;padding:12px 14px;
+                    background:{% if s.status == 'done' %}#f4f6f8{% elif s.status == 'in_progress' %}#e8f8f0{% elif is_current %}#fff8ee{% else %}#fff{% endif %};
+                    {% if s.status == 'done' %}opacity:.72{% endif %}">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+                <div style="min-width:220px">
+                    <div style="font-size:15px;font-weight:700">
+                        {% if s.status == 'done' %}✅{% elif s.status == 'in_progress' %}▶️{% else %}⬜{% endif %}
+                        {{ stage_labels.get(s.stage, s.stage) }}
+                        {% if s.packaging_type %}
+                            <span style="background:#eaf2ff;color:#2c3e50;border-radius:6px;padding:2px 8px;font-size:12px;font-weight:600">
+                                📦 {{ s.packaging_type.name }}
+                            </span>
+                        {% endif %}
+                    </div>
+                    <div style="font-size:12px;color:#666;margin-top:3px">
+                        {% if s.stage == 'pack_manual' %}
+                            👥 {{ s.people_count or 0 }} {{ _('people') }} · {{ s.people_hours or 0 }} {{ _('person-hours') }}
+                            <span style="color:#b58900">· {{ _('parallel, not in machine load') }}</span>
+                        {% else %}
+                            🔧 {{ s.machine_name or (s.machine.name if s.machine else '—') }}
+                            {% if s.hours %} · {{ s.hours }} h{% endif %}
+                        {% endif %}
+                        {% if s.prod_date %} · {{ s.prod_date.strftime('%d.%m') }}{% endif %}
+                        {% if s.shift %} · {{ _('Shift') }} {{ s.shift }}{% endif %}
+                        {% if s.qty %} · {{ '%.1f'|format(s.qty) }} {{ s.unit or '' }}{% endif %}
+                    </div>
+                </div>
+
+                <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+                    {% if s.status == 'planned' %}
+                    <form method="POST" action="/planning/stage/{{ s.id }}/start" style="display:inline">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button type="submit" class="btn" style="background:#e67e22;color:#fff;padding:11px 22px;font-size:15px;font-weight:700;border-radius:10px">
+                            ▶️ {{ _('Start') }}
+                        </button>
+                    </form>
+                    {% elif s.status == 'in_progress' %}
+                    <span class="badge" style="background:#27ae60;color:#fff;padding:7px 14px;font-size:13px">{{ _('In progress') }}</span>
+                    <form method="POST" action="/planning/stage/{{ s.id }}/finish" style="display:inline">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button type="submit" class="btn" style="background:#27ae60;color:#fff;padding:11px 22px;font-size:15px;font-weight:700;border-radius:10px">
+                            ✅ {{ _('Finished') }}
+                        </button>
+                    </form>
+                    {% else %}
+                    <span class="badge badge-offline" style="padding:7px 14px;font-size:13px">{{ _('Finished') }}</span>
+                    {% endif %}
+                    {% if s.status == 'done' %}
+                    <form method="POST" action="/planning/stage/{{ s.id }}/reopen" style="display:inline">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button type="submit" class="btn btn-sm" style="background:#eee;font-size:11px">↩ {{ _('Reopen') }}</button>
+                    </form>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+
+    {% if g.current %}
+    <div style="margin-top:10px;padding:9px 12px;background:#fff8ee;border-radius:8px;font-size:12px;color:#8a6d3b">
+        💡 {{ _('Press «Start» on the next step — the previous steps of this line are closed automatically.') }}
+    </div>
+    {% endif %}
+</div>
+{% endfor %}
+{% endblock %}
