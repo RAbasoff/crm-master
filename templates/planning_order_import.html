@@ -1,0 +1,208 @@
+{% extends "base.html" %}
+{% block title %}{{ _('Import from Excel') }} — {{ _('Customer orders') }} — CRM{% endblock %}
+{% block content %}
+<div class="page-header">
+    <h1>📥 {{ _('Import from Excel') }}</h1>
+    <div style="display:flex;gap:8px;flex-wrap:wrap" class="no-print">
+        <a href="/planning/orders" class="btn btn-sm" style="background:#eee">← {{ _('Orders') }}</a>
+    </div>
+</div>
+
+{% if batch is none %}
+{# ─── шаг 1: загрузка файла ─── #}
+<div class="card" style="margin-bottom:12px">
+    <h3 style="margin:0 0 8px;font-size:15px">1 · {{ _('Upload the export file') }}</h3>
+    <p style="font-size:12px;color:#666;margin:0 0 12px">
+        {{ _('Export the customer orders from LISA (or any other program) to Excel or CSV and upload the file here.') }}
+        {{ _('Supported: .xlsx, .xlsm, .csv — the old .xls format cannot be read, save it as .xlsx first.') }}
+    </p>
+    <form method="POST" action="/planning/orders/import" enctype="multipart/form-data"
+          style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="form-group" style="margin:0">
+            <label style="font-size:11px">{{ _('File') }} *</label>
+            <input type="file" name="file" accept=".xlsx,.xlsm,.csv,.txt" required
+                   style="padding:6px;border:1px solid #ddd;border-radius:6px">
+        </div>
+        <button type="submit" class="btn btn-sm" style="background:#3498db;color:#fff">{{ _('Upload and analyse') }}</button>
+    </form>
+    <div style="margin-top:14px;padding:10px 12px;background:#f8f9fa;border-radius:8px;font-size:12px;color:#555">
+        <strong>{{ _('What is imported') }}:</strong>
+        {{ _('only the order skeleton — client, order number, product, quantity, unit, delivery date, work order, lot.') }}<br>
+        <strong>{{ _('What is NOT imported') }}:</strong>
+        {{ _('machine allocation, production stages, packaging split, hand portioning, defects — that stays the planner\'s work.') }}
+    </div>
+</div>
+
+{% if batches %}
+<div class="card">
+    <h3 style="margin:0 0 10px;font-size:14px">{{ _('Previous imports') }}</h3>
+    <div class="table-wrap"><table style="font-size:12px">
+        <tr><th>#</th><th>{{ _('File') }}</th><th>{{ _('Status') }}</th><th>{{ _('Created') }}</th><th></th></tr>
+        {% for b in batches %}
+        <tr>
+            <td>{{ b.id }}</td>
+            <td>{{ b.filename or '—' }}</td>
+            <td>
+                {% if b.status == 'applied' %}<span class="badge badge-active">{{ _('Applied') }}</span>
+                {% elif b.status == 'cancelled' %}<span class="badge badge-offline">{{ _('Cancelled') }}</span>
+                {% else %}<span class="badge" style="background:#fff3cd;color:#856404">{{ _('Waiting') }}</span>{% endif %}
+            </td>
+            <td style="font-size:11px;color:#666">{{ b.created_at.strftime('%d.%m.%Y %H:%M') if b.created_at else '—' }}</td>
+            <td>
+                {% if b.status == 'pending' %}
+                <a href="/planning/orders/import/{{ b.id }}" class="btn btn-sm" style="background:#3498db;color:#fff">{{ _('Open') }}</a>
+                {% endif %}
+            </td>
+        </tr>
+        {% endfor %}
+    </table></div>
+</div>
+{% endif %}
+
+{% else %}
+{# ─── шаг 2: предпросмотр и маппинг ─── #}
+<div class="card" style="margin-bottom:12px">
+    <h3 style="margin:0 0 8px;font-size:15px">2 · {{ _('Check the columns') }}</h3>
+    <p style="font-size:12px;color:#666;margin:0 0 10px">
+        {{ _('File') }}: <strong>{{ batch.filename }}</strong>
+        · {{ _('Rows') }}: <strong>{{ rows|length }}</strong>
+        · {{ _('Columns') }}: <strong>{{ headers|length }}</strong><br>
+        {{ _('The columns were detected automatically. Check them and correct if needed — then apply.') }}
+    </p>
+
+    <form method="GET" action="/planning/orders/import/{{ batch.id }}" style="margin-bottom:12px">
+        <div class="table-wrap"><table style="font-size:12px">
+            <tr>
+                <th style="text-align:left">{{ _('Field') }}</th>
+                <th style="text-align:left">{{ _('Column in the file') }}</th>
+                <th style="text-align:left">{{ _('Example value') }}</th>
+            </tr>
+            {% set fields = [
+                ('order_no', 'Order number (LISA)'),
+                ('client', 'Client'),
+                ('work_order', 'Work order'),
+                ('article_code', 'Article code'),
+                ('article_name', 'Product name'),
+                ('product_kind', 'Kind / type'),
+                ('qty', 'Quantity'),
+                ('unit', 'Unit'),
+                ('ship_date', 'Delivery date'),
+                ('lot', 'Lot'),
+                ('line_ref', 'Line number'),
+            ] %}
+            {% for key, label in fields %}
+            {% set idx = mapping.get(key) %}
+            <tr>
+                <td><strong>{{ label }}</strong>{% if key in ('order_no', 'article_name') %} <span style="color:#c0392b">*</span>{% endif %}</td>
+                <td>
+                    <select name="m_{{ key }}" style="padding:4px;border:1px solid #ddd;border-radius:5px;min-width:190px">
+                        <option value="">— {{ _('not used') }} —</option>
+                        {% for h in headers %}
+                        <option value="{{ loop.index0 }}" {% if idx == loop.index0 %}selected{% endif %}>{{ h }}</option>
+                        {% endfor %}
+                    </select>
+                </td>
+                <td style="color:#888">
+                    {% if idx is not none and idx >= 0 and rows %}
+                        {% for r in rows[:3] %}{{ r[idx] if idx < r|length else '' }}{% if not loop.last %} · {% endif %}{% endfor %}
+                    {% else %}—{% endif %}
+                </td>
+            </tr>
+            {% endfor %}
+        </table></div>
+        <div style="margin-top:10px;display:flex;gap:8px">
+            <button type="submit" class="btn btn-sm" style="background:#8e44ad;color:#fff">{{ _('Re-analyse') }}</button>
+        </div>
+    </form>
+</div>
+
+{% if summary %}
+<div class="card" style="margin-bottom:12px">
+    <h3 style="margin:0 0 8px;font-size:15px">3 · {{ _('Result') }}</h3>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px">
+        <div style="background:#eaf2ff;border-radius:8px;padding:10px 14px">
+            <div style="font-size:22px;font-weight:700;color:#2c3e50">{{ summary.orders }}</div>
+            <div style="font-size:11px;color:#666">{{ _('orders') }}</div>
+        </div>
+        <div style="background:#eaf2ff;border-radius:8px;padding:10px 14px">
+            <div style="font-size:22px;font-weight:700;color:#2c3e50">{{ summary.lines }}</div>
+            <div style="font-size:11px;color:#666">{{ _('lines') }}</div>
+        </div>
+        <div style="background:#e8f8f0;border-radius:8px;padding:10px 14px">
+            <div style="font-size:22px;font-weight:700;color:#27ae60">{{ summary.new }}</div>
+            <div style="font-size:11px;color:#666">{{ _('new') }}</div>
+        </div>
+        <div style="background:#fdecea;border-radius:8px;padding:10px 14px">
+            <div style="font-size:22px;font-weight:700;color:#c0392b">{{ summary.existing }}</div>
+            <div style="font-size:11px;color:#666">{{ _('already imported (skipped)') }}</div>
+        </div>
+    </div>
+
+    {% if errors %}
+    <div style="background:#fdecea;border:1px solid #e74c3c;border-radius:8px;padding:10px 12px;margin-bottom:10px;font-size:12px;color:#c0392b">
+        <strong>{{ _('Errors') }} ({{ errors|length }})</strong>
+        <ul style="margin:6px 0 0 18px">{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul>
+    </div>
+    {% endif %}
+    {% if warnings %}
+    <div style="background:#fef9e7;border:1px solid #f0c040;border-radius:8px;padding:10px 12px;margin-bottom:10px;font-size:12px;color:#8a6d3b">
+        <strong>{{ _('Warnings') }} ({{ warnings|length }})</strong>
+        <ul style="margin:6px 0 0 18px">{% for w in warnings %}<li>{{ w }}</li>{% endfor %}</ul>
+    </div>
+    {% endif %}
+
+    <form method="POST" action="/planning/orders/import/{{ batch.id }}/apply" style="display:flex;gap:8px;flex-wrap:wrap">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="btn btn-sm" style="background:#27ae60;color:#fff"
+                {% if not summary.new %}disabled{% endif %}>
+            {{ _('Confirm import') }} ({{ summary.new }} {{ _('new orders') }})
+        </button>
+    </form>
+    <form method="POST" action="/planning/orders/import/{{ batch.id }}/cancel" style="display:inline">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="btn btn-sm" style="background:#eee">{{ _('Cancel') }}</button>
+    </form>
+</div>
+
+<div class="card">
+    <h3 style="margin:0 0 10px;font-size:14px">{{ _('What will be created') }}</h3>
+    {% for o in orders %}
+    <div style="border:1px solid {% if o.exists %}#f0c040{% else %}#dfe6ee{% endif %};border-radius:8px;padding:10px 12px;margin-bottom:10px;
+                background:{% if o.exists %}#fffdf2{% else %}#fff{% endif %}">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+            <div>
+                <strong>{{ o.client }}</strong>
+                <span style="color:#888;font-family:monospace;font-size:12px">LISA {{ o.lisa_ref }}</span>
+                <span style="color:#888;font-size:12px">· {{ o.lines|length }} {{ _('lines') }}</span>
+            </div>
+            {% if o.exists %}
+            <span class="badge" style="background:#fff3cd;color:#856404">{{ _('already imported') }}</span>
+            {% else %}
+            <span class="badge badge-active">{{ _('new') }}</span>
+            {% endif %}
+        </div>
+        <div class="table-wrap" style="margin-top:8px"><table style="font-size:11.5px">
+            <tr>
+                <th>{{ _('Product') }}</th><th>{{ _('Code') }}</th>
+                <th>{{ _('Qty') }}</th><th>{{ _('Unit') }}</th>
+                <th>{{ _('Delivery date') }}</th><th>WO</th><th>{{ _('Lot') }}</th>
+            </tr>
+            {% for l in o.lines %}
+            <tr>
+                <td>{{ l.article_name }}</td>
+                <td style="font-family:monospace">{{ l.article_code or '—' }}</td>
+                <td>{{ l.qty if l.qty is not none else '—' }}</td>
+                <td>{% if l.unit %}{{ l.unit }}{% else %}<span style="color:#c0392b">{{ _('?') }}</span>{% endif %}</td>
+                <td>{{ l.ship_date.strftime('%d.%m.%Y') if l.ship_date else '—' }}</td>
+                <td style="font-family:monospace">{{ l.work_order or '—' }}</td>
+                <td style="font-family:monospace">{{ l.lot or '—' }}</td>
+            </tr>
+            {% endfor %}
+        </table></div>
+    </div>
+    {% endfor %}
+</div>
+{% endif %}
+{% endif %}
+{% endblock %}

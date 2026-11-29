@@ -7674,3 +7674,171 @@ msgstr "Order"
 
 msgid "Open"
 msgstr "Openen"
+
+msgid "Import from Excel"
+msgstr "Importeren uit Excel"
+
+msgid "Upload the export file"
+msgstr "Upload het exportbestand"
+
+msgid "Export the customer orders from LISA (or any other program) to Excel or CSV and upload the file here."
+msgstr "Exporteer de klantorders uit LISA (of een ander programma) naar Excel of CSV en upload het bestand hier."
+
+msgid "Supported: .xlsx, .xlsm, .csv — the old .xls format cannot be read, save it as .xlsx first."
+msgstr "Ondersteund: .xlsx, .xlsm, .csv — het oude .xls-formaat kan niet gelezen worden, bewaar het eerst als .xlsx."
+
+msgid "File"
+msgstr "Bestand"
+
+msgid "Upload and analyse"
+msgstr "Uploaden en analyseren"
+
+msgid "What is imported"
+msgstr "Wat wordt geïmporteerd"
+
+msgid "only the order skeleton — client, order number, product, quantity, unit, delivery date, work order, lot."
+msgstr "alleen het orderskelet — klant, ordernummer, product, aantal, eenheid, leverdatum, werkorder, lot."
+
+msgid "What is NOT imported"
+msgstr "Wat NIET wordt geïmporteerd"
+
+msgid "machine allocation, production stages, packaging split, hand portioning, defects — that stays the planner's work."
+msgstr "machineverdeling, productiestappen, verpakkingssplitsing, handmatig portioneren, breuk — dat blijft het werk van de planner."
+
+msgid "Previous imports"
+msgstr "Eerdere imports"
+
+msgid "Applied"
+msgstr "Toegepast"
+
+msgid "Cancelled"
+msgstr "Geannuleerd"
+
+msgid "Waiting"
+msgstr "Wacht"
+
+msgid "Check the columns"
+msgstr "Controleer de kolommen"
+
+msgid "Rows"
+msgstr "Rijen"
+
+msgid "Columns"
+msgstr "Kolommen"
+
+msgid "The columns were detected automatically. Check them and correct if needed — then apply."
+msgstr "De kolommen zijn automatisch gedetecteerd. Controleer ze en corrigeer waar nodig — pas daarna toe."
+
+msgid "Field"
+msgstr "Veld"
+
+msgid "Column in the file"
+msgstr "Kolom in het bestand"
+
+msgid "Example value"
+msgstr "Voorbeeldwaarde"
+
+msgid "Order number (LISA)"
+msgstr "Ordernummer (LISA)"
+
+msgid "Article code"
+msgstr "Artikelcode"
+
+msgid "Product name"
+msgstr "Productnaam"
+
+msgid "Kind / type"
+msgstr "Soort / type"
+
+msgid "Quantity"
+msgstr "Aantal"
+
+msgid "Unit"
+msgstr "Eenheid"
+
+msgid "Delivery date"
+msgstr "Leverdatum"
+
+msgid "Line number"
+msgstr "Regelnummer"
+
+msgid "not used"
+msgstr "niet gebruikt"
+
+msgid "Re-analyse"
+msgstr "Opnieuw analyseren"
+
+msgid "Result"
+msgstr "Resultaat"
+
+msgid "orders"
+msgstr "orders"
+
+msgid "lines"
+msgstr "regels"
+
+msgid "new"
+msgstr "nieuw"
+
+msgid "already imported (skipped)"
+msgstr "al geïmporteerd (overgeslagen)"
+
+msgid "Errors"
+msgstr "Fouten"
+
+msgid "Warnings"
+msgstr "Waarschuwingen"
+
+msgid "Confirm import"
+msgstr "Import bevestigen"
+
+msgid "new orders"
+msgstr "nieuwe orders"
+
+msgid "What will be created"
+msgstr "Wat wordt aangemaakt"
+
+msgid "already imported"
+msgstr "al geïmporteerd"
+
+msgid "This import has already been applied"
+msgstr "Deze import is al toegepast"
+
+msgid "Select a file first"
+msgstr "Kies eerst een bestand"
+
+msgid "The file is empty"
+msgstr "Het bestand is leeg"
+
+msgid "Too many rows ({}). Split the export by date."
+msgstr "Te veel rijen ({}). Splits de export op datum."
+
+msgid "Import finished"
+msgstr "Import voltooid"
+
+msgid "Old XLS format is not supported — save the file as .xlsx first"
+msgstr "Het oude XLS-formaat wordt niet ondersteund — bewaar het bestand eerst als .xlsx"
+
+msgid "Unknown file format — use .xlsx, .xlsm or .csv"
+msgstr "Onbekend bestandsformaat — gebruik .xlsx, .xlsm of .csv"
+
+msgid "Reading .xlsx is not available (openpyxl missing)"
+msgstr "Lezen van .xlsx is niet beschikbaar (openpyxl ontbreekt)"
+
+msgid "Could not read the file encoding"
+msgstr "De bestandscodering kon niet gelezen worden"
+
+msgid "Row {row}: no product name — skipped"
+msgstr "Rij {row}: geen productnaam — overgeslagen"
+
+msgid "Row {row}: no order number — skipped"
+msgstr "Rij {row}: geen ordernummer — overgeslagen"
+
+msgid "Row {row}: no unit of measure (kg/pc/pallet?) — fill it in on the line card"
+msgstr "Rij {row}: geen eenheid (kg/st/pallet?) — vul die in op de regelkaart"
+
+msgid "Product"
+msgstr "Product"
+
+msgid "Code"
+msgstr "Code"

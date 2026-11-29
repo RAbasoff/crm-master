@@ -23,6 +23,7 @@ from flask_babel import gettext as _
 
 from models import (db, PlanOrder, PlanOrderLine, PlanOrderLinePackaging,
                     PackagingType, PlanPurchase, PlanProduction, PlanShipment,
+                    PlanImportBatch,
                     Machine, Contractor, FaultReport, MaintenancePlan,
                     now_local)
 from utils import (resolve_user_id, log_audit, role_required, safe_commit,
@@ -697,3 +698,217 @@ def machine_rate(machine_id):
     return jsonify({'machine_id': machine_id,
                     'name': m.name if m else None,
                     'rate_kg_per_hour': rate})
+
+
+# ─────────────────── импорт заказов из Excel/CSV (LISA) ───────────────────
+#
+# Правило владельца 2026-11-28: LISA умеет выгружать Excel, поэтому
+# планировщик НЕ набирает заказы руками, а загружает файл. Импорт создаёт
+# ТОЛЬКО каркас (заказ + позиции) — распределение по станкам, стадии, типы
+# упаковки и брак остаются работой человека.
+
+@bp.route('/planning/orders/import')
+@login_required
+@role_required('admin', 'director', 'planner')
+def order_import_form():
+    batches = PlanImportBatch.query.order_by(PlanImportBatch.id.desc()).limit(15).all()
+    return render_template('planning_order_import.html', batch=None,
+                           batches=batches, headers=[], rows=[],
+                           mapping={}, orders=[], warnings=[], errors=[],
+                           summary=None)
+
+
+@bp.route('/planning/orders/import', methods=['POST'])
+@login_required
+@role_required('admin', 'director', 'planner')
+def order_import_upload():
+    """Загрузить файл → распарсить → показать предпросмотр (без записи)."""
+    from blueprints.planning_import import read_table, guess_mapping
+    import json as _json
+
+    f = request.files.get('file')
+    if f is None or not (f.filename or '').strip():
+        flash(_('Select a file first'), 'error')
+        return redirect(url_for('planning_orders.order_import_form'))
+    raw = f.read()
+    if not raw:
+        flash(_('The file is empty'), 'error')
+        return redirect(url_for('planning_orders.order_import_form'))
+    try:
+        headers, rows = read_table(f.filename, raw)
+    except ValueError as e:
+        flash(_(str(e)), 'error')
+        return redirect(url_for('planning_orders.order_import_form'))
+    if len(rows) > 5000:
+        flash(_('Too many rows ({}). Split the export by date.').format(len(rows)), 'error')
+        return redirect(url_for('planning_orders.order_import_form'))
+
+    mapping = guess_mapping(headers)
+    batch = PlanImportBatch(
+        filename=(f.filename or '')[:300],
+        status='pending',
+        payload=_json.dumps({'headers': headers,
+                             'rows': [[('' if c is None else str(c)) for c in r]
+                                      for r in rows]}, ensure_ascii=False),
+        mapping=_json.dumps(mapping),
+        created_by=resolve_user_id())
+    db.session.add(batch)
+    if not safe_commit():
+        flash(_('Save failed'), 'error')
+        return redirect(url_for('planning_orders.order_import_form'))
+    log_audit('import_preview', 'plan_import_batch', batch.id, batch.filename)
+    return redirect(url_for('planning_orders.order_import_preview',
+                            batch_id=batch.id))
+
+
+@bp.route('/planning/orders/import/<int:batch_id>')
+@login_required
+@role_required('admin', 'director', 'planner')
+def order_import_preview(batch_id):
+    """Предпросмотр: маппинг колонок + что получится."""
+    from blueprints.planning_import import build_orders, preview_summary
+    import json as _json
+
+    batch = PlanImportBatch.query.get_or_404(batch_id)
+    if batch.status == 'applied':
+        flash(_('This import has already been applied'), 'info')
+        return redirect(url_for('planning_orders.order_list'))
+    payload = _json.loads(batch.payload or '{}')
+    headers = payload.get('headers') or []
+    rows = payload.get('rows') or []
+    mapping = _json.loads(batch.mapping or '{}')
+
+    # маппинг мог быть поправлен через GET-параметры (выпадающие списки)
+    for field in list(mapping.keys()) + ['order_no', 'client', 'work_order',
+                                         'article_code', 'article_name',
+                                         'product_kind', 'qty', 'unit',
+                                         'ship_date', 'lot', 'line_ref']:
+        raw = request.args.get('m_' + field)
+        if raw is not None:
+            mapping[field] = int(raw) if raw.lstrip('-').isdigit() else None
+    batch.mapping = _json.dumps(mapping)
+    safe_commit()
+
+    orders, warnings, errors = build_orders(headers, rows, mapping)
+    # warnings/errors приходят как (msgid, params) — переводим здесь, чтобы
+    # пользователь видел только нидерландский (правило владельца).
+    warnings = [_(m).format(**p) for m, p in warnings]
+    errors = [_(m).format(**p) for m, p in errors]
+    summary = preview_summary(orders)
+
+    # уже импортированные заказы (по lisa_ref) — покажем, что они будут пропущены
+    refs = [o['lisa_ref'] for o in orders]
+    existing = set()
+    if refs:
+        for (r,) in db.session.query(PlanOrder.lisa_ref).filter(
+                PlanOrder.lisa_ref.in_(refs)).all():
+            existing.add(r)
+    for o in orders:
+        o['exists'] = o['lisa_ref'] in existing
+    summary['existing'] = sum(1 for o in orders if o['exists'])
+    summary['new'] = summary['orders'] - summary['existing']
+
+    return render_template('planning_order_import.html', batch=batch,
+                           batches=[], headers=headers, rows=rows[:50],
+                           mapping=mapping, orders=orders,
+                           warnings=warnings[:40], errors=errors[:40],
+                           summary=summary)
+
+
+@bp.route('/planning/orders/import/<int:batch_id>/apply', methods=['POST'])
+@login_required
+@role_required('admin', 'director', 'planner')
+def order_import_apply(batch_id):
+    """Записать заказы и позиции из импортированного файла.
+
+    Идемпотентность: заказ ищется по PlanOrder.lisa_ref, позиция — по
+    (lisa_line_ref) либо (work_order + article_code + qty). Повторный импорт
+    того же файла ничего не дублирует.
+    """
+    from blueprints.planning_import import build_orders
+    import json as _json
+
+    batch = PlanImportBatch.query.get_or_404(batch_id)
+    if batch.status == 'applied':
+        flash(_('This import has already been applied'), 'info')
+        return redirect(url_for('planning_orders.order_list'))
+
+    payload = _json.loads(batch.payload or '{}')
+    mapping = _json.loads(batch.mapping or '{}')
+    orders, _warnings, _errors = build_orders(
+        payload.get('headers') or [], payload.get('rows') or [], mapping)
+
+    created_orders = created_lines = skipped = 0
+    for o in orders:
+        order = None
+        if o['lisa_ref']:
+            order = PlanOrder.query.filter_by(lisa_ref=o['lisa_ref']).first()
+        if order is None:
+            try:
+                order = retry_unique_number(_gen_order_no(), number_attr='order_no')
+            except RuntimeError:
+                continue
+            order.lisa_ref = o['lisa_ref']
+            order.client_name = o['client'] or '?'
+            order.created_by = resolve_user_id()
+            order.status = 'planned'
+            created_orders += 1
+        for ln in o['lines']:
+            # позиция уже есть?
+            exists = None
+            if ln.get('lisa_line_ref'):
+                exists = PlanOrderLine.query.filter_by(
+                    order_id=order.id,
+                    lisa_line_ref=ln['lisa_line_ref']).first()
+            if exists is None:
+                exists = PlanOrderLine.query.filter_by(
+                    order_id=order.id,
+                    article_code=ln.get('article_code'),
+                    article_name=ln['article_name'],
+                    qty=ln.get('qty')).first()
+            if exists is not None:
+                skipped += 1
+                continue
+            line = PlanOrderLine(
+                order_id=order.id,
+                lisa_line_ref=ln.get('lisa_line_ref'),
+                article_code=ln.get('article_code'),
+                article_name=ln['article_name'],
+                product_kind=ln.get('product_kind'),
+                product_type=ln.get('product_type'),
+                qty=ln.get('qty') or 0,
+                unit=ln.get('unit') or '',
+                ship_date=ln.get('ship_date'),
+                work_order=ln.get('work_order'),
+                lot=ln.get('lot'),
+                fulfilment='produce')
+            db.session.add(line)
+            created_lines += 1
+
+    batch.status = 'applied'
+    batch.applied_at = now_local()
+    batch.result = _json.dumps({
+        'created_orders': created_orders,
+        'created_lines': created_lines,
+        'skipped_lines': skipped}, ensure_ascii=False)
+    if not safe_commit():
+        flash(_('Save failed'), 'error')
+        return redirect(url_for('planning_orders.order_import_preview',
+                                batch_id=batch.id))
+    log_audit('import_apply', 'plan_import_batch', batch.id,
+              'orders=%d lines=%d skipped=%d' % (created_orders, created_lines, skipped))
+    flash(_('Import finished') + ': %d / %d (%d)' %
+          (created_orders, created_lines, skipped), 'success')
+    return redirect(url_for('planning_orders.order_list'))
+
+
+@bp.route('/planning/orders/import/<int:batch_id>/cancel', methods=['POST'])
+@login_required
+@role_required('admin', 'director', 'planner')
+def order_import_cancel(batch_id):
+    batch = PlanImportBatch.query.get_or_404(batch_id)
+    batch.status = 'cancelled'
+    if safe_commit():
+        log_audit('import_cancel', 'plan_import_batch', batch.id, batch.filename)
+        flash(_('Deleted'), 'success')
+    return redirect(url_for('planning_orders.order_import_form'))

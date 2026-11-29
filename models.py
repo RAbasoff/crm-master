@@ -1991,6 +1991,10 @@ class PlanOrder(db.Model):
     __tablename__ = 'plan_order'
     id = db.Column(db.Integer, primary_key=True)
     order_no = db.Column(db.String(50), unique=True, nullable=False)  # KO-YYYYMMDD-NNNN
+    # Номер заказа в LISA (внешний ERP, CCE / Progress OpenEdge). Хранится,
+    # чтобы импорт из Excel был идемпотентным: повторный импорт того же файла
+    # не плодит дубли, а находит заказ по этому номеру.
+    lisa_ref = db.Column(db.String(100), unique=True)
     client_name = db.Column(db.String(200), nullable=False)
     contact = db.Column(db.String(200))
     status = db.Column(db.String(20), default='planned')  # planned|confirmed|in_progress|done|cancelled
@@ -2003,6 +2007,25 @@ class PlanOrder(db.Model):
                             order_by='PlanOrderLine.id')
 
 
+class PlanImportBatch(db.Model):
+    """Загрузка заказов из Excel/CSV (экспорт из LISA).
+
+    Двухшаговый импорт: preview (файл распарсен, показан предпросмотр и
+    подтверждён маппинг колонок) → apply (заказы записаны). Сырые строки
+    лежат в payload (JSON), чтобы между шагами не терять файл.
+    """
+    __tablename__ = 'plan_import_batch'
+    id = db.Column(db.Integer, primary_key=True)
+    filename = db.Column(db.String(300))
+    status = db.Column(db.String(20), default='pending')  # pending|applied|cancelled
+    payload = db.Column(db.Text)      # JSON: {headers:[...], rows:[[...]]}
+    mapping = db.Column(db.Text)      # JSON: {field: column_index}
+    result = db.Column(db.Text)       # JSON: счётчики после apply
+    created_by = db.Column(db.Integer, db.ForeignKey('user.id'))
+    created_at = db.Column(db.DateTime, default=now_local)
+    applied_at = db.Column(db.DateTime)
+
+
 class PlanOrderLine(db.Model):
     """Позиция заказа: продукт/вид/тип/объём/дата отгрузки.
 
@@ -2013,6 +2036,7 @@ class PlanOrderLine(db.Model):
     __tablename__ = 'plan_order_line'
     id = db.Column(db.Integer, primary_key=True)
     order_id = db.Column(db.Integer, db.ForeignKey('plan_order.id'), nullable=False)
+    lisa_line_ref = db.Column(db.String(100))  # номер строки заказа в LISA (идемпотентность импорта)
     article_code = db.Column(db.String(50))
     article_name = db.Column(db.String(300), nullable=False)
     product_kind = db.Column(db.String(100))   # вид (докторская, охотничья…)
