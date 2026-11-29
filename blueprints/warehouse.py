@@ -16,13 +16,52 @@ from security import director_only
 bp = Blueprint('warehouse', __name__, url_prefix='/warehouse')
 
 
+# ── ВИДИМОСТЬ СКЛАДОВ ПО РОЛЯМ ──────────────────────────────
+#
+# Правило владельца 2026-11-29: «Склад для Лукаса — Magazijn CM и
+# Inkomende frigo. Туда поступает продукция и лежат приправы и всё
+# остальное. Мой склад с запчастями ему не нужен совсем.»
+#
+# Значит в программе два разных склада:
+#   kind='factory'   — склады фабрики (Magazijn CM, Inkomende frigo).
+#                      Их видит ПЛАНИРОВЩИК, чтобы закрывать позиции
+#                      заказа со склада и планировать отгрузку.
+#   kind='technical' — склад техслужбы (запчасти, расходники). Только
+#                      техники / админ / директор.
+
+FACTORY_ONLY_ROLES = ('planner',)
+
+
+def _factory_group_ids():
+    return [r[0] for r in db.session.query(WarehouseGroup.id)
+            .filter(WarehouseGroup.kind == 'factory').all()]
+
+
+def _is_factory_only_user():
+    return (not current_user.has_role('admin', 'director', 'technician')
+            and current_user.has_role(*FACTORY_ONLY_ROLES))
+
+
+def _filter_items(q):
+    """Ограничить выборку позиций складами фабрики, если их видит планировщик."""
+    if not _is_factory_only_user():
+        return q
+    return q.filter(VoorraadItem.group_id.in_(_factory_group_ids() or [-1]))
+
+
+def _filter_groups(q):
+    if not _is_factory_only_user():
+        return q
+    return q.filter(WarehouseGroup.kind == 'factory')
+
+
 # ── GROUPS ──────────────────────────────────────────────────
 
 @bp.route('/groups')
 @login_required
-@role_required('admin', 'director', 'technician')
+@role_required('admin', 'director', 'planner', 'technician')
 def warehouse_groups():
-    groups = WarehouseGroup.query.order_by(WarehouseGroup.name).all()
+    groups = _filter_groups(WarehouseGroup.query.order_by(WarehouseGroup.name)).all()
     manufacturers = [m[0] for m in db.session.query(Machine.manufacturer).distinct().all() if m[0]]
     return render_template('warehouse_groups.html', groups=groups, manufacturers=manufacturers)
 
@@ -139,12 +178,13 @@ def warehouse_qr():
 
 @bp.route('/')
 @login_required
-@role_required('admin', 'director', 'technician')
+@role_required('admin', 'director', 'planner', 'technician')
 def warehouse_list():
     page = request.args.get('page', 1, type=int)
     cat = request.args.get('categorie', '')
     group_id = request.args.get('group', '')
     q = VoorraadItem.query
+    q = _filter_items(q)   # планировщик видит только склады фабрики
 
     logistiek_group_id = _get_logistiek_warehouse_group_id()
 
@@ -162,8 +202,13 @@ def warehouse_list():
 
     pagination = q.order_by(VoorraadItem.naam).paginate(page=page, per_page=25, error_out=False)
     items = pagination.items
-    cats = [c[0] for c in db.session.query(VoorraadItem.categorie).distinct().all() if c[0]]
-    groups = WarehouseGroup.query.order_by(WarehouseGroup.name).all()
+    cats_q = db.session.query(VoorraadItem.categorie).distinct()
+    groups_q = WarehouseGroup.query.order_by(WarehouseGroup.name)
+    if _is_factory_only_user():
+        cats_q = cats_q.filter(VoorraadItem.group_id.in_(_factory_group_ids() or [-1]))
+        groups_q = _filter_groups(groups_q)
+    cats = [c[0] for c in cats_q.all() if c[0]]
+    groups = groups_q.all()
     laag = [i for i in items if i.hoeveelheid <= i.minimum]
     # Logistiek-Oktopus items for admin/director view
     oktopus_items = []
@@ -393,15 +438,19 @@ def warehouse_move(item_id):
 
 @bp.route('/movements')
 @login_required
-@role_required('admin', 'director', 'technician')
+@role_required('admin', 'director', 'planner', 'technician')
 def warehouse_movements():
     item_id = request.args.get('item', '')
     move_type = request.args.get('type', '')
     q = VoorraadMutatie.query
+    if _is_factory_only_user():
+        q = q.filter(VoorraadMutatie.item_id.in_(
+            db.session.query(VoorraadItem.id).filter(
+                VoorraadItem.group_id.in_(_factory_group_ids() or [-1]))))
     if item_id: q = q.filter_by(item_id=int(item_id))
     if move_type: q = q.filter_by(type=move_type)
     movements = q.order_by(VoorraadMutatie.aangemaakt.desc()).limit(200).all()
-    items = VoorraadItem.query.order_by(VoorraadItem.naam).all()
+    items = _filter_items(VoorraadItem.query).order_by(VoorraadItem.naam).all()
     return render_template('warehouse_movements.html', movements=movements, items=items,
                          item_filter=int(item_id) if item_id else None, type_filter=move_type)
 
@@ -591,7 +640,7 @@ def warehouse_import():
 
 @bp.route('/report')
 @login_required
-@role_required('admin', 'director', 'technician')
+@role_required('admin', 'director', 'planner', 'technician')
 def warehouse_search_report():
     from sqlalchemy import func, and_, or_
     q_text = request.args.get('q', '').strip()
@@ -605,6 +654,7 @@ def warehouse_search_report():
     report_mode = request.args.get('report', '')
 
     item_q = VoorraadItem.query
+    item_q = _filter_items(item_q)   # планировщик — только склады фабрики
     if q_text:
         item_q = item_q.filter(or_(
             VoorraadItem.naam.ilike(f'%{sanitize_like(q_text)}%'),
@@ -618,6 +668,8 @@ def warehouse_search_report():
     items = item_q.order_by(VoorraadItem.naam).all()
 
     mov_q = VoorraadMutatie.query.join(VoorraadItem)
+    if _is_factory_only_user():
+        mov_q = mov_q.filter(VoorraadItem.group_id.in_(_factory_group_ids() or [-1]))
     if q_text:
         mov_q = mov_q.filter(or_(
             VoorraadItem.naam.ilike(f'%{sanitize_like(q_text)}%'),
@@ -659,8 +711,13 @@ def warehouse_search_report():
             item_report[key]['out_val'] += float(m.hoeveelheid or 0) * float(m.item.prijs or 0)
     item_report = sorted(item_report.values(), key=lambda x: x['item'].naam)
 
-    cats = [c[0] for c in db.session.query(VoorraadItem.categorie).distinct().all() if c[0]]
-    groups = WarehouseGroup.query.order_by(WarehouseGroup.name).all()
+    cats_q = db.session.query(VoorraadItem.categorie).distinct()
+    groups_q = WarehouseGroup.query.order_by(WarehouseGroup.name)
+    if _is_factory_only_user():
+        cats_q = cats_q.filter(VoorraadItem.group_id.in_(_factory_group_ids() or [-1]))
+        groups_q = _filter_groups(groups_q)
+    cats = [c[0] for c in cats_q.all() if c[0]]
+    groups = groups_q.all()
 
     return render_template('warehouse_search.html',
         items=items, movements=movements, item_report=item_report,

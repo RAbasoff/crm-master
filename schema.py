@@ -1174,6 +1174,40 @@ def ensure_schema():
         report['errors'].append(f"chat_message backfill: {e}")
         _schema_err(f"chat_message backfill: {e}")
 
+    # Склады фабрики (правило владельца 2026-11-29): «Склад для Лукаса —
+    # Magazijn CM и Inkomende frigo. Туда поступает продукция и лежат
+    # приправы и всё остальное. Мой склад с запчастями ему не нужен совсем.»
+    # Заводим их отдельно от склада техслужбы и помечаем kind='factory'.
+    try:
+        cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='warehouse_group'")
+        if cur.fetchone():
+            cur.execute("PRAGMA table_info(warehouse_group)")
+            cols = [r[1] for r in cur.fetchall()]
+            if 'kind' not in cols:
+                cur.execute("ALTER TABLE warehouse_group ADD COLUMN kind VARCHAR(20) DEFAULT 'technical'")
+                report['columns_added'] += 1
+                _schema_log("warehouse_group.kind added")
+            for gname, gdesc in (
+                    ('Magazijn CM', 'Centraal magazijn van de fabriek — afgewerkte producten, kruiden en overige'),
+                    ('Inkomende frigo', 'Inkomende koeling — aangekomen grondstoffen en verpakkingsmaterialen')):
+                cur.execute("SELECT id, kind FROM warehouse_group WHERE name = ?", (gname,))
+                row = cur.fetchone()
+                if row is None:
+                    cur.execute("INSERT INTO warehouse_group (name, description, kind) VALUES (?,?,?)",
+                                (gname, gdesc, 'factory'))
+                    report['backfills'] += 1
+                    _schema_log("warehouse_group seeded: %s (factory)" % gname)
+                elif (row[1] or '') != 'factory':
+                    cur.execute("UPDATE warehouse_group SET kind='factory' WHERE id=?", (row[0],))
+                    report['backfills'] += 1
+                    _schema_log("warehouse_group %s -> kind=factory" % gname)
+            # всё, что не помечено как factory — склад техслужбы
+            cur.execute("UPDATE warehouse_group SET kind='technical' "
+                        "WHERE kind IS NULL OR kind = ''")
+    except Exception as e:
+        report['errors'].append(f"factory warehouse seed: {e}")
+        _schema_err(f"factory warehouse seed: {e}")
+
     # Стартовые типы упаковки (правило владельца 2026-11-28: ручная фасовка
     # идёт в несколько типов — пластик, алюминий и др.). Справочник расширяемый.
     try:

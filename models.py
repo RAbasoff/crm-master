@@ -793,6 +793,13 @@ class WarehouseGroup(db.Model):
     name = db.Column(db.String(200), nullable=False)
     manufacturer = db.Column(db.String(200))
     description = db.Column(db.Text)
+    # Какой это склад (правило владельца 2026-11-29):
+    #   'technical' — склад ТЕХСЛУЖБЫ: запчасти и расходники к станкам.
+    #                 Видят только техники/админ/директор.
+    #   'factory'   — склады ФАБРИКИ: Magazijn CM (готовая продукция, приправы)
+    #                 и Inkomende frigo (входящее сырьё). Их видит планировщик,
+    #                 чтобы закрывать позиции заказа со склада.
+    kind = db.Column(db.String(20), default='technical')  # technical|factory
     created_at = db.Column(db.DateTime, default=now_local)
     items = db.relationship('VoorraadItem', backref='group', lazy=True)
 
