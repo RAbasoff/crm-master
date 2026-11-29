@@ -7908,3 +7908,84 @@ msgstr "De handleiding is hetzelfde document dat uit docs/ kan worden afgedrukt.
 
 msgid "The manual could not be loaded."
 msgstr "De handleiding kon niet geladen worden."
+
+msgid "Import stock from Excel"
+msgstr "Voorraad importeren uit Excel"
+
+msgid "Export the stock from LISA to Excel or CSV and upload it here."
+msgstr "Exporteer de voorraad uit LISA naar Excel of CSV en upload het bestand hier."
+
+msgid "Where does it go"
+msgstr "Waar gaat het naartoe"
+
+msgid "into the warehouse you choose above."
+msgstr "naar het magazijn dat u hierboven kiest."
+
+msgid "For the factory that is normally"
+msgstr "Voor de fabriek is dat normaal"
+
+msgid "The Technical Service warehouse (spare parts) is only used if you pick it explicitly."
+msgstr "Het magazijn van Technische Dienst (onderdelen) wordt alleen gebruikt als u het expliciet kiest."
+
+msgid "If the file has a warehouse column"
+msgstr "Als het bestand een magazijnkolom heeft"
+
+msgid "its value decides the warehouse (Magazijn CM / Inkomende frigo). A name that is not recognised is skipped with an error — never placed by guess."
+msgstr "de bepaalt de waarde het magazijn (Magazijn CM / Inkomende frigo). Een naam die niet herkend wordt, wordt overgeslagen met een fout — nooit op de gok geplaatst."
+
+msgid "Existing item"
+msgstr "Bestaand artikel"
+
+msgid "if the article code or the name already exists in that warehouse, the quantity is UPDATED — the import is a snapshot of LISA."
+msgstr "als de artikelcode of de naam al bestaat in dat magazijn, wordt de hoeveelheid BIJGEWERKT — de import is een momentopname van LISA."
+
+msgid "Item name"
+msgstr "Artikelnaam"
+
+msgid "Category"
+msgstr "Categorie"
+
+msgid "Location"
+msgstr "Locatie"
+
+msgid "Price"
+msgstr "Prijs"
+
+msgid "Minimum"
+msgstr "Minimum"
+
+msgid "Barcode"
+msgstr "Barcode"
+
+msgid "Warehouse"
+msgstr "Magazijn"
+
+msgid "items"
+msgstr "artikelen"
+
+msgid "updated (already in stock)"
+msgstr "bijgewerkt (al op voorraad)"
+
+msgid "update"
+msgstr "update"
+
+msgid "By warehouse"
+msgstr "Per magazijn"
+
+msgid "What will be written"
+msgstr "Wat wordt weggeschreven"
+
+msgid "Row {row}: no item name — skipped"
+msgstr "Rij {row}: geen artikelnaam — overgeslagen"
+
+msgid "Row {row}: warehouse «{name}» is not recognised — skipped"
+msgstr "Rij {row}: magazijn «{name}» wordt niet herkend — overgeslagen"
+
+msgid "Row {row}: warehouse not recognised (Magazijn CM / Inkomende frigo) — skipped"
+msgstr "Rij {row}: magazijn niet herkend (Magazijn CM / Inkomende frigo) — overgeslagen"
+
+msgid "Row {row}: no unit of measure — fill it in later"
+msgstr "Rij {row}: geen eenheid — later aanvullen"
+
+msgid "Row {row}: no quantity — stock set to 0"
+msgstr "Rij {row}: geen hoeveelheid — voorraad op 0 gezet"

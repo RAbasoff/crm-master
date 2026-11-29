@@ -1,38 +1,209 @@
 {% extends "base.html" %}
-{% block title %}{{ _('Import Items') }} — CRM{% endblock %}
+{% block title %}{{ _('Import stock from Excel') }} — {{ _('Warehouse') }} — CRM{% endblock %}
 {% block content %}
 <div class="page-header">
-    <h1>📥 {{ _('Import Items from CSV') }}</h1>
-    <a href="/warehouse" class="btn btn-sm" style="background:#eee">{{ _('Back') }}</a>
+    <h1>📥 {{ _('Import stock from Excel') }}</h1>
+    <div style="display:flex;gap:8px;flex-wrap:wrap" class="no-print">
+        <a href="/warehouse" class="btn btn-sm" style="background:#eee">← {{ _('Warehouse') }}</a>
+        <a href="/warehouse/groups" class="btn btn-sm" style="background:#eee">{{ _('Groups') }}</a>
+    </div>
 </div>
 
-<div class="card">
-    <h2>{{ _('CSV Format') }}</h2>
-    <p style="font-size:13px;color:#888;margin-bottom:12px">{{ _('Upload a CSV file with the following columns:') }}</p>
-    <div style="background:#f8f9fa;padding:12px;border-radius:8px;font-family:monospace;font-size:12px;margin-bottom:16px">
-        name,description,category,spn,unit,quantity,minimum,price,location,serial,barcode
-    </div>
-    <p style="font-size:12px;color:#888;margin-bottom:16px">
-        <strong>name</strong> — required. Other columns are optional.<br>
-        <strong>spn</strong> — Supplier Part Number<br>
-        <strong>unit</strong> — st, kg, m, L (default: st)
+{% if batch is none %}
+<div class="card" style="margin-bottom:12px">
+    <h3 style="margin:0 0 8px;font-size:15px">1 · {{ _('Upload the export file') }}</h3>
+    <p style="font-size:12px;color:#666;margin:0 0 12px">
+        {{ _('Export the stock from LISA to Excel or CSV and upload it here.') }}
+        {{ _('Supported: .xlsx, .xlsm, .csv.') }}
     </p>
-    
-    <form method="POST" enctype="multipart/form-data">
-        <div class="form-group">
-            <label>{{ _('CSV File') }}</label>
-            <input type="file" name="file" accept=".csv" required>
+    <form method="POST" action="/warehouse/import" enctype="multipart/form-data"
+          style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="form-group" style="margin:0">
+            <label style="font-size:11px">{{ _('File') }} *</label>
+            <input type="file" name="file" accept=".xlsx,.xlsm,.csv,.txt" required
+                   style="padding:6px;border:1px solid #ddd;border-radius:6px">
         </div>
-        <button type="submit" class="btn btn-primary">{{ _('Import') }}</button>
+        <div class="form-group" style="margin:0">
+            <label style="font-size:11px">{{ _('Warehouse') }} *</label>
+            <select name="warehouse" style="padding:7px;border:1px solid #ddd;border-radius:6px">
+                {% for g in groups %}
+                <option value="{{ g.name }}">{{ g.name }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <button type="submit" class="btn btn-sm" style="background:#3498db;color:#fff">{{ _('Upload and analyse') }}</button>
+    </form>
+    <div style="margin-top:14px;padding:10px 12px;background:#f8f9fa;border-radius:8px;font-size:12px;color:#555">
+        <strong>{{ _('Where does it go') }}:</strong>
+        {{ _('into the warehouse you choose above.') }}
+        {{ _('For the factory that is normally') }}
+        {% for g in groups if g.kind == 'factory' %}<strong>{{ g.name }}</strong>{% if not loop.last %}, {% endif %}{% endfor %}.
+        {{ _('The Technical Service warehouse (spare parts) is only used if you pick it explicitly.') }}<br>
+        <strong>{{ _('If the file has a warehouse column') }}:</strong>
+        {{ _('its value decides the warehouse (Magazijn CM / Inkomende frigo). A name that is not recognised is skipped with an error — never placed by guess.') }}<br>
+        <strong>{{ _('Existing item') }}:</strong>
+        {{ _('if the article code or the name already exists in that warehouse, the quantity is UPDATED — the import is a snapshot of LISA.') }}
+    </div>
+</div>
+
+{% if batches %}
+<div class="card">
+    <h3 style="margin:0 0 10px;font-size:14px">{{ _('Previous imports') }}</h3>
+    <div class="table-wrap"><table style="font-size:12px">
+        <tr><th>#</th><th>{{ _('File') }}</th><th>{{ _('Status') }}</th><th>{{ _('Created') }}</th><th></th></tr>
+        {% for b in batches %}
+        <tr>
+            <td>{{ b.id }}</td>
+            <td>{{ b.filename or '—' }}</td>
+            <td>
+                {% if b.status == 'applied' %}<span class="badge badge-active">{{ _('Applied') }}</span>
+                {% elif b.status == 'cancelled' %}<span class="badge badge-offline">{{ _('Cancelled') }}</span>
+                {% else %}<span class="badge" style="background:#fff3cd;color:#856404">{{ _('Waiting') }}</span>{% endif %}
+            </td>
+            <td style="font-size:11px;color:#666">{{ b.created_at.strftime('%d.%m.%Y %H:%M') if b.created_at else '—' }}</td>
+            <td>{% if b.status == 'pending' %}
+                <a href="/warehouse/import/{{ b.id }}" class="btn btn-sm" style="background:#3498db;color:#fff">{{ _('Open') }}</a>
+                {% endif %}</td>
+        </tr>
+        {% endfor %}
+    </table></div>
+</div>
+{% endif %}
+
+{% else %}
+<div class="card" style="margin-bottom:12px">
+    <h3 style="margin:0 0 8px;font-size:15px">2 · {{ _('Check the columns') }}</h3>
+    <p style="font-size:12px;color:#666;margin:0 0 10px">
+        {{ _('File') }}: <strong>{{ batch.filename }}</strong>
+        · {{ _('Rows') }}: <strong>{{ rows|length }}</strong>
+        · {{ _('Columns') }}: <strong>{{ headers|length }}</strong><br>
+        {{ _('The columns were detected automatically. Check them and correct if needed — then apply.') }}
+    </p>
+
+    <form method="GET" action="/warehouse/import/{{ batch.id }}">
+        <div class="table-wrap"><table style="font-size:12px">
+            <tr>
+                <th style="text-align:left">{{ _('Field') }}</th>
+                <th style="text-align:left">{{ _('Column in the file') }}</th>
+                <th style="text-align:left">{{ _('Example value') }}</th>
+            </tr>
+            {% set fields = [
+                ('name', 'Item name'),
+                ('code', 'Article code'),
+                ('category', 'Category'),
+                ('qty', 'Quantity'),
+                ('unit', 'Unit'),
+                ('location', 'Location'),
+                ('price', 'Price'),
+                ('minimum', 'Minimum'),
+                ('barcode', 'Barcode'),
+                ('warehouse', 'Warehouse'),
+            ] %}
+            {% for key, label in fields %}
+            {% set idx = mapping.get(key) %}
+            <tr>
+                <td><strong>{{ label }}</strong>{% if key == 'name' %} <span style="color:#c0392b">*</span>{% endif %}</td>
+                <td>
+                    <select name="m_{{ key }}" style="padding:4px;border:1px solid #ddd;border-radius:5px;min-width:190px">
+                        <option value="">— {{ _('not used') }} —</option>
+                        {% for h in headers %}
+                        <option value="{{ loop.index0 }}" {% if idx == loop.index0 %}selected{% endif %}>{{ h }}</option>
+                        {% endfor %}
+                    </select>
+                </td>
+                <td style="color:#888">
+                    {% if idx is not none and idx >= 0 and rows %}
+                        {% for r in rows[:3] %}{{ r[idx] if idx < r|length else '' }}{% if not loop.last %} · {% endif %}{% endfor %}
+                    {% else %}—{% endif %}
+                </td>
+            </tr>
+            {% endfor %}
+        </table></div>
+        <div style="margin-top:10px">
+            <button type="submit" class="btn btn-sm" style="background:#8e44ad;color:#fff">{{ _('Re-analyse') }}</button>
+        </div>
     </form>
 </div>
 
-<div class="card" style="margin-top:16px">
-    <h2>{{ _('Example CSV') }}</h2>
-    <div style="background:#f8f9fa;padding:12px;border-radius:8px;font-family:monospace;font-size:11px;white-space:pre">name,description,category,spn,unit,quantity,minimum,price,location,serial,barcode
-Bearing 6205,Deep groove ball bearing,Bearings,6205-2RS,st,10,3,12.50,Shelf A2,,
-Hydraulic oil ISO 46,Hydraulic oil 20L,Oils,,L,2,1,45.00,Shelf B1,,4006381333901
-Air filter AF-200,Compressor air filter,Filters,AF-200,st,5,2,28.00,Shelf C3,,
+{% if summary %}
+<div class="card" style="margin-bottom:12px">
+    <h3 style="margin:0 0 8px;font-size:15px">3 · {{ _('Result') }}</h3>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px">
+        <div style="background:#eaf2ff;border-radius:8px;padding:10px 14px">
+            <div style="font-size:22px;font-weight:700;color:#2c3e50">{{ summary.total }}</div>
+            <div style="font-size:11px;color:#666">{{ _('items') }}</div>
+        </div>
+        <div style="background:#e8f8f0;border-radius:8px;padding:10px 14px">
+            <div style="font-size:22px;font-weight:700;color:#27ae60">{{ summary.new }}</div>
+            <div style="font-size:11px;color:#666">{{ _('new') }}</div>
+        </div>
+        <div style="background:#fff8ee;border-radius:8px;padding:10px 14px">
+            <div style="font-size:22px;font-weight:700;color:#e67e22">{{ summary.update }}</div>
+            <div style="font-size:11px;color:#666">{{ _('updated (already in stock)') }}</div>
+        </div>
+    </div>
+    <div style="font-size:12px;color:#666;margin-bottom:10px">
+        {{ _('By warehouse') }}:
+        {% for wh, d in summary.by_warehouse.items() %}
+            <strong>{{ wh }}</strong> — {{ d.n }} {{ _('items') }} ({{ '%.1f'|format(d.qty) }}){% if not loop.last %} · {% endif %}
+        {% endfor %}
+    </div>
+
+    {% if errors %}
+    <div style="background:#fdecea;border:1px solid #e74c3c;border-radius:8px;padding:10px 12px;margin-bottom:10px;font-size:12px;color:#c0392b">
+        <strong>{{ _('Errors') }} ({{ errors|length }})</strong>
+        <ul style="margin:6px 0 0 18px">{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul>
+    </div>
+    {% endif %}
+    {% if warnings %}
+    <div style="background:#fef9e7;border:1px solid #f0c040;border-radius:8px;padding:10px 12px;margin-bottom:10px;font-size:12px;color:#8a6d3b">
+        <strong>{{ _('Warnings') }} ({{ warnings|length }})</strong>
+        <ul style="margin:6px 0 0 18px">{% for w in warnings %}<li>{{ w }}</li>{% endfor %}</ul>
+    </div>
+    {% endif %}
+
+    <form method="POST" action="/warehouse/import/{{ batch.id }}/apply" style="display:flex;gap:8px">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="btn btn-sm" style="background:#27ae60;color:#fff">
+            {{ _('Confirm import') }} ({{ summary.total }} {{ _('items') }})
+        </button>
+    </form>
+    <form method="POST" action="/warehouse/import/{{ batch.id }}/cancel" style="display:inline">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="btn btn-sm" style="background:#eee">{{ _('Cancel') }}</button>
+    </form>
 </div>
+
+<div class="card">
+    <h3 style="margin:0 0 10px;font-size:14px">{{ _('What will be written') }}</h3>
+    <div class="table-wrap"><table style="font-size:12px">
+        <tr>
+            <th>{{ _('Warehouse') }}</th><th>{{ _('Item name') }}</th><th>{{ _('Article code') }}</th>
+            <th>{{ _('Category') }}</th><th>{{ _('Qty') }}</th><th>{{ _('Unit') }}</th>
+            <th>{{ _('Location') }}</th><th>{{ _('Price') }}</th><th></th>
+        </tr>
+        {% for it in items %}
+        <tr {% if it.exists %}style="background:#fffdf2"{% endif %}>
+            <td><strong>{{ it.warehouse }}</strong></td>
+            <td>{{ it.name }}</td>
+            <td style="font-family:monospace">{{ it.code or '—' }}</td>
+            <td>{{ it.category or '—' }}</td>
+            <td>{% if it.qty is not none %}{{ '%.2f'|format(it.qty) }}{% else %}<span style="color:#c0392b">—</span>{% endif %}</td>
+            <td>{% if it.unit %}{{ it.unit }}{% else %}<span style="color:#c0392b">?</span>{% endif %}</td>
+            <td>{{ it.location or '—' }}</td>
+            <td>{{ '%.2f'|format(it.price) if it.price is not none else '—' }}</td>
+            <td>
+                {% if it.exists %}
+                <span class="badge" style="background:#fff3cd;color:#856404">{{ _('update') }} {{ it.current_qty }}</span>
+                {% else %}
+                <span class="badge badge-active">{{ _('new') }}</span>
+                {% endif %}
+            </td>
+        </tr>
+        {% endfor %}
+    </table></div>
 </div>
+{% endif %}
+{% endif %}
 {% endblock %}

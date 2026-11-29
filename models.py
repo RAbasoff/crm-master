@@ -2015,14 +2015,18 @@ class PlanOrder(db.Model):
 
 
 class PlanImportBatch(db.Model):
-    """Загрузка заказов из Excel/CSV (экспорт из LISA).
+    """Загрузка данных из Excel/CSV (экспорт из LISA) — двухшаговый импорт.
 
-    Двухшаговый импорт: preview (файл распарсен, показан предпросмотр и
-    подтверждён маппинг колонок) → apply (заказы записаны). Сырые строки
-    лежат в payload (JSON), чтобы между шагами не терять файл.
+    Используется двумя импортами:
+      kind='order' — заказы клиентов (см. blueprints/planning_import.py);
+      kind='stock' — остатки склада фабрики (см. blueprints/stock_import.py).
+    Шаги: preview (файл распарсен, показан предпросмотр и подтверждён маппинг
+    колонок) → apply (данные записаны). Сырые строки лежат в payload (JSON),
+    чтобы между шагами не терять файл.
     """
     __tablename__ = 'plan_import_batch'
     id = db.Column(db.Integer, primary_key=True)
+    kind = db.Column(db.String(20), default='order')   # order|stock
     filename = db.Column(db.String(300))
     status = db.Column(db.String(20), default='pending')  # pending|applied|cancelled
     payload = db.Column(db.Text)      # JSON: {headers:[...], rows:[[...]]}

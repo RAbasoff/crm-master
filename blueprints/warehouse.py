@@ -8,7 +8,7 @@ from flask_login import login_required, current_user
 from flask_babel import gettext as _
 
 from models import (db, VoorraadItem, VoorraadMutatie, WarehouseGroup, WarehouseReservation,
-                    SupplierPrice, Machine, Contractor, now_local)
+                    SupplierPrice, Machine, Contractor, PlanImportBatch, now_local)
 from utils import resolve_user_id
 from utils import role_required, log_audit, sanitize_like, safe_commit, safe_int, safe_float, safe_date, adjust_stock, set_stock
 from security import director_only
@@ -598,42 +598,11 @@ def warehouse_price_add(item_id):
 
 
 # ── IMPORT ──────────────────────────────────────────────────
-
-@bp.route('/import', methods=['GET', 'POST'])
-@login_required
-@role_required('admin')
-def warehouse_import():
-    if request.method == 'POST':
-        file = request.files.get('file')
-        if not file:
-            flash(_('No file'), 'error')
-            return redirect(url_for('warehouse.warehouse_import'))
-        content = file.read().decode('utf-8-sig')
-        reader = csv.DictReader(io.StringIO(content))
-        count = 0
-        for row in reader:
-            naam = row.get('name', row.get('Name', '')).strip()
-            if not naam: continue
-            item = VoorraadItem(
-                naam=naam, description=row.get('description', ''),
-                categorie=row.get('category', ''),
-                supplier_part_number=row.get('spn', ''),
-                eenheid=row.get('unit', 'st'),
-                hoeveelheid=float(row.get('quantity', 0)),
-                minimum=float(row.get('minimum', 0)),
-                prijs=float(row.get('price', 0)),
-                locatie=row.get('location', ''),
-                serial_number=row.get('serial', ''),
-                barcode=row.get('barcode', '')
-            )
-            db.session.add(item)
-            count += 1
-        if not safe_commit():
-            flash(_('Import failed. Please try again.'), 'error')
-            return redirect(url_for('warehouse.warehouse_import'))
-        flash(_('{} items imported').format(count), 'success')
-        return redirect(url_for('warehouse.warehouse_list'))
-    return render_template('warehouse_import.html')
+#
+# Раньше здесь был простой CSV-импорт (warehouse_import) без предпросмотра
+# и без выбора склада — позиции уходили в склад техслужбы без группы.
+# Он заменён двухшаговым импортом ниже (stock_import_*): предпросмотр с
+# маппингом колонок, выбор склада, идемпотентность по артикулу/названию.
 
 
 # ── REPORT / SEARCH ─────────────────────────────────────────
@@ -971,3 +940,218 @@ def warehouse_transfer_from_oktopus():
         return redirect(url_for('warehouse.warehouse_list'))
     flash(_('{} items returned to main warehouse').format(count), 'success')
     return redirect(url_for('warehouse.warehouse_list'))
+
+
+# ── ИМПОРТ ОСТАТКОВ ИЗ EXCEL/CSV (LISA) ─────────────────────
+#
+# Правило владельца 2026-11-29: «Остатки берём из LISA — сделай импорт.
+# Сначала внесу я, Лукасу пока только просмотр.»
+#
+# Импорт идёт ТОЛЬКО в склады фабрики (Magazijn CM, Inkomende frigo).
+# Склад техслужбы (запчасти) импортом не трогается вообще.
+
+FACTORY_WAREHOUSES = ('Magazijn CM', 'Inkomende frigo')
+
+
+@bp.route('/import')
+@login_required
+@role_required('admin', 'director')
+def stock_import_form():
+    batches = (PlanImportBatch.query.filter_by(kind='stock')
+               .order_by(PlanImportBatch.id.desc()).limit(15).all())
+    groups = (WarehouseGroup.query
+              .order_by(WarehouseGroup.kind.desc(), WarehouseGroup.name).all())
+    return render_template('warehouse_import.html', batch=None, batches=batches,
+                           groups=groups, headers=[], rows=[], mapping={},
+                           items=[], warnings=[], errors=[], summary=None,
+                           default_wh='')
+
+
+@bp.route('/import', methods=['POST'])
+@login_required
+@role_required('admin', 'director')
+def stock_import_upload():
+    from blueprints.stock_import import guess_stock_mapping
+    from blueprints.planning_import import read_table
+    import json as _json
+
+    f = request.files.get('file')
+    if f is None or not (f.filename or '').strip():
+        flash(_('Select a file first'), 'error')
+        return redirect(url_for('warehouse.stock_import_form'))
+    raw = f.read()
+    if not raw:
+        flash(_('The file is empty'), 'error')
+        return redirect(url_for('warehouse.stock_import_form'))
+    try:
+        headers, rows = read_table(f.filename, raw)
+    except ValueError as e:
+        flash(_(str(e)), 'error')
+        return redirect(url_for('warehouse.stock_import_form'))
+    if len(rows) > 5000:
+        flash(_('Too many rows ({}). Split the export by date.').format(len(rows)), 'error')
+        return redirect(url_for('warehouse.stock_import_form'))
+
+    default_wh = (request.form.get('warehouse') or '').strip()
+    if default_wh not in FACTORY_WAREHOUSES:
+        default_wh = FACTORY_WAREHOUSES[0]
+
+    mapping = guess_stock_mapping(headers)
+    batch = PlanImportBatch(
+        kind='stock',
+        filename=(f.filename or '')[:300],
+        status='pending',
+        payload=_json.dumps({'headers': headers,
+                             'default_warehouse': default_wh,
+                             'rows': [[('' if c is None else str(c)) for c in r]
+                                      for r in rows]}, ensure_ascii=False),
+        mapping=_json.dumps(mapping),
+        created_by=resolve_user_id())
+    db.session.add(batch)
+    if not safe_commit():
+        flash(_('Save failed'), 'error')
+        return redirect(url_for('warehouse.stock_import_form'))
+    log_audit('stock_import_preview', 'plan_import_batch', batch.id, batch.filename)
+    return redirect(url_for('warehouse.stock_import_preview', batch_id=batch.id))
+
+
+@bp.route('/import/<int:batch_id>')
+@login_required
+@role_required('admin', 'director')
+def stock_import_preview(batch_id):
+    from blueprints.stock_import import build_stock_rows, stock_summary
+    import json as _json
+
+    batch = PlanImportBatch.query.get_or_404(batch_id)
+    if batch.kind != 'stock':
+        flash(_('Save failed'), 'error')
+        return redirect(url_for('warehouse.stock_import_form'))
+    if batch.status == 'applied':
+        flash(_('This import has already been applied'), 'info')
+        return redirect(url_for('warehouse.warehouse_list'))
+    payload = _json.loads(batch.payload or '{}')
+    headers = payload.get('headers') or []
+    rows = payload.get('rows') or []
+    default_wh = payload.get('default_warehouse') or FACTORY_WAREHOUSES[0]
+    mapping = _json.loads(batch.mapping or '{}')
+
+    fields = list(mapping.keys()) + list(
+        __import__('blueprints.stock_import', fromlist=['FIELD_SYNONYMS']
+                   ).FIELD_SYNONYMS.keys())
+    for field in fields:
+        raw = request.args.get('m_' + field)
+        if raw is not None:
+            mapping[field] = int(raw) if raw.lstrip('-').isdigit() else None
+    batch.mapping = _json.dumps(mapping)
+    safe_commit()
+
+    items, warnings, errors = build_stock_rows(headers, rows, mapping, default_wh)
+    warnings = [_(m).format(**p) for m, p in warnings]
+    errors = [_(m).format(**p) for m, p in errors]
+    summary = stock_summary(items)
+
+    # что уже есть на складе — покажем, что будет обновлено
+    for it in items:
+        g = WarehouseGroup.query.filter_by(name=it['warehouse']).first()
+        it['group_id'] = g.id if g else None
+        exists = None
+        if g is not None:
+            if it['code']:
+                exists = VoorraadItem.query.filter_by(
+                    group_id=g.id, supplier_part_number=it['code']).first()
+            if exists is None:
+                exists = VoorraadItem.query.filter_by(
+                    group_id=g.id, naam=it['name']).first()
+        it['exists'] = exists is not None
+        it['current_qty'] = exists.hoeveelheid if exists is not None else None
+    summary['new'] = sum(1 for it in items if not it['exists'])
+    summary['update'] = sum(1 for it in items if it['exists'])
+
+    groups = (WarehouseGroup.query
+              .order_by(WarehouseGroup.kind.desc(), WarehouseGroup.name).all())
+    return render_template('warehouse_import.html', batch=batch, batches=[],
+                           groups=groups, headers=headers, rows=rows[:50],
+                           mapping=mapping, items=items,
+                           warnings=warnings[:40], errors=errors[:40],
+                           summary=summary, default_wh=default_wh)
+
+
+@bp.route('/import/<int:batch_id>/apply', methods=['POST'])
+@login_required
+@role_required('admin', 'director')
+def stock_import_apply(batch_id):
+    from blueprints.stock_import import build_stock_rows
+    import json as _json
+
+    batch = PlanImportBatch.query.get_or_404(batch_id)
+    if batch.status == 'applied':
+        flash(_('This import has already been applied'), 'info')
+        return redirect(url_for('warehouse.warehouse_list'))
+    payload = _json.loads(batch.payload or '{}')
+    mapping = _json.loads(batch.mapping or '{}')
+    items, _w, _e = build_stock_rows(
+        payload.get('headers') or [], payload.get('rows') or [], mapping,
+        payload.get('default_warehouse') or FACTORY_WAREHOUSES[0])
+
+    created = updated = skipped = 0
+    for it in items:
+        g = WarehouseGroup.query.filter_by(name=it['warehouse']).first()
+        if g is None:
+            skipped += 1
+            continue
+        # позиция уже есть? Тогда обновляем остаток — импорт это снимок из LISA
+        row = None
+        if it['code']:
+            row = VoorraadItem.query.filter_by(
+                group_id=g.id, supplier_part_number=it['code']).first()
+        if row is None:
+            row = VoorraadItem.query.filter_by(
+                group_id=g.id, naam=it['name']).first()
+        if row is None:
+            row = VoorraadItem(group_id=g.id, naam=it['name'])
+            db.session.add(row)
+            created += 1
+        else:
+            updated += 1
+        row.naam = it['name']
+        if it['code']:
+            row.supplier_part_number = it['code']
+        if it['category']:
+            row.categorie = it['category']
+        if it['unit']:
+            row.eenheid = it['unit']
+        if it['qty'] is not None:
+            row.hoeveelheid = it['qty']
+        if it['location']:
+            row.locatie = it['location']
+        if it['price'] is not None:
+            row.prijs = it['price']
+        if it['minimum'] is not None:
+            row.minimum = it['minimum']
+        if it['barcode']:
+            row.barcode = it['barcode']
+
+    batch.status = 'applied'
+    batch.applied_at = now_local()
+    batch.result = _json.dumps({'created': created, 'updated': updated,
+                                'skipped': skipped}, ensure_ascii=False)
+    if not safe_commit():
+        flash(_('Save failed'), 'error')
+        return redirect(url_for('warehouse.stock_import_preview', batch_id=batch.id))
+    log_audit('stock_import_apply', 'plan_import_batch', batch.id,
+              'created=%d updated=%d skipped=%d' % (created, updated, skipped))
+    flash(_('Import finished') + ': %d / %d (%d)' % (created, updated, skipped),
+          'success')
+    return redirect(url_for('warehouse.warehouse_list'))
+
+
+@bp.route('/import/<int:batch_id>/cancel', methods=['POST'])
+@login_required
+@role_required('admin', 'director')
+def stock_import_cancel(batch_id):
+    batch = PlanImportBatch.query.get_or_404(batch_id)
+    batch.status = 'cancelled'
+    if safe_commit():
+        log_audit('stock_import_cancel', 'plan_import_batch', batch.id, batch.filename)
+        flash(_('Deleted'), 'success')
+    return redirect(url_for('warehouse.stock_import_form'))
