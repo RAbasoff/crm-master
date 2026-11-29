@@ -1,0 +1,22 @@
+ЧТО НОВОГО В ВЕРСИИ 2.20.1.05  (2026-11-29 10:15)
+============================================================
+
+• Новый экран «Werkvloer» (цех) для телефона/планшета: по каждой позиции заказа видна вся цепочка стадий с большими кнопками «Start» / «Gereed»
+• Старт следующей стадии сам закрывает предыдущие — планировщик теперь видит, что фасовка закончена и продукция перешла на новый станок, а не угадывает
+• У стадии появилось состояние «Bezig» (в работе) — видно, что реально крутится прямо сейчас, а не только что запланировано
+• Кнопки «Start» / «Gereed» продублированы в списке производства; есть «Heropend» — вернуть стадию в план
+• Роль «Planner»: видит заказы, цех, загрузку станков, машины (включая норму кг/ч), поломки, календарь ТО, склад и уведомления. Настройки, пароли и газовое хозяйство закрыты
+• Склад открыт планировщику на просмотр — можно закрывать позицию заказа со склада
+• Второй планировщик добавляется созданием пользователя с ролью planner — права подтягиваются автоматически
+
+
+WHAT'S NEW IN VERSION 2.20.1.05  (2026-11-29 10:15)
+============================================================
+
+• Nieuw scherm «Werkvloer» voor telefoon/tablet: per orderregel de volledige stappenketen met grote knoppen «Starten» / «Gereed»
+• Het starten van de volgende stap sluit de eerdere stappen automatisch af — de planner ziet nu dat het portioneren klaar is en het product naar de volgende machine is gegaan, in plaats van het te raden
+• Een stap heeft nu de status «In behandeling» — zichtbaar wat er nu echt draait, niet alleen wat er gepland staat
+• De knoppen «Starten» / «Gereed» staan ook in de productielijst; «Heropend» zet een stap terug in de planning
+• Rol «Planner»: ziet orders, werkvloer, machinelast, machines (inclusief kg/u-norm), storingen, OH-kalender, magazijn en meldingen. Instellingen, wachtwoorden en gas zijn gesloten
+• Magazijn is voor de planner alleen-lezen — een orderregel kan vanuit voorraad worden afgesloten
+• Een tweede planner wordt toegevoegd door een gebruiker met rol planner aan te maken — de rechten worden automatisch overgenomen

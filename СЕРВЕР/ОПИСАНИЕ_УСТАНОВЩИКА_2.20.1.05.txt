@@ -1,0 +1,83 @@
+ProMaster Server 2.20.1.05 — что внутри установщика
+====================================================
+Файл: ProMaster_Server_Setup_2.20.1.05.exe  (9,3 МБ)
+Дата: 29.11.2026
+Установка: C:\ProMasterServer (от имени администратора), порт 8080 открывается
+в брандмауэре автоматически, ярлык в меню «Пуск» + автозапуск с Windows.
+
+ВЕРСИЯ: третья группа поднята (2.20.0.05 → 2.20.1.05) — по правилу
+«файл обновления больше 5 Мб». Установчик весит 9,3 МБ.
+
+ЧТО НОВОГО В ЭТОЙ ВЕРСИИ (подробно — в ЧТО_НОВОГО_2.20.1.05.txt):
+- Экран «Werkvloer» (цех) — /planning/floor, рассчитан на телефон/планшет:
+  по каждой позиции заказа вся цепочка стадий крупными карточками и
+  большие кнопки «Starten» / «Gereed».
+- Старт следующей стадии САМ закрывает предыдущие стадии той же позиции.
+  Раз следующая началась — предыдущая физически закончена (продукция
+  перешла на новый станок). Раньше это жило только в голове оператора.
+- Состояние стадии «Bezig / In behandeling» (в работе) — видно, что
+  реально крутится прямо сейчас.
+- Кнопки «Start» / «Gereed» продублированы в списке производства;
+  «Heropend» возвращает стадию в план.
+- Роль «Planner» + группа прав Planning: заказы, цех, загрузка станков,
+  машины (включая норму кг/ч), поломки, календарь ТО, склад (только
+  просмотр), уведомления, сообщения. Настройки, пароли, газовое хозяйство,
+  другое оборудование — закрыты.
+- Второй планировщик = новый пользователь с ролью planner (права
+  подтягиваются автоматически из группы Planning).
+- Склад открыт планировщику на чтение: можно закрывать позицию заказа
+  со склада, не гадая об остатках.
+
+ЧТО ВНУТРИ (папка CRM_Server, 385 файлов):
+1. ЯДРО (Python/Flask): app.py, models.py, schema.py, config.py, utils.py,
+   security.py, logs.py, logs_util.py, pdf_utils.py, push.py, notify.py,
+   wsgi.py, run_server.py, license.py, maintenance_jobs.py, github_update.py
+2. МОДУЛИ (blueprints/): заявки Storingen, наряды TWO, склад, машины и
+   оборудование (реестр муле), ТО и календарь, газ, электричество,
+   вода/воздух, планирование (заказы + импорт из Excel + цех + загрузка +
+   KPI), статистика, отчёты, пользователи и права, сообщения, время,
+   QR-коды, активы, архив, экспорт, настройки, уведомления
+3. ИНТЕРФЕЙС (templates/, static/): все страницы (ПК + телефон),
+   офлайн-режим, сканер QR, карты 2D/3D, PWA
+4. РУКОВОДСТВА (static/docs/): PDF на NL/RU/EN/PL
+5. ПЕРЕВОДЫ: нидерландский
+6. vendor_fpdf/ — генерация актов и отчётов
+7. ФАЙЛЫ УСТАНОВКИ: install.bat, install_server.sh,
+   update_from_github.bat, README_SERVER.txt, .env.example,
+   ЧТО_НОВОГО_2.20.1.05.txt
+8. НЕ ВХОДИТ (сохраняется при обновлении): instance/, static/uploads/,
+   backups/, .env
+
+ПОРЯДОК ОБНОВЛЕНИЯ СУЩЕСТВУЮЩЕГО СЕРВЕРА:
+  1. Бэкап: скопировать C:\ProMasterServer\instance (или «Сборка.bat»).
+  2. Запустить ProMaster_Server_Setup_2.20.1.05.exe от администратора в
+     ТУ ЖЕ папку. Код перезапишется, instance / uploads / backups / .env
+     не тронутся.
+  3. Перезапустить ProMaster Server.
+  4. Проверить: http://IP_СЕРВЕРА:8080 — версия 2.20.1.05.
+  Пользователям автоматически придёт уведомление «Programma-update 2.20.1.05».
+
+
+================================================================================
+What's inside ProMaster Server 2.20.1.05
+================================================================================
+File: ProMaster_Server_Setup_2.20.1.05.exe (9.3 MB)
+
+New in this version:
+- «Werkvloer» (shop floor) screen for phone/tablet: the full stage chain per
+  order line with large «Starten» / «Gereed» buttons.
+- Starting the next stage automatically closes the previous ones — the
+  planner now SEES that portioning is done and the product moved to the next
+  machine, instead of guessing.
+- New stage status «In behandeling» (in progress).
+- Role «Planner»: orders, shop floor, machine load, machines (incl. the kg/h
+  rate), breakdowns, OH calendar, warehouse (read-only) and notifications.
+  Settings, passwords and the gas system are closed.
+- A second planner is added by creating a user with role planner — the
+  permissions follow automatically.
+
+Updating an existing server:
+  1. Back up the instance folder.
+  2. Run ProMaster_Server_Setup_2.20.1.05.exe as Administrator into the SAME
+     folder (code is replaced, data is kept).
+  3. Restart ProMaster Server and check the footer shows 2.20.1.05.
