@@ -7893,3 +7893,18 @@ msgstr "{} eerdere stap(pen) automatisch afgesloten"
 
 msgid "Press «Start» on the next step — the previous steps of this line are closed automatically."
 msgstr "Druk op «Starten» bij de volgende stap — de eerdere stappen van deze regel worden automatisch afgesloten."
+
+msgid "How to use"
+msgstr "Zo werkt het"
+
+msgid "How to use the Planner"
+msgstr "Zo gebruikt u de Planner"
+
+msgid "Language"
+msgstr "Taal"
+
+msgid "The manual is the same document that can be printed from docs/."
+msgstr "De handleiding is hetzelfde document dat uit docs/ kan worden afgedrukt."
+
+msgid "The manual could not be loaded."
+msgstr "De handleiding kon niet geladen worden."

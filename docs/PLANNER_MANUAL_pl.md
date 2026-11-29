@@ -1,6 +1,8 @@
 # Podręcznik planisty. Moduł «Planning»
 
 **Dla kogo:** dla osoby, która przyjmuje zamówienia klientów, planuje zakup
+
+> **Zaktualizowano dla wersji 2.20.1.05** — patrz sekcje 13–15 na końcu pliku (import z Excela, ekran hali, uprawnienia roli).
 mięsa, rozdziela je na przetwórstwo i pilnuje wysyłek.
 **Co jest w środku:** gdzie klikać, co gdzie wpisywać, co oznaczają liczby na
 ekranie, na co patrzeć w pierwszej kolejności i jakie błędy zdarzają się
@@ -473,3 +475,136 @@ Menu **⚙️ Production**:
 
 Jeśli na wszystkie siedem pytań odpowiesz «tak» — zamówienie jest dobrze
 ustawione.
+
+---
+
+# DODATEK · wersja 2.20.1.05 (29.11.2026)
+
+Te sekcje dodano po napisaniu podręcznika. Opisują dwie nowe rzeczy:
+**import zamówień z Excela** oraz **ekran hali produkcyjnej** — a także
+uprawnienia roli «Planista».
+
+---
+
+## 13. Wariant A: import zamówień z Excela (zamiast ręcznego wpisywania)
+
+Jeśli zamówienia przychodzą z **LISA** — nie wpisuj ich ręcznie. LISA potrafi
+eksportować do Excela.
+
+1. W LISA: wyeksportuj zamówienia klientów do Excela (lub CSV).
+2. W ProMaster: **📋 Customer orders** → **📥 Import from Excel**.
+3. Wybierz plik → **«Uploaden en analyseren»**.
+4. Pokaże się **podgląd**:
+   - kolumny są rozpoznawane automatycznie (`Ordernummer`, `Klant`,
+     `Werkorder`, `Artikelcode`, `Omschrijving`, `Aantal`, `Eenheid`,
+     `Leverdatum`, `Lot`);
+   - jeśli któraś kolumna trafiła w złe miejsce — popraw ją z listy rozwijanej
+     i naciśnij **«Opnieuw analyseren»**;
+   - widzisz: ile zamówień, ile pozycji, ile **nowych**, ile **już
+     zaimportowanych** (zostaną pominięte), błędy i ostrzeżenia;
+   - wiersz po wierszu — co dokładnie powstanie.
+5. **«Import bevestigen»** — zamówienia są zapisane.
+
+**Co jest importowane:** wyłącznie szkielet — klient, numer zamówienia z LISA,
+produkt, ilość, **jednostka**, data dostawy, numer werkorder, partia.
+
+**Czego NIE importuje:** przydziału maszyn, etapów, podziału na opakowania,
+ręcznego porcjowania, braków. To Twoja praca.
+
+**Ważne zasady importu:**
+
+| Zasada | Po co |
+|---|---|
+| Ponowny import tego samego pliku **nie tworzy duplikatów** | zamówienia są wyszukiwane po numerze z LISA, pozycje po numerze wiersza |
+| **Jednostka miary pochodzi z pliku** | w LISA bywa jednocześnie kg, szt i paleta. Nigdy nie zakłada się, że to kg |
+| Jeśli w pliku brak jednostki — wiersz trafia do **ostrzeżeń** | uzupełnij ją ręcznie na karcie pozycji |
+| Rozumie belgijski format: `1.234,56`, daty `28-11-2026` / `2026-12-03` | nie trzeba poprawiać pliku |
+| Stary format `.xls` nie jest czytany | zapisz jako `.xlsx` |
+| Historia importów jest zachowywana | widać, kto i kiedy wgrywał |
+
+---
+
+## 14. Ekran hali «Werkvloer»: Start / Gereed
+
+**Po co.** Planista wcześniej nie wiedział, że porcjowanie na maszynie się
+skończyło i produkt przeszedł dalej — to żyło tylko w głowie operatora. Teraz
+jest to zapisane w systemie.
+
+**Gdzie:** **🏭 Werkvloer** (`/planning/floor`) — z myślą o telefonie/tablecie.
+
+Na ekranie dla każdej pozycji zamówienia pokazany jest **cały łańcuch etapów**
+dużymi kartami, a przy każdym duży przycisk:
+
+```
+⬜ Verwerking      VEMAG HP30E      01.12 · Dienst 1   [▶ Start]
+⬜ Handmatig…      👥 3 mensen · 24 manuren            [▶ Start]
+⬜ Verpakken       CAVECO-2         02.12 · Dienst 2   [▶ Start]
+⬜ Etiketteren     Oktopus MAX [2]  03.12              [▶ Start]
+```
+
+**Najważniejsza zasada:**
+
+> **Naciśniesz «Start» przy kolejnym etapie — wcześniejsze etapy tej samej
+> pozycji zamkną się automatycznie.**
+>
+> Skoro następny się zaczął, poprzedni fizycznie się skończył: produkt
+> przeszedł na kolejną maszynę. Nie trzeba tego zgłaszać osobno.
+
+Przykład: łańcuch Verwerking → Handmatig portioneren → Verpakken →
+Etiketteren. Naciskasz «Start» przy `Verpakken` → `Verwerking` i
+`Handmatig portioneren` same zmieniają się w **Gereed**, a `Verpakken`
+świeci na zielono ze statusem **«In behandeling»** (w toku).
+
+**Trzy stany etapu:**
+
+| Ikona | Status | Znaczenie |
+|---|---|---|
+| ⬜ | Gepland | zaplanowane, jeszcze nie rozpoczęte |
+| ▶️ | In behandeling | **trwa teraz** |
+| ✅ | Gereed | zakończone |
+
+**Przyciski:**
+- **▶ Start** — rozpocznij etap (i zamknij poprzednie);
+- **✅ Gereed** — zakończ etap;
+- **↩ Heropend** — wróć etapem do planu, jeśli zamknięto omyłkowo.
+
+Te same przyciski są w ogólnej liście **⚙️ Production**, tam też widać status
+**Bezig** (w toku).
+
+**Filtry na ekranie hali:** po maszynie i po horyzoncie
+(1 / 2 / 3 / 7 / 14 dni). Zakończone etapy zostają w łańcuchu wyszarzone —
+widzisz postęp.
+
+---
+
+## 15. Uprawnienia roli «Planista»
+
+Login planisty wydaje administrator. Drugiego planistę dodaje się po prostu:
+nowy użytkownik z rolą `planner` — uprawnienia wciągają się same.
+
+**Co planista widzi i może:**
+
+| Sekcja | Dostęp |
+|---|---|
+| Zamówienia klientów (📋), ekran hali (🏭), obciążenie maszyn (📊), produkcja | pełny |
+| Import z Excela | tak |
+| Maszyny (⚙️) — lista, karta, **norma kg/h** | podgląd |
+| Awarie (⚠️ Storingen) | podgląd |
+| Kalendarz OH i plany OH (📅) | podgląd |
+| Magazyn (📦) — stany gotowego produktu | **tylko podgląd** (żeby zamknąć pozycję ze stanu) |
+| Powiadomienia (🔔) i wiadomości (✉️) | tak |
+| **Ustawienia, hasła, instalacja gazowa, pozostałe urządzenia** | **zamknięte** |
+
+**Skąd planista bierze informacje:**
+
+1. **Zamówienia klientów** — z LISA (import Excela) albo od kierownictwa.
+2. **Co na której maszynie robić** — przydziela sam (etapy).
+3. **Prędkość maszyn (kg/h)** — karta maszyny → pole «Planning rate».
+   Wypełnia administrator. Z niej godziny liczą się automatycznie.
+4. **Co się zepsuło** — sekcja Storingen (czerwona komórka na mapie obciążenia).
+5. **Kiedy wypada przegląd** — kalendarz OH (znaczniki 🔧🔩 na mapie obciążenia).
+6. **Co już leży w magazynie** — żeby zamknąć zamówienie bez produkcji.
+
+**Czego planista NIE robi:** nie zmienia ustawień, nie dotyka haseł i
+użytkowników, nie prowadzi magazynu (tylko podgląda), nie zajmuje się gazem,
+prądem ani wodą.

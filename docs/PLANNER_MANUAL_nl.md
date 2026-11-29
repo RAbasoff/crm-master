@@ -1,6 +1,8 @@
 # Handleiding planner. Module «Planning»
 
 **Voor wie:** degene die klantorders aanneemt, de vleesinkoop plant, over de
+
+> **Updated for version 2.20.1.05** — see sections 13–15 at the end of the file (Excel import, shop floor screen, role permissions).
 verwerking verdeelt en de verzending bewaakt.
 **Wat erin staat:** waar u klikt, wat u waar invult, wat de cijfers op het
 scherm betekenen, waar u het eerste naar kijkt en welke fouten het vaakst
@@ -470,3 +472,136 @@ Menu **⚙️ Production**:
    nu oplossen.
 
 Als u op alle zeven vragen «ja» kunt antwoorden — is de order goed gezet.
+
+---
+
+# ADDENDUM · version 2.20.1.05 (29-11-2026)
+
+These sections were added after the manual was written. They cover two new
+things: **importing orders from Excel** and the **shop floor screen** — plus
+the permissions of the «Planner» role.
+
+---
+
+## 13. Option A: import orders from Excel (instead of typing)
+
+If the orders come from **LISA** — do not type them. LISA can export Excel.
+
+1. In LISA: export the customer orders to Excel (or CSV).
+2. In ProMaster: **📋 Customer orders** → **📥 Import from Excel**.
+3. Choose the file → **«Uploaden en analyseren»**.
+4. A **preview** appears:
+   - columns are detected automatically (`Ordernummer`, `Klant`, `Werkorder`,
+     `Artikelcode`, `Omschrijving`, `Aantal`, `Eenheid`, `Leverdatum`, `Lot`);
+   - if a column landed in the wrong place — correct it with the dropdown and
+     press **«Opnieuw analyseren»**;
+   - you see how many orders, how many lines, how many are **new**, how many
+     were **already imported** (they will be skipped), plus errors and warnings;
+   - line by line — what will be created.
+5. **«Import bevestigen»** — the orders are written.
+
+**What is imported:** only the skeleton — client, LISA order number, product,
+quantity, **unit**, delivery date, work order number, lot.
+
+**What is NOT imported:** machine allocation, stages, packaging split, hand
+portioning, defects. That is your work.
+
+**Important import rules:**
+
+| Rule | Why |
+|---|---|
+| Importing the same file again **creates no duplicates** | orders are matched on the LISA number, lines on the line number |
+| **The unit of measure comes from the file** | LISA has kg, pcs and pallets at the same time. It is never assumed to be kg |
+| If the file has no unit — the line lands in the **warnings** | fill it in by hand on the line card |
+| Belgian format is understood: `1.234,56`, dates `28-11-2026` / `2026-12-03` | no need to edit the file |
+| The old `.xls` format cannot be read | save it as `.xlsx` |
+| The import history is kept | you can see who uploaded what and when |
+
+---
+
+## 14. The shop floor screen «Werkvloer»: Start / Gereed
+
+**Why.** The planner used to have no way of knowing that portioning on a
+machine had finished and the product had moved on — that lived only in the
+operator's head. Now it is recorded in the system.
+
+**Where:** **🏭 Werkvloer** (`/planning/floor`) — built for phone/tablet.
+
+The screen shows **the whole stage chain** per order line as large cards,
+each with a big button:
+
+```
+⬜ Verwerking      VEMAG HP30E      01.12 · Dienst 1   [▶ Start]
+⬜ Handmatig…      👥 3 mensen · 24 manuren            [▶ Start]
+⬜ Verpakken       CAVECO-2         02.12 · Dienst 2   [▶ Start]
+⬜ Etiketteren     Oktopus MAX [2]  03.12              [▶ Start]
+```
+
+**The most important rule:**
+
+> **Press «Start» on a step — the previous steps of the same line close
+> automatically.**
+>
+> If the next one has started, the previous one is physically finished: the
+> product has moved to the next machine. You do not have to report it
+> separately.
+
+Example: the chain Verwerking → Handmatig portioneren → Verpakken →
+Etiketteren. You press «Start» on `Verpakken` → `Verwerking` and
+`Handmatig portioneren` turn into **Gereed** by themselves, and `Verpakken`
+turns green with the status **«In behandeling»** (in progress).
+
+**The three states of a step:**
+
+| Icon | Status | Meaning |
+|---|---|---|
+| ⬜ | Gepland | planned, not started yet |
+| ▶️ | In behandeling | **running right now** |
+| ✅ | Gereed | finished |
+
+**The buttons:**
+- **▶ Start** — start the step (and close the previous ones);
+- **✅ Gereed** — finish the step;
+- **↩ Heropend** — put the step back into the plan if it was closed by mistake.
+
+The same buttons are in the general list **⚙️ Production**, which also shows
+the status **Bezig** (in progress).
+
+**Filters on the shop floor screen:** by machine and by horizon
+(1 / 2 / 3 / 7 / 14 days). Finished steps stay in the chain greyed out, so
+you see the progress.
+
+---
+
+## 15. The permissions of the «Planner» role
+
+The administrator gives the planner their login. A second planner is added
+simply by creating a new user with the `planner` role — the permissions
+follow automatically.
+
+**What the planner sees and can do:**
+
+| Section | Access |
+|---|---|
+| Customer orders (📋), shop floor (🏭), machine load (📊), production | full |
+| Import from Excel | yes |
+| Machines (⚙️) — list, card, **the kg/h rate** | view |
+| Faults (⚠️ Storingen) | view |
+| OH calendar and OH plans (📅) | view |
+| Warehouse (📦) — finished goods stock | **view only** (to close a line from stock) |
+| Notifications (🔔) and messages (✉️) | yes |
+| **Settings, passwords, gas system, other devices** | **closed** |
+
+**Where the planner gets their information:**
+
+1. **Customer orders** — from LISA (Excel import) or from the management.
+2. **What runs on which machine** — the planner allocates that (the stages).
+3. **Machine speed (kg/h)** — machine card → the «Planning rate» field.
+   The administrator fills it in. Hours are calculated from it automatically.
+4. **What is broken** — the Storingen section (the red cell on the load map).
+5. **When maintenance is due** — the OH calendar (the 🔧🔩 tags on the load map).
+6. **What is already in stock** — so an order can be closed without production.
+
+**What the planner does NOT do:** does not change settings, does not touch
+passwords and users, does not manage the warehouse (only looks), and does
+not deal with gas, electricity or water.

@@ -1065,3 +1065,40 @@ def _floor_or_planning(order_id):
     if back == 'order' and order_id:
         return url_for('planning_orders.order_detail', order_id=order_id)
     return url_for('planning_orders.floor')
+
+
+@bp.route('/planning/help')
+@login_required
+@role_required('admin', 'director', 'planner', 'technician')
+def help_page():
+    """Инструкция планировщика на трёх языках.
+
+    Правило владельца 2026-11-29: «инструкцию на русском польском и
+    нидерландском языках». Источник один — docs/PLANNER_MANUAL_<lang>.md,
+    те же файлы, что и для печати. Язык выбирается параметром ?lang=
+    (nl | ru | pl), по умолчанию нидерландский — рабочий язык компании.
+    Интерфейс программы при этом остаётся нидерландским.
+    """
+    import os
+    from blueprints.planning_md import md2html
+
+    langs = {
+        'nl': ('Nederlands', 'PLANNER_MANUAL_nl.md'),
+        'ru': ('Русский', 'PLANNER_MANUAL_ru.md'),
+        'pl': ('Polski', 'PLANNER_MANUAL_pl.md'),
+    }
+    lang = (request.args.get('lang') or 'nl').lower()
+    if lang not in langs:
+        lang = 'nl'
+    label, fname = langs[lang]
+
+    path = os.path.join(os.path.dirname(os.path.dirname(
+        os.path.abspath(__file__))), 'docs', fname)
+    try:
+        with open(path, encoding='utf-8') as f:
+            body = md2html(f.read())
+    except Exception:
+        body = '<p>%s</p>' % _('The manual could not be loaded.')
+
+    return render_template('planning_help.html', body=body, lang=lang,
+                           langs=langs, lang_label=label)
