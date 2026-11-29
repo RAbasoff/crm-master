@@ -276,5 +276,23 @@
       "Meldingen: in de instellingen ziet u wie geen push-inschrijving heeft, plus een herinneringsknop; de inschrijving komt er bij elke login",
       "Interface volledig in het Nederlands: de Russische taal is uit het programma verwijderd"
     ]
+  },
+  "2.20.0.05": {
+    "ru": [
+      "Импорт заказов из Excel (экспорт из LISA): кнопка «Import from Excel» на странице заказов — файл загружается, колонки распознаются автоматически, в предпросмотре их можно поправить",
+      "Импорт создаёт только каркас заказа (клиент, номер LISA, товар, количество, единица, дата поставки, werkorder, партия); распределение по станкам, стадии и упаковка остаются работой планировщика",
+      "Повторный импорт того же файла ничего не дублирует — заказы ищутся по номеру LISA",
+      "Понимает бельгийский формат: числа вида 1.234,56, даты дд-мм-гггг / гггг-мм-дд, разделитель CSV «;» и «,»",
+      "Единица измерения берётся из файла (кг / шт / паллета), никогда не считается что это кг; её отсутствие показывается в предупреждениях",
+      "Поддерживаются .xlsx, .xlsm, .csv; история импортов сохраняется"
+    ],
+    "nl": [
+      "Import van klantorders uit Excel (export uit LISA): knop «Importen uit Excel» op de orderpagina — het bestand wordt geüpload, kolommen worden automatisch herkend en kunnen in het voorbeeld worden gecorrigeerd",
+      "De import maakt alleen het orderskelet (klant, LISA-nummer, product, aantal, eenheid, leverdatum, werkorder, partij); machineverdeling, stappen en verpakking blijven het werk van de planner",
+      "Hetzelfde bestand opnieuw importeren maakt geen duplicaten — orders worden op het LISA-nummer gezocht",
+      "Begrijpt het Belgische formaat: getallen als 1.234,56, datums dd-mm-jjjj / jjjj-mm-dd, CSV-scheidingsteken «;» en «,»",
+      "De eenheid komt uit het bestand (kg / st / pallet), wordt nooit aangenomen als kg; een ontbrekende eenheid verschijnt in de waarschuwingen",
+      "Ondersteund: .xlsx, .xlsm, .csv; de importgeschiedenis wordt bewaard"
+    ]
   }
 }

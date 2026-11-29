@@ -1,0 +1,95 @@
+ProMaster Server 2.20.0.05 — что внутри установщика
+====================================================
+Файл: ProMaster_Server_Setup_2.20.0.05.exe  (9,3 МБ)
+Дата: 29.11.2026
+Установка: C:\ProMasterServer (от имени администратора), порт 8080 открывается
+в брандмауэре автоматически, ярлык в меню «Пуск» + автозапуск с Windows.
+
+ЧТО НОВОГО В ЭТОЙ ВЕРСИИ (подробно — в ЧТО_НОВОГО_2.20.0.05.txt):
+- Импорт заказов из Excel (экспорт из LISA): кнопка «Import from Excel» на
+  странице заказов. Файл загружается, колонки распознаются автоматически
+  (Ordernummer / Klant / Werkorder / Artikelcode / Omschrijving / Aantal /
+  Eenheid / Leverdatum / Lot …) и при необходимости правятся в предпросмотре.
+- Импорт создаёт ТОЛЬКО каркас заказа: клиент, номер LISA, товар, количество,
+  единица, дата поставки, werkorder, партия. Распределение по станкам, стадии,
+  типы упаковки, фасовка и брак остаются работой планировщика.
+- Повторный импорт того же файла ничего не дублирует — заказы ищутся по
+  номеру LISA (PlanOrder.lisa_ref), позиции — по номеру строки LISA.
+- Учтён бельгийский формат: числа вида 1.234,56, даты дд-мм-гггг / гггг-мм-дд /
+  дд.мм.гггг, разделитель CSV «;» и «,».
+- Единица измерения берётся из файла (кг / шт / паллета), никогда не считается
+  что это кг; её отсутствие попадает в предупреждения предпросмотра.
+- Поддерживаются .xlsx, .xlsm, .csv. История импортов сохраняется.
+
+ЧТО ВНУТРИ (папка CRM_Server, 384 файла):
+1. ЯДРО ПРОГРАММЫ (Python/Flask):
+   app.py, models.py, schema.py, config.py, utils.py, security.py, logs.py,
+   logs_util.py, pdf_utils.py, push.py, notify.py, wsgi.py, run_server.py,
+   license.py, maintenance_jobs.py, github_update.py
+2. МОДУЛИ (blueprints/): заявки Storingen, наряды TWO, склад, машины и
+   оборудование (включая реестр муле), техобслуживание и календарь ТО,
+   газовое хозяйство, электричество, вода/воздух, планирование (заказы
+   клиентов с импортом из Excel / закупки / производство / отгрузки, карта
+   загрузки, KPI, PDF), статистика, отчёты, пользователи и права, сообщения
+   и чат, время и табель, QR-коды, инвентарь/активы, архив, экспорт,
+   настройки, уведомления
+3. ИНТЕРФЕЙС (templates/, static/): все страницы (ПК + телефон),
+   офлайн-режим, сканер QR/штрихкодов, карты цеха 2D/3D, иконки PWA
+4. РУКОВОДСТВА (static/docs/): PDF-инструкции на NL/RU/EN/PL
+   (пользователь, механик, администратор)
+5. ПЕРЕВОДЫ: нидерландский (каталога «ru» больше нет — русский убран)
+6. БИБЛИОТЕКА PDF (vendor_fpdf/) — генерация актов и отчётов
+7. ФАЙЛЫ УСТАНОВКИ И ОБНОВЛЕНИЯ:
+   install.bat — установка/обновление кода (данные не трогает)
+   install_server.sh — установка на Linux-сервер
+   update_from_github.bat — самобновление с GitHub
+   README_SERVER.txt — инструкция по установке
+   .env.example — шаблон настроек (секреты, часовой пояс)
+   ЧТО_НОВОГО_2.20.0.05.txt — список изменений этой версии
+8. ЧТО НЕ ВХОДИТ (сохраняется при обновлении):
+   instance/ (база данных), static/uploads/ (фото и документы),
+   backups/ (резервные копии), .env (настройки сервера)
+
+ПОРЯДОК ОБНОВЛЕНИЯ СУЩЕСТВУЮЩЕГО СЕРВЕРА:
+  1. Сделать резервную копию: скопировать C:\ProMasterServer\instance
+     (или запустить «Сборка.bat» — бэкап в backups/).
+  2. Запустить ProMaster_Server_Setup_2.20.0.05.exe от администратора.
+     Указывать ТУ ЖЕ папку, где уже стоит программа (C:\ProMasterServer).
+     Установщик перезапишет код и НЕ тронет instance / uploads / backups / .env.
+  3. Перезапустить ProMaster Server (ярлык в меню «Пуск»).
+  4. Проверить в браузере: http://IP_СЕРВЕРА:8080 — внизу страницы версия
+     должна быть 2.20.0.05.
+  При первом входе после обновления всем пользователям автоматически придёт
+  уведомление «Programma-update 2.20.0.05» со списком изменений.
+
+
+================================================================================
+What's inside ProMaster Server 2.20.0.05
+================================================================================
+File: ProMaster_Server_Setup_2.20.0.05.exe  (9.3 MB)
+Installs to C:\ProMasterServer as Administrator; opens firewall port 8080,
+adds a Start-menu shortcut and a Windows autostart entry.
+
+New in this version:
+- Import customer orders from Excel (export from LISA): «Import from Excel»
+  button on the orders page. Columns are detected automatically and can be
+  corrected in the preview screen.
+- The import creates ONLY the order skeleton (client, LISA number, product,
+  quantity, unit, delivery date, work order, lot). Machine allocation,
+  production stages, packaging and defects stay the planner's job.
+- Re-importing the same file creates no duplicates — orders are matched on
+  the LISA number.
+- Belgian number and date formats are understood (1.234,56; dd-mm-yyyy).
+- The unit of measure comes from the file (kg / pc / pallet) and is never
+  assumed to be kg.
+- Supported: .xlsx, .xlsm, .csv. Import history is kept.
+
+Updating an existing server:
+  1. Back up the instance folder (or run the backup script).
+  2. Run ProMaster_Server_Setup_2.20.0.05.exe as Administrator into the SAME
+     folder. The installer replaces the code and leaves instance / uploads /
+     backups / .env untouched.
+  3. Restart ProMaster Server.
+  4. Open http://IP_SERVER:8080 — the footer must show 2.20.0.05.
+  Every user receives the «Programma-update 2.20.0.05» announcement
+  automatically after the update.
