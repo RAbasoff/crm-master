@@ -16,6 +16,7 @@ bp = Blueprint('tool_wear', __name__)
 
 @bp.route('/tool-wear')
 @login_required
+@role_required('admin', 'director', 'technician')
 def tool_wear_page():
     tools = ToolWear.query.order_by(ToolWear.machine_name).all()
     default_machines = ['VULBUS 1', 'VULBUS 2', 'Lift Seydelmann', 'Machine BOLDT']

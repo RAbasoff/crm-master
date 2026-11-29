@@ -19,6 +19,7 @@ bp = Blueprint('assets', __name__)
 
 @bp.route('/assets')
 @login_required
+@role_required('admin', 'director', 'technician')
 def assets_list():
     status = request.args.get('status', '')
     category = request.args.get('category', '')
@@ -115,6 +116,7 @@ def assets_new():
 
 @bp.route('/assets/<int:eq_id>')
 @login_required
+@role_required('admin', 'director', 'technician')
 def assets_detail(eq_id):
     eq = Equipment.query.get_or_404(eq_id)
     return render_template('asset_detail.html', eq=eq, now=now_local())
