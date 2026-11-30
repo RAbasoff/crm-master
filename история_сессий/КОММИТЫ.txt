@@ -563,3 +563,16 @@ c7995d2 — 2026-11-29 — Импорт остатков склада из Excel
   сводка отсутствий Maandplanning. Выложено на PA (git pull + touch wsgi),
   анонс «Programma-update 2.20.2.05» -> 18 уведомлений, announced_version
   = 2.20.2.05.
+
+e1dfa2c — 2026-11-30 — Нормы производительности станков: Plan snelheid (kg/uur, st/uur)
+  Правило владельца: заполнить Plan snelheid данными производителя/достоверного
+  источника; учитывать кг (VEMAG, Seydelman, Boldt) против штук (CAVECO).
+  Machine.plan_rate_unit ('kg'|'pcs') + селектор в карточке (kg/uur | st/uur),
+  единица в форме стадии планировщика и в API rate. Нормы проставлены из
+  datasheet/листингов (VEMAG HP30E/FM250/MMP220/TM203, Seydelmann AU 200 U,
+  CAVECO Ypsilon/Skin, ProSeal, Cretel, Henkelman, VWS Octopus, LOMA IQ4,
+  MHS PCE70, Ishida, RATIONAL, Günther, Rühle): на PA 40 из 65 станков
+  (18 кг/ч + 22 ст/ч). Где данных нет — карточка пустая (HP305, VS227,
+  Boldt, Pentavac, Bandall, MD304, Argon+, Nock, F.P.M., Verbufa, CES).
+  Справочник с источниками: docs/ПРОИЗВОДИТЕЛЬНОСТЬ_СТАНКОВ.md +
+  NL-копия docs/PRESTATIES_MACHINES.md. Выложено на PA, проверено.
