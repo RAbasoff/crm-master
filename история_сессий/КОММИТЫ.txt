@@ -538,3 +538,28 @@ c7995d2 — 2026-11-29 — Импорт остатков склада из Excel
   Нераспознанное имя склада пропускается с ошибкой, не кладётся наугад.
   Заменён старый CSV-импорт. blueprints/stock_import.py,
   PlanImportBatch.kind (order|stock).
+
+=== СЕССИЯ 2026-11-30 ===
+
+68dffac — 2026-11-30 — Maandplanning: сводка отсутствий (отпуск/отгул/болезнь) под графиком
+  Под таблицей /schedule/monthly блок «Afwezigheden»: Vakantie / Vrije dag /
+  Ziek периодами «с–по» (непрерывные дни одного типа), полные границы даже
+  через границу месяца, один день — одной датой. Печатается вместе с графиком.
+  Источники: отметки ячеек графика (WeekendShift vacation/dayoff/sick) +
+  УТВЕРЖДЁННЫЕ заявки Vacations (personal -> Vrije dag, unpaid -> Vakantie);
+  pending/rejected не показываются; при совпадении дня заявка важнее ручной
+  отметки; дубли «график + заявка» сливаются в один период.
+  blueprints/schedule.py (_build_absence_periods / _absence_periods),
+  templates/schedule_monthly.html, +2 msgid NL (mo через babel).
+  Тесты 23 точки + регрессия страниц расписания.
+
+82ee2ed — 2026-11-30 — 2.20.2.05: сводка отсутствий Maandplanning + импорт остатков LISA
+  Версия 2.20.1.05 -> 2.20.2.05 (третья группа — файл обновления > 5 Мб).
+  Установок ProMaster_Server_Setup_2.20.2.05.exe (9,33 МБ, 388 файлов) +
+  ОПИСАНИЕ_УСТАНОВЩИКА_2.20.2.05.txt (RU+EN) + ЧТО_НОВОГО_2.20.2.05.txt.
+  В релиз вошли 6 коммитов после 2.20.1.05: инструкция планировщика на
+  трёх языках, склады фабрики (Magazijn CM / Inkomende frigo), права
+  планировщика + закрытые /tool-wear и /assets, импорт остатков LISA,
+  сводка отсутствий Maandplanning. Выложено на PA (git pull + touch wsgi),
+  анонс «Programma-update 2.20.2.05» -> 18 уведомлений, announced_version
+  = 2.20.2.05.
