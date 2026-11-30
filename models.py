@@ -259,9 +259,12 @@ class Machine(db.Model):
     __tablename__ = 'machine'
     # Стоимость простоя €/час (для расчёта экономического ущерба)
     loss_per_hour = db.Column(db.Numeric(10, 2))
-    # Плановая производительность кг/ч (правило владельца 2026-11-28:
-    # часы стадии = количество / производительность — убирает ручной ввод часов).
+    # Плановая производительность (правило владельца 2026-11-28:
+    # часы стадии = количество / производительность). Единица — plan_rate_unit:
+    # 'kg' (кг/ч: VEMAG, Seydelman, Boldt, резка, замес) или
+    # 'pcs' (шт/ч: CAVECO, упаковка, этикетирование) — правило владельца 2026-11-30.
     plan_rate_kg_per_hour = db.Column(db.Float)
+    plan_rate_unit = db.Column(db.String(10), default='kg')
     id = db.Column(db.Integer, primary_key=True)
     name = db.Column(db.String(200), nullable=False)
     description = db.Column(db.Text)

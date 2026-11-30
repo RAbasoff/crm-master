@@ -25,11 +25,19 @@
         </div>
         <div class="form-row">
             <div class="form-group">
-                <label>{{ _('Planning rate') }} (kg/h)</label>
-                <input type="number" name="plan_rate_kg_per_hour" step="0.1" min="0"
-                       value="{{ machine.plan_rate_kg_per_hour if machine and machine.plan_rate_kg_per_hour else '' }}"
-                       placeholder="{{ _('kg per hour') }}">
-                <small style="color:#888">{{ _('Used by the Planner to calculate stage hours: hours = quantity / rate.') }}</small>
+                <label>{{ _('Planning rate') }}</label>
+                <div style="display:flex;gap:6px">
+                    <input type="number" name="plan_rate_kg_per_hour" step="0.1" min="0"
+                           value="{{ machine.plan_rate_kg_per_hour if machine and machine.plan_rate_kg_per_hour else '' }}"
+                           placeholder="{{ _('kg per hour') }}" style="flex:1">
+                    <select name="plan_rate_unit" style="width:110px">
+                        {% set u = machine.plan_rate_unit if machine and machine.plan_rate_unit else 'kg' %}
+                        <option value="kg" {% if u == 'kg' %}selected{% endif %}>kg/uur</option>
+                        <option value="pcs" {% if u == 'pcs' %}selected{% endif %}>st/uur</option>
+                    </select>
+                </div>
+                <small style="color:#888">{{ _('Used by the Planner to calculate stage hours: hours = quantity / rate.') }}
+                    {{ _('kg/uur for bulk processing (VEMAG, Seydelman, Boldt); st/uur for packaging and labelling (CAVECO).') }}</small>
             </div>
         </div>
 

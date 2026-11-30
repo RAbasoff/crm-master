@@ -74,6 +74,7 @@ def machine_new():
             manufacturer=request.form.get('manufacturer', ''),
             year_of_manufacture=safe_int(request.form.get('year_of_manufacture')) or None,
             plan_rate_kg_per_hour=safe_float(request.form.get('plan_rate_kg_per_hour'), 0) or None,
+            plan_rate_unit=(request.form.get('plan_rate_unit') or 'kg'),
             installation_location=request.form.get('installation_location', ''),
             contractor_id=safe_int(request.form.get('contractor_id')) or None,
             responsible_user_id=safe_int(request.form.get('responsible_user_id')) or None,
@@ -320,6 +321,7 @@ def machine_edit(machine_id):
         m.manufacturer = request.form.get('manufacturer', '')
         m.year_of_manufacture = safe_int(request.form.get('year_of_manufacture')) or None
         m.plan_rate_kg_per_hour = safe_float(request.form.get('plan_rate_kg_per_hour'), 0) or None
+        m.plan_rate_unit = (request.form.get('plan_rate_unit') or 'kg')
         m.installation_location = request.form.get('installation_location', '')
         m.contractor_id = safe_int(request.form.get('contractor_id')) or None
         m.responsible_user_id = safe_int(request.form.get('responsible_user_id')) or None

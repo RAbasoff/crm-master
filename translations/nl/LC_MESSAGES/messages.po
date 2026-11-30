@@ -7996,3 +7996,10 @@ msgstr "Afwezigheden"
 msgid "No absences"
 msgstr "Geen afwezigheden"
 
+
+msgid "Hours are calculated automatically as quantity / machine rate (kg/h or st/h); you can still adjust them by hand."
+msgstr "Uren worden automatisch berekend als aantal / machinesnelheid (kg/u of st/u); u kunt ze nog met de hand bijstellen."
+
+msgid "kg/uur for bulk processing (VEMAG, Seydelman, Boldt); st/uur for packaging and labelling (CAVECO)."
+msgstr "kg/uur voor bulkverwerking (VEMAG, Seydelman, Boldt); st/uur voor verpakken en etiketteren (CAVECO)."
+

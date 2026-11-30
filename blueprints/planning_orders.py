@@ -697,7 +697,8 @@ def machine_rate(machine_id):
     rate = float(m.plan_rate_kg_per_hour) if (m and m.plan_rate_kg_per_hour) else None
     return jsonify({'machine_id': machine_id,
                     'name': m.name if m else None,
-                    'rate_kg_per_hour': rate})
+                    'rate_kg_per_hour': rate,
+                    'rate_unit': (m.plan_rate_unit if m and m.plan_rate_unit else 'kg')})
 
 
 # ─────────────────── импорт заказов из Excel/CSV (LISA) ───────────────────

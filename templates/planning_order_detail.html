@@ -268,7 +268,7 @@
             </select>
             <select name="machine_id" class="stage-machine" onchange="calcHours(this)" style="padding:5px;border:1px solid #ddd;border-radius:5px;font-size:12px">
                 <option value="">{{ _('Machine') }} —</option>
-                {% for m in machines %}<option value="{{ m.id }}" data-rate="{{ m.plan_rate_kg_per_hour or '' }}">{{ m.name }}{% if m.plan_rate_kg_per_hour %} ({{ m.plan_rate_kg_per_hour }} kg/h){% endif %}</option>{% endfor %}
+                {% for m in machines %}<option value="{{ m.id }}" data-rate="{{ m.plan_rate_kg_per_hour or '' }}">{{ m.name }}{% if m.plan_rate_kg_per_hour %} ({{ m.plan_rate_kg_per_hour }} {{ 'kg/h' if (m.plan_rate_unit or 'kg') == 'kg' else 'st/h' }}){% endif %}</option>{% endfor %}
             </select>
             <input type="number" name="qty" step="0.01" min="0" placeholder="{{ _('Qty') }}" class="stage-qty"
                    oninput="calcHours(this)" style="width:85px;padding:5px;border:1px solid #ddd;border-radius:5px;font-size:12px">
@@ -285,7 +285,7 @@
         </form>
         <p style="font-size:11px;color:#888;margin:6px 0 0">
             {{ _('Hand portioning runs parallel to processing in the same window — its hours are NOT added to the machine load (that would be double counting).') }}
-            {{ _('Hours are calculated automatically as quantity / machine rate (kg/h); you can still adjust them by hand.') }}
+            {{ _('Hours are calculated automatically as quantity / machine rate (kg/h or st/h); you can still adjust them by hand.') }}
         </p>
     </div>
 
