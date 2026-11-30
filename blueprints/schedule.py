@@ -9,7 +9,7 @@ from flask_babel import gettext as _
 from werkzeug.utils import secure_filename
 import os, io, json
 
-from models import (db, Monteur, User, WeekendShift, WorkSchedule, now_local)
+from models import (db, Monteur, User, WeekendShift, WorkSchedule, Vacation, now_local)
 from utils import resolve_user_id
 from utils import (get_belgian_holidays, role_required, safe_commit, safe_int,
                    log_audit, WORK_SHIFT_TYPES, OFF_SHIFT_TYPES, get_day_shift)
@@ -27,6 +27,87 @@ def _tech_monteurs():
     """Активные механики с привязанным User (техслужба)."""
     monteurs = Monteur.query.filter_by(actief=True).order_by(Monteur.naam).all()
     return [m for m in monteurs if m.user_id]
+
+
+# Отсутствия, которые сводим в периоды «с–по» под графиком (Maandplanning).
+ABSENCE_SHIFT_TYPES = ('vacation', 'dayoff', 'sick')
+
+# Типы заявок Vacations -> категории сводки. unpaid = отпуск без сохранения.
+VACATION_TYPE_MAP = {'vacation': 'vacation', 'sick': 'sick',
+                     'personal': 'dayoff', 'unpaid': 'vacation'}
+
+
+def _build_absence_periods(marks, names, first_day, last_day):
+    """Периоды отсутствий из дневных отметок.
+
+    marks: список (user_id, date, shift_type) — одна отметка на (user, date).
+    Дни одного типа подряд (календарно) сводятся в один период; границы «с–по»
+    показываются полностью, даже если выходят за пределы месяца.
+    """
+    by_key = {}
+    for uid, d, st in marks:
+        if st in ABSENCE_SHIFT_TYPES:
+            by_key.setdefault((uid, st), []).append(d)
+    periods = []
+    for (uid, st), dates in by_key.items():
+        dates = sorted(set(dates))
+        start = prev = dates[0]
+        for d in dates[1:] + [None]:
+            if d is not None and (d - prev).days == 1:
+                prev = d
+                continue
+            if start <= last_day and prev >= first_day:
+                periods.append({
+                    'name': names.get(uid, '?'),
+                    'type': st,
+                    'date_from': start,
+                    'date_to': prev,
+                })
+            if d is not None:
+                start = prev = d
+    order = {'vacation': 0, 'dayoff': 1, 'sick': 2}
+    periods.sort(key=lambda p: (order.get(p['type'], 9), p['date_from'], p['name']))
+    return periods
+
+
+def _absence_periods(users, first_day, last_day):
+    """Периоды отсутствий (отпуск/отгул/болезнь) для сводки под графиком.
+
+    Источники: отметки ячеек графика (WeekendShift) + утверждённые заявки из
+    модуля Vacations. При совпадении дня заявка важнее ручной отметки.
+    """
+    if not users:
+        return []
+    uid_list = [u.id for u in users]
+    rows = (WeekendShift.query
+            .filter(WeekendShift.user_id.in_(uid_list),
+                    WeekendShift.shift_type.in_(ABSENCE_SHIFT_TYPES))
+            .order_by(WeekendShift.user_id, WeekendShift.date, WeekendShift.id)
+            .all())
+    marks = {}
+    for r in rows:  # одна отметка на (user, date) — в базе есть дубли, берём последнюю
+        marks[(r.user_id, r.date)] = r.shift_type
+    vacs = (Vacation.query
+            .filter(Vacation.user_id.in_(uid_list),
+                    Vacation.status == 'approved')
+            .all())
+    for v in vacs:
+        st = VACATION_TYPE_MAP.get(v.vacation_type)
+        if not st or not v.date_from or not v.date_to:
+            continue
+        d = v.date_from
+        while d <= v.date_to:
+            marks[(v.user_id, d)] = st
+            d += timedelta(days=1)
+    def _name(u):
+        if u.display_name or u.username:
+            return u.display_name or u.username
+        profs = u.worker_profile or []
+        return (profs[0].naam if profs else '') or '?'
+    names = {u.id: _name(u) for u in users}
+    return _build_absence_periods(
+        [(uid, d, st) for (uid, d), st in marks.items()], names, first_day, last_day)
+
 
 @bp.route('/schedule')
 @login_required
@@ -213,6 +294,9 @@ def schedule_monthly():
     # Get Belgian holidays
     holidays = get_belgian_holidays(year)
 
+    # Сводка отсутствий (отпуск / отгул / болезнь) периодами «с–по» — под графиком
+    absence_periods = _absence_periods(users, first_day, last_day)
+
     # Build days list
     days = []
     current = first_day
@@ -230,7 +314,8 @@ def schedule_monthly():
     return render_template('schedule_monthly.html',
         users=users, days=days, year=year, month=month,
         shift_map=shift_map, holidays=holidays, user_schedules=user_schedules,
-        all_users=all_users, filter_user=filter_user)
+        all_users=all_users, filter_user=filter_user,
+        absence_periods=absence_periods)
 
 
 @bp.route('/schedule/monthly/shift', methods=['POST'])

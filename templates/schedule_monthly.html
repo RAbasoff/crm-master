@@ -114,6 +114,30 @@
     </table>
 </div>
 
+<!-- ABSENCE SUMMARY — под графиком, печатается вместе с ним -->
+<div class="card" style="margin-top:8px;padding:8px 12px;border-left:3px solid #8e44ad">
+    <div style="font-size:12px;font-weight:700;margin-bottom:4px">📋 {{ _('Absences') }} — {{ ['','Januari','Februari','Maart','April','Mei','Juni','Juli','Augustus','September','Oktober','November','December'][month] }} {{ year }}</div>
+    {% if absence_periods %}
+        {% for t, tlabel, ticon, tcolor in [('vacation', _('Vacation'), '🏖', '#8e44ad'), ('dayoff', _('Day off'), '🕓', '#16a085'), ('sick', _('Sick'), '🤒', '#f39c12')] %}
+        {% set rows = absence_periods|selectattr('type','equalto',t)|list %}
+        {% if rows %}
+        <div style="margin-bottom:5px">
+            <div style="font-size:11px;font-weight:700;color:{{ tcolor }}">{{ ticon }} {{ tlabel }}</div>
+            {% for p in rows %}
+            <div style="font-size:11px;padding:1px 0 1px 14px">
+                <strong>{{ p.name }}</strong> —
+                {%- if p.date_from == p.date_to %} {{ p.date_from.strftime('%d-%m-%Y') }}
+                {%- else %} {{ p.date_from.strftime('%d-%m-%Y') }} – {{ p.date_to.strftime('%d-%m-%Y') }}{% endif %}
+            </div>
+            {% endfor %}
+        </div>
+        {% endif %}
+        {% endfor %}
+    {% else %}
+        <div style="font-size:11px;color:#888">{{ _('No absences') }}</div>
+    {% endif %}
+</div>
+
 <!-- HOLIDAYS LIST -->
 {% if holidays %}
 <div class="card" style="margin-top:8px;border-left:3px solid #e74c3c;padding:8px 12px" id="noPrint">

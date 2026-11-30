@@ -7989,3 +7989,10 @@ msgstr "Rij {row}: geen eenheid — later aanvullen"
 
 msgid "Row {row}: no quantity — stock set to 0"
 msgstr "Rij {row}: geen hoeveelheid — voorraad op 0 gezet"
+
+msgid "Absences"
+msgstr "Afwezigheden"
+
+msgid "No absences"
+msgstr "Geen afwezigheden"
+
