@@ -1,0 +1,20 @@
+ЧТО НОВОГО В ВЕРСИИ 2.20.2.05  (2026-11-30 13:05)
+============================================================
+
+• Maandplanning: под графиком — сводка отсутствий: кто в отпуске, на отгуле или болен, периодами «с – по»; сводка печатается вместе с графиком
+• Сводка учитывает и утверждённые заявки из раздела «Vakanties» (отпуск / болезнь / личные дни / отпуск без сохранения); ожидающие и отклонённые заявки не показываются
+• Импорт остатков склада из Excel (выгрузка LISA) на странице Magazijn: предпросмотр колонок с возможностью поправить, выбор склада (Magazijn CM / Inkomende frigo); повторный импорт обновляет остатки, а не создаёт дубли
+• Планировщику показываются только склады фабрики (Magazijn CM, Inkomende frigo) — склад техслужбы с запчастями скрыт
+• Планировщик видит только свои разделы меню; доступ к «Messlijpen» и «Overige apparaten» закрыт проверкой роли (раньше разделы были открыты всем залогиненным)
+• Инструкция планировщика прямо в программе («📖 Zo werkt het») на нидерландском, русском и польском
+
+
+WHAT'S NEW IN VERSION 2.20.2.05  (2026-11-30 13:05)
+============================================================
+
+• Maandplanning: below the schedule — an absence summary: who is on holiday, on leave or ill, shown as «from – to» periods; the summary is printed together with the schedule
+• The summary also includes approved requests from «Vakanties» (holiday / sickness / personal days / unpaid leave); pending and rejected requests are not shown
+• Stock import from Excel (LISA export) on the Magazijn page: column preview with correction, warehouse selection (Magazijn CM / Inkomende frigo); re-importing updates the stock instead of creating duplicates
+• The planner only sees the factory warehouses (Magazijn CM, Inkomende frigo) — the technical service warehouse is hidden
+• The planner only sees their own menu sections; access to «Messlijpen» and «Overige apparaten» is now role-protected (previously open to any logged-in user)
+• The planner's manual is available inside the program («📖 Zo werkt het») in Dutch, Russian and Polish

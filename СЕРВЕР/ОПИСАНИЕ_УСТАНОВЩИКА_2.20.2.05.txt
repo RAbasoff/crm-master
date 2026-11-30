@@ -1,0 +1,93 @@
+ProMaster Server 2.20.2.05 — что внутри установщика
+====================================================
+Файл: ProMaster_Server_Setup_2.20.2.05.exe  (≈9,3 МБ)
+Дата: 30.11.2026
+Установка: C:\ProMasterServer (от имени администратора), порт 8080 открывается
+в брандмауэре автоматически, ярлык в меню «Пуск» + автозапуск с Windows.
+
+ВЕРСИЯ: третья группа поднята (2.20.1.05 → 2.20.2.05) — по правилу
+«файл обновления больше 5 Мб». Установчик весит ≈9,3 МБ.
+
+ЧТО НОВОГО В ЭТОЙ ВЕРСИИ (подробно — в ЧТО_НОВОГО_2.20.2.05.txt):
+- Maandplanning: под графиком появилась сводка отсутствий — кто в отпуске,
+  на отгуле или болен, периодами «с – по». Сводка печатается вместе с
+  графиком (кнопка печати даёт и таблицу, и список отсутствующих).
+- Сводка берёт данные из двух источников: отметки ячеек графика
+  и УТВЕРЖДЁННЫЕ заявки раздела «Vakanties» (отпуск / болезнь / личные
+  дни / отпуск без сохранения). Ожидающие и отклонённые заявки не
+  показываются. Совпадающие дни не дублируются.
+- Импорт остатков склада из Excel (выгрузка LISA): кнопка на странице
+  Magazijn (только admin/director). Двухшаговый импорт — загрузка файла,
+  предпросмотр с колонками (правятся вручную) и подтверждение. Склад
+  выбирается в форме или берётся из колонки файла (Magazijn CM /
+  Inkomende frigo). Повторный импорт того же файла обновляет остатки,
+  а не создаёт дубли. Нераспознанное имя склада пропускается с ошибкой.
+- Планировщику показываются ТОЛЬКО склады фабрики (Magazijn CM,
+  Inkomende frigo) — склад техслужбы с запчастями (VEMAG, REXEL, LOMA и
+  др.) скрыт из списков, групп, движений и отчётов.
+- Планировщик видит только свои разделы меню. Исправлена защита
+  разделов «Messlijpen» и «Overige apparaten» — раньше они были открыты
+  любому залогиненному пользователю.
+- Инструкция планировщика прямо в программе: пункт меню
+  «📖 Zo werkt het», языки — нидерландский, русский, польский.
+
+ЧТО ВНУТРИ (папка CRM_Server):
+1. ЯДРО (Python/Flask): app.py, models.py, schema.py, config.py, utils.py,
+   security.py, logs.py, logs_util.py, pdf_utils.py, push.py, notify.py,
+   wsgi.py, run_server.py, license.py, maintenance_jobs.py, github_update.py
+2. МОДУЛИ (blueprints/): заявки Storingen, наряды TWO, склад (включая
+   импорт остатков), машины и оборудование (реестр муле), ТО и календарь
+   (включая сводку отсутствий Maandplanning), газ, электричество,
+   вода/воздух, планирование (заказы + импорт из Excel + цех + загрузка +
+   KPI + руководство планировщика), статистика, отчёты, пользователи и
+   права, сообщения, время, QR-коды, активы, архив, экспорт, настройки,
+   уведомления
+3. ИНТЕРФЕЙС (templates/, static/): все страницы (ПК + телефон),
+   офлайн-режим, сканер QR, карты 2D/3D, PWA
+4. РУКОВОДСТВА (static/docs/): PDF на NL/RU/EN/PL + PLANNER_MANUAL
+5. ПЕРЕВОДЫ: нидерландский
+6. vendor_fpdf/ — генерация актов и отчётов
+7. ФАЙЛЫ УСТАНОВКИ: install.bat, install_server.sh,
+   update_from_github.bat, README_SERVER.txt, .env.example,
+   ЧТО_НОВОГО_2.20.2.05.txt
+8. НЕ ВХОДИТ (сохраняется при обновлении): instance/, static/uploads/,
+   backups/, .env
+
+ПОРЯДОК ОБНОВЛЕНИЯ СУЩЕСТВУЮЩЕГО СЕРВЕРА:
+  1. Бэкап: скопировать C:\ProMasterServer\instance (или «Сборка.bat»).
+  2. Запустить ProMaster_Server_Setup_2.20.2.05.exe от администратора в
+     ТУ ЖЕ папку. Код перезапишется, instance / uploads / backups / .env
+     не тронутся.
+  3. Перезапустить ProMaster Server.
+  4. Проверить: http://IP_СЕРВЕРА:8080 — версия 2.20.2.05.
+  Пользователям автоматически придёт уведомление «Programma-update 2.20.2.05».
+
+
+================================================================================
+What's inside ProMaster Server 2.20.2.05
+================================================================================
+File: ProMaster_Server_Setup_2.20.2.05.exe (≈9.3 MB)
+
+New in this version:
+- Maandplanning: an absence summary now sits below the schedule — who is on
+  holiday, on leave or ill, as «from – to» periods. It is printed together
+  with the schedule.
+- The summary combines the schedule cell marks with APPROVED requests from
+  «Vakanties» (holiday / sickness / personal days / unpaid leave). Pending
+  and rejected requests are not shown; overlapping days are not duplicated.
+- Stock import from Excel (LISA export) on the Magazijn page
+  (admin/director only): upload, column preview (editable) and confirm. The
+  warehouse is chosen in the form or taken from a file column (Magazijn CM /
+  Inkomende frigo). Re-importing updates stock instead of duplicating it.
+- The planner only sees the factory warehouses (Magazijn CM, Inkomende
+  frigo) — the technical service warehouse with spare parts is hidden.
+- The planner only sees their own menu sections; «Messlijpen» and
+  «Overige apparaten» are now role-protected (previously open to all).
+- The planner's manual is built into the program («📖 Zo werkt het») in
+  Dutch, Russian and Polish.
+
+Updating an existing server:
+  1. Back up the instance folder.
+  2. Run ProMaster_Server_Setup_2.20.2.05.exe as Administrator into the SAME
+     folder (code is replaced, data is kept).
+  3. Restart ProMaster Server and check the footer shows 2.20.2.05.

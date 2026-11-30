@@ -2,7 +2,7 @@
 ; Сборка: ISCC.exe server_setup.iss  (из папки СЕРВЕР)
 
 #define MyAppName "ProMaster Server"
-#define MyAppVersion "2.20.1.05"
+#define MyAppVersion "2.20.2.05"
 #define MyAppPublisher "A.B.A.S.O.F.F."
 #define SrcDir "CRM_Server"
 

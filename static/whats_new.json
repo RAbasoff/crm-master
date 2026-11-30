@@ -314,5 +314,23 @@
       "Magazijn is voor de planner alleen-lezen — een orderregel kan vanuit voorraad worden afgesloten",
       "Een tweede planner wordt toegevoegd door een gebruiker met rol planner aan te maken — de rechten worden automatisch overgenomen"
     ]
+  },
+  "2.20.2.05": {
+    "ru": [
+      "Maandplanning: под графиком — сводка отсутствий (отпуск / отгул / болезнь) периодами «с – по»; сводка печатается вместе с графиком",
+      "Сводка учитывает и утверждённые заявки из раздела «Vakanties» (отпуск / болезнь / личные дни / отпуск без сохранения)",
+      "Импорт остатков склада из Excel (выгрузка LISA) на странице Magazijn: предпросмотр колонок и выбор склада (Magazijn CM / Inkomende frigo)",
+      "Планировщику показываются только склады фабрики — склад техслужбы с запчастями скрыт",
+      "Планировщик видит только свои разделы меню; доступ к «Messlijpen» и «Overige apparaten» закрыт проверкой роли",
+      "Инструкция планировщика прямо в программе («📖 Zo werkt het») на нидерландском, русском и польском"
+    ],
+    "nl": [
+      "Maandplanning: onder de planning ziet u wie met vakantie is, vrij heeft of ziek is — met periodes «van – tot»; dit wordt samen met de planning afgedrukt",
+      "Het overzicht houdt ook rekening met goedgekeurde aanvragen uit «Vakanties» (vakantie / ziekte / persoonlijke dagen / onbetaald verlof)",
+      "Voorraad uit Excel importeren (LISA-export) op de magazijnpagina: controle in het voorbeeld en keuze van het magazijn (Magazijn CM / Inkomende frigo)",
+      "De planner ziet alleen de fabrieksmagazijnen (Magazijn CM, Inkomende frigo) — het magazijn van de technische dienst is verborgen",
+      "De planner ziet alleen zijn eigen menu-onderdelen; toegang tot «Messlijpen» en «Overige apparaten» is beveiligd",
+      "Handleiding voor de planner staat in het programma («📖 Zo werkt het») in het Nederlands, Russisch en Pools"
+    ]
   }
 }
