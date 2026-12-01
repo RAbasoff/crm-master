@@ -303,7 +303,11 @@ def daily_notify_check(force=False):
 
 
 def start_daily_check(initial_delay=120):
-    """Фоновый цикл: раз в сутки проверять отправку уведомлений."""
+    """Фоновый цикл: самопроверки с расписанием внутри (штампы/троттлинг).
+
+    Тик раз в 10 минут (не в час): все задачи самотроттлятся, а частый тик
+    даёт догон ночной проверки сразу после пробуждения воркера — без
+    внешней задачи PA Tasks."""
     import threading
     import time
 
@@ -333,7 +337,7 @@ def start_daily_check(initial_delay=120):
                         log.warning('SCHEDULED BACKUP: %s', e)
             except Exception as e:
                 log.warning('daily check ctx: %s', e)
-            time.sleep(60 * 60)  # цикл каждый час; повторы глушатся троттлингом 3ч
+            time.sleep(60 * 10)
 
     try:
         threading.Thread(target=_loop, daemon=True).start()

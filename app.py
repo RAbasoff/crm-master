@@ -455,17 +455,19 @@ def _real_python_exe():
 
 
 def nightly_self_check(force=False):
-    """Ежедневная проверка в 02:30 (правило владельца 2026-11-20).
+    """Ежедневная проверка (правило владельца 2026-11-20; тик раз в 10 минут).
 
     1) push-библиотеки импортируются (иначе молча не доходят уведомления)
     2) PRAGMA quick_check базы
     3) свободное место на диске
     Отчёт админу, затем ПРОФИЛАКТИЧЕСКИЙ перезапуск веб-воркеров
-    (touch wsgi) — защита от зависаний вроде инцидента 504."""
+    (touch wsgi) — защита от зависаний вроде инцидента 504.
+
+    Без внешней задачи PA Tasks: первый тик после 02:00 запускает проверку
+    один раз в сутки (штамп .stamp_night). Если воркер спал ночью — срабатывает
+    догоном при первой активности утром."""
     now = now_local()
-    # Окно 02:00–05:59: почасовой фоновый цикл попадает в 02:30–02:59 не каждый
-    # день (2026-11-30 проверка пропала); штамп .stamp_night не даёт повторов.
-    if not force and not (2 <= now.hour <= 5):
+    if not force and now.hour < 2:
         return None
     backup_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'backups')
     os.makedirs(backup_dir, exist_ok=True)
@@ -530,11 +532,12 @@ def nightly_self_check(force=False):
 
     # Профилактический перезапуск веб-воркеров (свежие процессы до утра).
     # Небольшая пауза — дать уведомлениям уйти до перезагрузки.
+    # Только ночью: дневной догон не должен трогать воркеры под пользователями.
     try:
         import time as _t
         _t.sleep(8)
         wsgi = '/var/www/rabasoff_pythonanywhere_com_wsgi.py'
-        if os.path.exists(wsgi):
+        if os.path.exists(wsgi) and 2 <= now.hour <= 5:
             os.utime(wsgi, None)
             print('NIGHTLY CHECK: wsgi touched (workers reload)')
     except Exception as _te:
