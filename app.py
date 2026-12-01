@@ -432,6 +432,28 @@ def maybe_evening_backup():
     return scheduled_backup()
 
 
+def _real_python_exe():
+    """Под uWSGI sys.executable = /usr/local/bin/uwsgi — нужен настоящий интерпретатор.
+
+    uWSGI при запуске «uwsgi nightly_smoke.py» трактует .py как конфиг и падает
+    («unable to load configuration»), а не исполняет скрипт (2026-12-01)."""
+    import sys as _s
+    for _c in (_s.executable,
+               os.path.join(_s.prefix, 'bin', 'python3'),
+               os.path.join(_s.prefix, 'bin', 'python'),
+               os.path.join(_s.prefix, 'Scripts', 'python.exe'),
+               '/home/rabasoff/.virtualenvs/crm/bin/python3',
+               'python3'):
+        if not _c:
+            continue
+        _base = os.path.basename(_c).lower()
+        if not _base.startswith('python'):
+            continue
+        if _c == 'python3' or os.path.isfile(_c):
+            return _c
+    return 'python3'
+
+
 def nightly_self_check(force=False):
     """Ежедневная проверка в 02:30 (правило владельца 2026-11-20).
 
@@ -441,7 +463,9 @@ def nightly_self_check(force=False):
     Отчёт админу, затем ПРОФИЛАКТИЧЕСКИЙ перезапуск веб-воркеров
     (touch wsgi) — защита от зависаний вроде инцидента 504."""
     now = now_local()
-    if not force and not (now.hour == 2 and now.minute >= 30):
+    # Окно 02:00–05:59: почасовой фоновый цикл попадает в 02:30–02:59 не каждый
+    # день (2026-11-30 проверка пропала); штамп .stamp_night не даёт повторов.
+    if not force and not (2 <= now.hour <= 5):
         return None
     backup_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'backups')
     os.makedirs(backup_dir, exist_ok=True)
@@ -476,13 +500,15 @@ def nightly_self_check(force=False):
 
     # Ночной смоук ключевых страниц (изолированный процесс — живой воркер не трогаем)
     try:
-        import subprocess, sys as _sys
+        import subprocess
         _smoke = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'nightly_smoke.py')
-        r = subprocess.run([_sys.executable, _smoke],
+        _py = _real_python_exe()
+        r = subprocess.run([_py, _smoke],
                            capture_output=True, text=True, timeout=300)
         if r.returncode != 0:
-            bad = [l for l in ((r.stdout or '') + (r.stderr or '')).splitlines() if 'PROBLEM' in l]
-            problems.append('smoke: ' + ('; '.join(bad[:5]) or 'failed'))
+            _out = ((r.stdout or '') + (r.stderr or '')).strip()
+            bad = [l for l in _out.splitlines() if 'PROBLEM' in l]
+            problems.append('smoke[%s]: ' % _py + ('; '.join(bad[:5]) or _out[-300:].replace('\n', ' | ') or 'failed'))
     except Exception as e:
         problems.append('smoke: %s' % e)
 
@@ -613,19 +639,7 @@ with app.app_context():
 
             def _pip_python():
                 # под uWSGI sys.executable = /usr/local/bin/uwsgi — нужен настоящий python
-                for _c in (_s.executable,
-                           _os.path.join(_s.prefix, 'bin', 'python3'),
-                           _os.path.join(_s.prefix, 'bin', 'python'),
-                           _os.path.join(_s.prefix, 'Scripts', 'python.exe'),
-                           'python3'):
-                    if not _c:
-                        continue
-                    _base = _os.path.basename(_c).lower()
-                    if not _base.startswith('python'):
-                        continue
-                    if _c == 'python3' or _os.path.isfile(_c):
-                        return _c
-                return 'python3'
+                return _real_python_exe()
 
             def _bg_install():
                 try:
