@@ -7,7 +7,7 @@ from flask import Blueprint, request, redirect, url_for, flash, render_template,
 from flask_login import login_required, current_user
 from flask_babel import gettext as _
 
-from models import db, Notification, MachinePart, VoorraadItem, User, UserReminder, now_local
+from models import db, Notification, MachinePart, VoorraadItem, User, UserReminder, PushSubscription, now_local
 from utils import resolve_user_id
 from utils import role_required, safe_commit, create_notification
 from logs import create_notifications
@@ -19,7 +19,8 @@ bp = Blueprint('notifications', __name__)
 @login_required
 def notifications_list():
     notifications = Notification.query.filter_by(user_id=resolve_user_id()).order_by(Notification.created_at.desc()).limit(50).all()
-    return render_template('notifications.html', notifications=notifications)
+    push_count = PushSubscription.query.filter_by(user_id=current_user.id).count()
+    return render_template('notifications.html', notifications=notifications, push_count=push_count)
 
 @bp.route('/notifications/unread')
 @login_required

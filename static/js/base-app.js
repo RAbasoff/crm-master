@@ -380,7 +380,7 @@ function __T(k) { return (window.__BOOT && window.__BOOT.T && window.__BOOT.T[k]
         // Register Service Worker for PWA + Web Push (вибрация/звук на телефоне)
         if ('serviceWorker' in navigator) {
             window.addEventListener('load', () => {
-                navigator.serviceWorker.register('/static/sw.js?v=11').then(function(reg){ try { reg.update(); } catch(e){} if (navigator.serviceWorker.controller) { navigator.serviceWorker.controller.postMessage({type:'SKIP_WAITING'}); } return reg; })
+                navigator.serviceWorker.register('/static/sw.js?v=12').then(function(reg){ try { reg.update(); } catch(e){} if (navigator.serviceWorker.controller) { navigator.serviceWorker.controller.postMessage({type:'SKIP_WAITING'}); } return reg; })
                     .then(reg => {
                         console.log('SW registered:', reg.scope);
                         initWebPush(reg);
@@ -408,7 +408,8 @@ function __T(k) { return (window.__BOOT && window.__BOOT.T && window.__BOOT.T[k]
                     method: 'POST',
                     headers: {'Content-Type': 'application/json'},
                     body: JSON.stringify({subscription: sub.toJSON()})
-                }).then(() => {
+                }).then((r) => {
+                    if (!r.ok) return Promise.reject(new Error('save'));
                     try {
                         localStorage.setItem('push_enabled', '1');
                         localStorage.setItem('push_synced_at', String(Date.now()));
@@ -427,7 +428,7 @@ function __T(k) { return (window.__BOOT && window.__BOOT.T && window.__BOOT.T[k]
             function subscribeNow() {
                 return fetch('/api/push/vapid-public-key').then(r => r.json()).then((d) => {
                     const key = d.publicKey || d.key;
-                    if (!key) return null;
+                    if (!key) return Promise.reject(new Error('no-vapid'));
                     const appKey = urlBase64ToUint8Array(key);
                     const keySig = key.slice(-24);
                     return reg.pushManager.getSubscription().then((sub) => {
@@ -576,6 +577,75 @@ function __T(k) { return (window.__BOOT && window.__BOOT.T && window.__BOOT.T[k]
     
 
         
+        // Явная кнопка «Enable notifications» (профиль / страница уведомлений).
+        // Самодостаточна: работает даже если initWebPush ещё не отработал
+        // (SW не зарегистрирован) — кнопка не должна зависеть от автоподписки.
+        window.__enablePushNow = function (btn) {
+            function finish(okFlag) {
+                if (btn) btn.disabled = false;
+                if (okFlag) {
+                    if (btn) {
+                        btn.style.background = '#27ae60';
+                        btn.textContent = '✓ ' + __T('Notifications enabled');
+                    }
+                    var f = document.getElementById('pushEnableBtn');
+                    if (f) f.remove();
+                }
+            }
+            if (typeof Notification === 'undefined' || !('serviceWorker' in navigator) || !('PushManager' in window)) {
+                if (window.__showPushEnable) window.__showPushEnable();
+                showToast(__T('No subscription — open the app from the home screen icon'), 'error');
+                return;
+            }
+            if (Notification.permission === 'denied') {
+                showToast(__T('Allow notifications in the browser settings'), 'error');
+                return;
+            }
+            function subscribe() {
+                if (window.__pushSubscribe) return window.__pushSubscribe();
+                return navigator.serviceWorker.register('/static/sw.js?v=12').then(function (reg) {
+                    return fetch('/api/push/vapid-public-key').then(function (r) { return r.json(); }).then(function (d) {
+                        var key = d.publicKey || d.key;
+                        if (!key) return Promise.reject(new Error('no-vapid'));
+                        var appKey = urlBase64ToUint8Array(key);
+                        return reg.pushManager.getSubscription().then(function (sub) {
+                            return sub || reg.pushManager.subscribe({
+                                userVisibleOnly: true,
+                                applicationServerKey: appKey
+                            });
+                        }).then(function (sub) {
+                            return csrfFetch('/api/push/subscribe', {
+                                method: 'POST',
+                                headers: {'Content-Type': 'application/json'},
+                                body: JSON.stringify({subscription: sub.toJSON()})
+                            }).then(function (r2) {
+                                if (!r2.ok) return Promise.reject(new Error('save'));
+                                return sub;
+                            });
+                        });
+                    });
+                });
+            }
+            function run() {
+                if (btn) btn.disabled = true;
+                subscribe().then(function () {
+                    finish(true);
+                    showToast('✓ ' + __T('Notifications enabled'));
+                }, function () {
+                    finish(false);
+                    showToast(__T('No subscription — open the app from the home screen icon'), 'error');
+                });
+            }
+            if (Notification.permission === 'granted') { run(); return; }
+            Notification.requestPermission().then(function (perm) {
+                if (perm === 'granted') run();
+                else {
+                    finish(false);
+                    showToast(__T('Allow notifications in the browser settings'), 'error');
+                }
+            });
+        };
+
         // PWA Install — Android prompt + iOS instructions
         (function () {
             const isStandalone =

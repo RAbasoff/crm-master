@@ -1782,7 +1782,9 @@ def profile():
             flash(_('Save failed'), 'error')
             return redirect(url_for('profile'))
         flash(_('Profile updated'), 'success')
-    return render_template('profile.html')
+    from models import PushSubscription
+    push_count = PushSubscription.query.filter_by(user_id=current_user.id).count()
+    return render_template('profile.html', push_count=push_count)
 
 
 @app.route('/change-password', methods=['GET', 'POST'])

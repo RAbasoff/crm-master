@@ -3,7 +3,12 @@
 {% block content %}
 <div class="page-header">
     <h1>🔔 {{ _('Notifications') }}</h1>
-    <button class="btn btn-sm" style="background:#eee" onclick="markAllRead()">{{ _('Mark all read') }}</button>
+    <div style="display:flex;gap:8px">
+        <button class="btn btn-sm" id="notifPushBtn"
+                style="background:{{ '#27ae60' if push_count else '#e67e22' }};color:#fff"
+                onclick="__enablePushNow(this)">{{ '✓ ' + _('Notifications enabled') if push_count else _('Enable notifications') }}</button>
+        <button class="btn btn-sm" style="background:#eee" onclick="markAllRead()">{{ _('Mark all read') }}</button>
+    </div>
 </div>
 <div class="card">
     {% for n in notifications %}
