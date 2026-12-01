@@ -432,41 +432,46 @@ function __T(k) { return (window.__BOOT && window.__BOOT.T && window.__BOOT.T[k]
                     const appKey = urlBase64ToUint8Array(key);
                     const keySig = key.slice(-24);
                     return reg.pushManager.getSubscription().then((sub) => {
+                        function remember(s) {
+                            try {
+                                localStorage.setItem('push_key_sig', keySig);
+                                localStorage.setItem('push_synced_at', String(Date.now()));
+                                localStorage.setItem('push_user', String(window.APP_USER_ID || ''));
+                                localStorage.setItem('push_endpoint_tail', String((s && s.endpoint) || '').slice(-24));
+                            } catch (e) {}
+                        }
                         function doSub() {
+                            // subscribe() с тем же applicationServerKey возвращает
+                            // СУЩЕСТВУЮЩУЮ подписку (spec) — не нужно unsubscribe.
                             return reg.pushManager.subscribe({
                                 userVisibleOnly: true,
                                 applicationServerKey: appKey
                             }).then(function (s) {
-                                try {
-                                    localStorage.setItem('push_key_sig', keySig);
-                                    localStorage.setItem('push_synced_at', String(Date.now()));
-                                } catch (e) {}
+                                remember(s);
                                 return syncPushSub(s);
                             });
                         }
+                        function forceResubscribe() {
+                            if (!sub) return doSub();
+                            // Только если subscribe() отвалился (ротация VAPID /
+                            // битая подписка) — пересоздаём. Пауза нужна: Chrome
+                            // кидает InvalidStateError, если subscribe идёт сразу
+                            // за unsubscribe.
+                            return sub.unsubscribe().then(function () {
+                                return new Promise(function (r) { setTimeout(r, 200); });
+                            }).then(doSub).catch(doSub);
+                        }
                         if (sub) {
-                            // Всегда проверяем живость на сервере. Кэш localStorage
-                            // («синхронизировано <1 часа назад») мешал
-                            // самовосстановлению: мёртвая подписка не
-                            // пересоздавалась до часа, в PWA — вообще никогда.
-                            var savedSig = null, syncedUser = null, savedEp = null;
-                            try {
-                                savedSig = localStorage.getItem('push_key_sig');
-                                syncedUser = localStorage.getItem('push_user');
-                                savedEp = localStorage.getItem('push_endpoint_tail');
-                            } catch (e) {}
-                            var epTail = String(sub.endpoint || '').slice(-24);
-                            var userId = String(window.APP_USER_ID || '');
-                            return fetch('/api/push/status').then(function (r) { return r.json(); }).then(function (st) {
-                                if (st && st.subscribed) {
-                                    if (savedSig === keySig && syncedUser === userId && savedEp === epTail) {
-                                        return Promise.resolve(); // жива и привязана — без лишнего POST
-                                    }
-                                    return syncPushSub(sub); // сменился пользователь / ключ / сама подписка
-                                }
-                                // подписка мёртва или привязана к другому — новая подписка
-                                return sub.unsubscribe().then(doSub).catch(doSub);
-                            }).catch(function () { return syncPushSub(sub); });
+                            // 1) Сначала ПРОСТО сохранить существующую browser-sub
+                            //    на сервере. Прежний код при status.subscribed=false
+                            //    сразу делал unsubscribe→subscribe — это часто падало
+                            //    без единого POST, кнопка не зеленела, подписки не было.
+                            return syncPushSub(sub).then(function () {
+                                remember(sub);
+                            }).catch(function () {
+                                // 2) Сохранить не удалось / ключ устарел — пересоздать.
+                                return forceResubscribe();
+                            });
                         }
                         return doSub();
                     });
@@ -586,6 +591,7 @@ function __T(k) { return (window.__BOOT && window.__BOOT.T && window.__BOOT.T[k]
                 if (okFlag) {
                     if (btn) {
                         btn.style.background = '#27ae60';
+                        btn.style.color = '#fff';
                         btn.textContent = '✓ ' + __T('Notifications enabled');
                     }
                     var f = document.getElementById('pushEnableBtn');
@@ -601,26 +607,46 @@ function __T(k) { return (window.__BOOT && window.__BOOT.T && window.__BOOT.T[k]
                 showToast(__T('Allow notifications in the browser settings'), 'error');
                 return;
             }
+            // Простой путь: есть browser-sub — просто сохранить его на сервере.
+            function saveExisting(reg) {
+                return reg.pushManager.getSubscription().then(function (sub) {
+                    if (!sub) return Promise.reject(new Error('no-sub'));
+                    return csrfFetch('/api/push/subscribe', {
+                        method: 'POST',
+                        headers: {'Content-Type': 'application/json'},
+                        body: JSON.stringify({subscription: sub.toJSON()})
+                    }).then(function (r2) {
+                        if (!r2.ok) return Promise.reject(new Error('save'));
+                        return sub;
+                    });
+                });
+            }
             function subscribe() {
-                if (window.__pushSubscribe) return window.__pushSubscribe();
-                return navigator.serviceWorker.register('/static/sw.js?v=12').then(function (reg) {
-                    return fetch('/api/push/vapid-public-key').then(function (r) { return r.json(); }).then(function (d) {
-                        var key = d.publicKey || d.key;
-                        if (!key) return Promise.reject(new Error('no-vapid'));
-                        var appKey = urlBase64ToUint8Array(key);
-                        return reg.pushManager.getSubscription().then(function (sub) {
-                            return sub || reg.pushManager.subscribe({
-                                userVisibleOnly: true,
-                                applicationServerKey: appKey
-                            });
-                        }).then(function (sub) {
-                            return csrfFetch('/api/push/subscribe', {
-                                method: 'POST',
-                                headers: {'Content-Type': 'application/json'},
-                                body: JSON.stringify({subscription: sub.toJSON()})
-                            }).then(function (r2) {
-                                if (!r2.ok) return Promise.reject(new Error('save'));
-                                return sub;
+                // Основной путь (initWebPush / subscribeNow). При ошибке —
+                // запасной: зарегистрировать SW и сохранить существующую sub.
+                var primary = (window.__pushSubscribe ? window.__pushSubscribe() : Promise.reject(new Error('no-helper')));
+                return primary.catch(function (err) {
+                    console.log('enablePush: primary subscribe failed, fallback', err && err.message || err);
+                    return navigator.serviceWorker.register('/static/sw.js?v=12').then(function (reg) {
+                        return saveExisting(reg).catch(function () {
+                            // вообще нет подписки — пробуем создать
+                            return fetch('/api/push/vapid-public-key').then(function (r) { return r.json(); }).then(function (d) {
+                                var key = d.publicKey || d.key;
+                                if (!key) return Promise.reject(new Error('no-vapid'));
+                                var appKey = urlBase64ToUint8Array(key);
+                                return reg.pushManager.subscribe({
+                                    userVisibleOnly: true,
+                                    applicationServerKey: appKey
+                                }).then(function (sub) {
+                                    return csrfFetch('/api/push/subscribe', {
+                                        method: 'POST',
+                                        headers: {'Content-Type': 'application/json'},
+                                        body: JSON.stringify({subscription: sub.toJSON()})
+                                    }).then(function (r2) {
+                                        if (!r2.ok) return Promise.reject(new Error('save'));
+                                        return sub;
+                                    });
+                                });
                             });
                         });
                     });
@@ -631,7 +657,8 @@ function __T(k) { return (window.__BOOT && window.__BOOT.T && window.__BOOT.T[k]
                 subscribe().then(function () {
                     finish(true);
                     showToast('✓ ' + __T('Notifications enabled'));
-                }, function () {
+                }, function (err) {
+                    console.log('enablePush: failed', err && err.message || err);
                     finish(false);
                     showToast(__T('No subscription — open the app from the home screen icon'), 'error');
                 });
