@@ -2,7 +2,7 @@
 ЖУРНАЛ КОММИТОВ CRM_Мастерская
 ============================================================
 Файл: история_сессий/КОММИТЫ.txt
-Обновлено: 29.09.2026
+Обновлено: 01.12.2026
 
 ============================================================
 НАПОМИНАНИЕ НА ЗАВТРА
@@ -576,3 +576,26 @@ e1dfa2c — 2026-11-30 — Нормы производительности ст�
   Boldt, Pentavac, Bandall, MD304, Argon+, Nock, F.P.M., Verbufa, CES).
   Справочник с источниками: docs/ПРОИЗВОДИТЕЛЬНОСТЬ_СТАНКОВ.md +
   NL-копия docs/PRESTATIES_MACHINES.md. Выложено на PA, проверено.
+
+918459f — 2026-12-01 — Кнопка подписки на уведомления: профиль + страница уведомлений (видна всем ролям)
+  Постоянная кнопка «Meldingen inschakelen» на /profile (#profilePushBtn)
+  и /notifications (#notifPushBtn), обе зовут window.__enablePushNow.
+  Видна всем ролям. Состояние из push_count (user_id == current_user.id).
+  __enablePushNow самодостаточна (регистрирует SW). Честный отказ:
+  subscribeNow без VAPID и syncPushSub при !r.ok. SW promaster-v12 +
+  sw.js?v=12. Выложено на PA, проверено под Тимом u19.
+
+b3e7214 — 2026-12-01 — Кнопка подписки: сохранять существующую browser-sub без unsubscribe→subscribe (кнопка не зеленела, подписка не создавалась)
+  Root cause: при status.subscribed=false subscribeNow сразу делал
+  unsubscribe→subscribe; Chrome/Safari кидали InvalidStateError на повторе,
+  промис падал БЕЗ POST — кнопка не зеленела, push_subscription не было
+  (Thijs u16, Tim u19). Фикс: сначала syncPushSub(существующая sub),
+  пересоздание (unsubscribe + пауза 200мс) только при ошибке сохранения.
+  В __enablePushNow — fallback (SW + saveExisting + create). base-app.js?v=13.
+  Задеплоено на PA (git pull + touch wsgi).
+
+893ae12 — 2026-12-01 — Кнопка подписки: явный статус отказа (красный при blocked, retry при ошибке)
+  Зелёный ✓ Meldingen ingeschakeld / красный ⚠ Meldingen geblokkeerd
+  (permission denied, нет PushManager, iOS вне PWA) / оранжевый ↻
+  при прочей ошибке. Раньше при отказе кнопка оставалась оранжевой без
+  обратной связи. Задеплоено на PA.
