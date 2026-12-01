@@ -596,14 +596,30 @@ function __T(k) { return (window.__BOOT && window.__BOOT.T && window.__BOOT.T[k]
                     }
                     var f = document.getElementById('pushEnableBtn');
                     if (f) f.remove();
+                } else if (btn) {
+                    // Явный сигнал отказа: раньше кнопка просто оставалась
+                    // оранжевой — владелец считал, что «кнопка не работает».
+                    btn.style.background = '#e67e22';
+                    btn.style.color = '#fff';
+                    btn.textContent = '↻ ' + __T('Enable notifications');
                 }
             }
             if (typeof Notification === 'undefined' || !('serviceWorker' in navigator) || !('PushManager' in window)) {
+                if (btn) {
+                    btn.style.background = '#c0392b';
+                    btn.style.color = '#fff';
+                    btn.textContent = '⚠ ' + __T('Notifications blocked');
+                }
                 if (window.__showPushEnable) window.__showPushEnable();
                 showToast(__T('No subscription — open the app from the home screen icon'), 'error');
                 return;
             }
             if (Notification.permission === 'denied') {
+                if (btn) {
+                    btn.style.background = '#c0392b';
+                    btn.style.color = '#fff';
+                    btn.textContent = '⚠ ' + __T('Notifications blocked');
+                }
                 showToast(__T('Allow notifications in the browser settings'), 'error');
                 return;
             }
