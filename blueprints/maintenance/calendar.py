@@ -35,10 +35,6 @@ from .plans import skip_weekend
 def maintenance_calendar():
     today = now_local().date()
     month = request.args.get('month', today.strftime('%Y-%m'))
-    # Планер (Lukas) видит только текущий месяц — правило владельца 2026-12-05:
-    # «Onderhoudskalender — просмотр только текущий месяц и квартальный».
-    if current_user.has_role('planner'):
-        month = today.strftime('%Y-%m')
     year, mon = map(int, month.split('-'))
     month_start = datetime(year, mon, 1).date()
     if mon == 12:

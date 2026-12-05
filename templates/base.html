@@ -668,5 +668,66 @@ window.__BOOT = {
 
 
 
+
+    {# Даты: input[type=date] показывает формат по локали БРАУЗЕРА (у русского
+       браузера — «дд.мм.гггг»), хотя страница lang="nl". Chrome игнорирует
+       lang у таких полей. Принудительно нидерландский dd-mm-jjjj; нативный
+       календарь сохраняется (на фокусе поле снова type=date). #}
+    <script>
+    (function () {
+        var PH = 'dd-mm-jjjj';
+        function fmt(iso) {
+            if (!iso) return '';
+            var p = String(iso).split('-');
+            return p.length === 3 ? (p[2] + '-' + p[1] + '-' + p[0]) : String(iso);
+        }
+        function unfmt(txt) {
+            if (!txt) return '';
+            var p = String(txt).split('-');
+            return p.length === 3 ? (p[2] + '-' + p[1] + '-' + p[0]) : String(txt);
+        }
+        function convert(el) {
+            if (el.getAttribute('data-nl-date')) return;
+            el.setAttribute('data-nl-date', '1');
+            el.setAttribute('lang', 'nl');
+            el.setAttribute('data-iso', el.value || '');
+            el.type = 'text';
+            el.placeholder = PH;
+            el.autocomplete = 'off';
+            el.value = fmt(el.getAttribute('data-iso'));
+            el.addEventListener('focus', function () {
+                this.type = 'date';
+                this.value = this.getAttribute('data-iso') || '';
+            });
+            el.addEventListener('blur', function () {
+                this.setAttribute('data-iso', this.value || '');
+                this.type = 'text';
+                this.placeholder = PH;
+                this.value = fmt(this.getAttribute('data-iso'));
+            });
+        }
+        function scan(root) {
+            if (!root || !root.querySelectorAll) return;
+            if (root.tagName === 'INPUT' && root.type === 'date') convert(root);
+            var list = root.querySelectorAll('input[type="date"]');
+            for (var i = 0; i < list.length; i++) convert(list[i]);
+        }
+        function boot() { scan(document); }
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', boot);
+        } else { boot(); }
+        // Перед отправкой формы вернуть ISO-значения (сервер ждёт ГГГГ-ММ-ДД)
+        document.addEventListener('submit', function (e) {
+            var f = e.target;
+            if (!f.querySelectorAll) return;
+            var list = f.querySelectorAll('input[data-nl-date]');
+            for (var i = 0; i < list.length; i++) {
+                var el = list[i];
+                el.value = unfmt(el.value) || el.getAttribute('data-iso') || '';
+            }
+        }, true);
+    })();
+    </script>
+
 </body>
 </html>
