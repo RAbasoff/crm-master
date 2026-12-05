@@ -1,0 +1,134 @@
+ProMaster Server 2.20.3.05 — что внутри установщика
+====================================================
+Файл: ProMaster_Server_Setup_2.20.3.05.exe  (≈9,3 МБ)
+Дата: 05.12.2026
+Установка: C:\ProMasterServer (от имени администратора), порт 8080 открывается
+в брандмауэре автоматически, ярлык в меню «Пуск» + автозапуск с Windows.
+
+ВЕРСИЯ: третья группа поднята (2.20.2.05 → 2.20.3.05) — по правилу
+«файл обновления больше 5 Мб». Установчик весит ≈9,3 МБ.
+В релиз входит всё, что не было выпущено версией после 2.20.2.05:
+права планера, субботние дежурные, формат дат, нормы станков,
+ночная проверка и три фикса кнопки подписки на уведомления.
+
+ЧТО НОВОГО В ЭТОЙ ВЕРСИИ (подробно — в ЧТО_НОВОГО_2.20.3.05.txt):
+- Права планера (Lukas) — белый список «видит только открытое»:
+  «Machines» и «Overige apparaten» на просмотр (без раздела паролей),
+  «Klantorders» / «Werkvloer» / «Zo werkt het» с полным доступом,
+  «Storingsmeldingen» и «Onderhoudskalender» целиком. Всё остальное
+  скрыто и закрыто: склад, заказы, TWO, сообщения, чат, график,
+  отпуска, табель, отчёты, настройки, газ/электричество/вода, Moeskroen.
+  Защита сделана на четырёх уровнях: права группы, проверка ролей на
+  маршрутах, отдельный список разрешённых адресов и пункты меню
+  (включая нижнюю навигацию телефона).
+- В календаре ТО у субботних работ технической службы видно имя
+  дежурного механика (берётся из графика дежурств). Заодно исправлена
+  ошибка, из-за которой полосы ТО в субботу и воскресенье вообще не
+  рисовались.
+- Поля дат во всей программе (87 штук: заказы, заявки, склад, отпуска,
+  графики) теперь показывают нидерландский формат dd-mm-jjjj независимо
+  от языка браузера. Раньше при русском языке браузера подсказка была
+  «дд.мм.гггг». Нативный календарь при выборе даты сохранён.
+- Планер видит все события календаря ТО (месяцы переключаются) и полную
+  картину заявок Storingsmeldingen — как начальник техслужбы, — и может
+  создавать новые заявки.
+- Нормы производительности станков («Plan snelheid») в карточке станка:
+  единица kg/uur или st/uur, значения по паспортам производителей
+  (VEMAG, Seydelmann, CAVECO, ProSeal, Cretel, Henkelman, VWS, LOMA,
+  MHS, Ishida, RATIONAL, Günther, Rühle). Часы стадии считаются
+  автоматически: количество / норма.
+- Ночная проверка работает без PA Tasks: догон после 02:00 и тик
+  фонового цикла каждые 10 минут; смоук запускается настоящим Python
+  вместо uwsgi.
+- Кнопка включения уведомлений: честный статус отказа (красный при
+  блокировке уведомлений) и повтор подписки при ошибке.
+
+ПОРЯДОК ОБНОВЛЕНИЯ СУЩЕСТВУЮЩЕГО СЕРВЕРА:
+  1. Сделать резервную копию папки instance (база данных + ключи).
+     Например:  xcopy C:\ProMasterServer\instance C:\ProMasterServer_instance_backup /E /I
+  2. Запустить ProMaster_Server_Setup_2.20.3.05.exe и указать ТУ ЖЕ папку
+     C:\ProMasterServer (установщик не удаляет instance, static/uploads
+     и backups — только логи и кэш Python).
+  3. Перезапустить службу / ярлык ProMaster Server.
+  4. Проверить версию в нижней части левого меню — должно быть 2.20.3.05.
+  5. Проверить вход под пользователем и, при необходимости, права планера.
+
+ЧТО ВНУТРИ УСТАНОВЩИКА:
+  - программа (Python-приложение CRM «Мастерская» / Werkplaats);
+  - папка instance создаётся при первом запуске (база данных);
+  - static/uploads и backups создаются автоматически;
+  - install.bat, install_server.sh, update_from_github.bat,
+    README_SERVER.txt, .env.example;
+  - правило брандмауэра «ProMaster Server 8080» и автозапуск с Windows.
+
+ЧТО НЕ УДАЛЯЕТСЯ ПРИ ПЕРЕУСТАНОВКЕ:
+  instance (база данных), static/uploads (фото), backups (копии).
+  Удаляются только *.log и __pycache__.
+
+
+====================================================
+ProMaster Server 2.20.3.05 — what is inside the installer
+====================================================
+File: ProMaster_Server_Setup_2.20.3.05.exe  (≈9.3 MB)
+Date: 05.12.2026
+Installation: C:\ProMasterServer (as administrator); port 8080 is opened in
+the firewall automatically, a Start-menu shortcut and Windows autostart are created.
+
+VERSION: the third group was raised (2.20.2.05 → 2.20.3.05) — per the rule
+"the update file is over 5 MB". The installer is ≈9.3 MB.
+This release contains everything that was not shipped as a version after
+2.20.2.05: planner rights, Saturday duty mechanics, date format, machine
+rates, the nightly check and three notification opt-in button fixes.
+
+WHAT'S NEW IN THIS VERSION (details in ЧТО_НОВОГО_2.20.3.05.txt):
+- Planner rights (Lukas) — a "sees only what is opened" whitelist:
+  «Machines» and «Overige apparaten» view-only (without the passwords
+  section), «Klantorders» / «Werkvloer» / «Zo werkt het» with full access,
+  «Storingsmeldingen» and «Onderhoudskalender» in full. Everything else is
+  hidden and locked: warehouse, work orders, TWO, messages, chat, schedule,
+  holidays, time tracking, reports, settings, gas/electricity/water,
+  Moeskroen. Protection is applied on four levels: group permissions, role
+  checks on the routes, a separate list of allowed addresses and menu items
+  (including the phone bottom navigation).
+- The maintenance calendar shows the name of the mechanic on duty for
+  Saturday work of the technical service (taken from the duty roster). Also
+  fixed an error that prevented maintenance bars from being drawn on
+  Saturdays and Sundays at all.
+- Date fields across the program (87 of them: orders, faults, warehouse,
+  holidays, schedules) now show the Dutch format dd-mm-jjjj regardless of
+  the browser language. Previously the hint was «дд.мм.гггг» with a Russian
+  browser. The native date picker is preserved.
+- The planner sees all events in the maintenance calendar (months can be
+  switched) and the complete picture of Storingsmeldingen — like the head of
+  the technical service — and can create new reports.
+- Machine performance rates («Plan snelheid») on the machine card: unit
+  kg/uur or st/uur, values from manufacturer datasheets (VEMAG, Seydelmann,
+  CAVECO, ProSeal, Cretel, Henkelman, VWS, LOMA, MHS, Ishida, RATIONAL,
+  Günther, Rühle). Stage hours are calculated automatically: quantity / rate.
+- The nightly check runs without PA Tasks: catch-up after 02:00 and a
+  10-minute background cycle tick; the smoke test starts real Python instead
+  of uwsgi.
+- The notification opt-in button: honest refusal status (red when
+  notifications are blocked) and retrying the subscription on error.
+
+UPDATE ORDER FOR AN EXISTING SERVER:
+  1. Back up the instance folder (database + keys), e.g.
+     xcopy C:\ProMasterServer\instance C:\ProMasterServer_instance_backup /E /I
+  2. Run ProMaster_Server_Setup_2.20.3.05.exe and point it at the SAME folder
+     C:\ProMasterServer (the installer does not delete instance, static/uploads
+     or backups — only logs and the Python cache).
+  3. Restart the service / the ProMaster Server shortcut.
+  4. Check the version in the bottom of the left menu — it must read 2.20.3.05.
+  5. Check logging in as a user and, if needed, the planner rights.
+
+WHAT IS INSIDE THE INSTALLER:
+  - the program (the Python application CRM «Мастерская» / Werkplaats);
+  - the instance folder is created on first start (database);
+  - static/uploads and backups are created automatically;
+  - install.bat, install_server.sh, update_from_github.bat,
+    README_SERVER.txt, .env.example;
+  - the «ProMaster Server 8080» firewall rule and Windows autostart.
+
+WHAT IS NOT DELETED WHEN REINSTALLING:
+  instance (database), static/uploads (photos), backups (copies).
+  Only *.log and __pycache__ are removed.

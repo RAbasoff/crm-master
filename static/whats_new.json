@@ -332,5 +332,27 @@
       "De planner ziet alleen zijn eigen menu-onderdelen; toegang tot «Messlijpen» en «Overige apparaten» is beveiligd",
       "Handleiding voor de planner staat in het programma («📖 Zo werkt het») in het Nederlands, Russisch en Pools"
     ]
+  },
+  "2.20.3.05": {
+    "ru": [
+      "Права планера Lukas: он видит только свой набор разделов — «Станки» и «Другие устройства» на просмотр, «Klantorders» / «Werkvloer» / «Zo werkt het» с полным доступом, «Storingsmeldingen» и «Onderhoudskalender» целиком; склад, заказы, TWO, сообщения и остальное скрыто и закрыто, в том числе по прямым ссылкам",
+      "В календаре ТО у субботних работ технической службы видно имя дежурного механика",
+      "Поля дат во всей программе показывают нидерландский формат dd-mm-jjjj независимо от языка браузера; нативный календарь сохранён",
+      "Планер видит все события календаря ТО (месяцы переключаются) и полную картину заявок Storingsmeldingen с возможностью создавать новые",
+      "Нормы производительности станков («Plan snelheid») в карточке станка: единица kg/uur или st/uur, значения по паспортам производителей — часы стадии считаются автоматически (количество / норма)",
+      "Ночная проверка работает без PA Tasks: догон после 02:00 и тик фонового цикла каждые 10 минут; смоук запускается настоящим Python вместо uwsgi",
+      "Исправлено: полосы ТО в выходные дни не отображались — ошибка в обращении к графику дежурств",
+      "Исправлено: кнопка включения уведомлений — честный статус отказа и повтор подписки при ошибке"
+    ],
+    "nl": [
+      "De planner (Lukas) ziet alleen zijn eigen onderdelen — «Machines» en «Overige apparaten» alleen bekijken, «Klantorders» / «Werkvloer» / «Zo werkt het» volledig, «Storingsmeldingen» en «Onderhoudskalender» in hun geheel; magazijn, orders, TWO, berichten en de rest zijn verborgen en gesloten, ook via directe links",
+      "In het Onderhoudskalender staat bij zaterdagwerk van de technische dienst de naam van de monteur die die zaterdag werkt",
+      "Datumvelden tonen in de hele programma de Nederlandse notatie dd-mm-jjjj, ongeacht de taal van de browser; de eigen kalender blijft behouden",
+      "De planner ziet alle gebeurtenissen in het Onderhoudskalender (maanden wisselen) en het volledige overzicht van Storingsmeldingen, met de mogelijkheid nieuwe aan te maken",
+      "Normen voor machineproductie («Plan snelheid») in de machinekaart: eenheid kg/uur of st/uur, waarden uit de specificaties van de fabrikant — de uren van een fase worden automatisch berekend (aantal / norm)",
+      "Nachtcontrole werkt zonder PA Tasks: inhalen na 02:00 en een achtergrondcyclus van 10 minuten; de smoke-test start echte Python in plaats van uwsgi",
+      "Opgelost: TO-balken werden in weekenddagen niet getoond — fout in de raadpleging van het dienstrooster",
+      "Opgelost: de knop voor het inschakelen van meldingen — eerlijke weigeringsstatus en herhaling van het abonnement bij een fout"
+    ]
   }
 }

@@ -1,0 +1,24 @@
+ЧТО НОВОГО В ВЕРСИИ 2.20.3.05  (2026-12-05 23:05)
+============================================================
+
+• Права планера (Lukas): он видит только свой набор разделов — «Machines» и «Overige apparaten» в режиме просмотра, «Klantorders» / «Werkvloer» / «Zo werkt het» с полным доступом, «Storingsmeldingen» и «Onderhoudskalender» целиком. Склад, заказы, TWO, сообщения и остальное скрыто и закрыто — в том числе по прямым ссылкам
+• В календаре ТО у субботних работ технической службы видно имя дежурного механика
+• Поля дат во всей программе показывают нидерландский формат dd-mm-jjjj независимо от языка браузера; нативный календарь сохранён
+• Планер видит все события календаря ТО (месяцы переключаются) и полную картину заявок Storingsmeldingen с возможностью создавать новые
+• Нормы производительности станков («Plan snelheid») в карточке станка: единица kg/uur или st/uur, значения по паспортам производителей — часы стадии считаются автоматически (количество / норма)
+• Ночная проверка работает без PA Tasks: догон после 02:00 и тик фонового цикла каждые 10 минут; смоук запускается настоящим Python вместо uwsgi
+• Исправлено: полосы ТО в выходные дни не отображались — ошибка в обращении к графику дежурств
+• Исправлено: кнопка включения уведомлений — честный статус отказа (красный при блокировке) и повтор подписки при ошибке
+
+
+WHAT'S NEW IN VERSION 2.20.3.05  (2026-12-05 23:05)
+============================================================
+
+• Planner rights (Lukas): he only sees his own set of sections — «Machines» and «Overige apparaten» in view-only mode, «Klantorders» / «Werkvloer» / «Zo werkt het» with full access, «Storingsmeldingen» and «Onderhoudskalender» in full. Warehouse, work orders, TWO, messages and the rest are hidden and locked — including via direct links
+• In the maintenance calendar, Saturday work of the technical service shows the name of the mechanic on duty
+• Date fields across the program show the Dutch format dd-mm-jjjj regardless of the browser language; the native date picker is preserved
+• The planner sees all events in the maintenance calendar (months can be switched) and the complete picture of Storingsmeldingen, with the ability to create new ones
+• Machine performance rates («Plan snelheid») on the machine card: unit kg/uur or st/uur, values from manufacturer datasheets — stage hours are calculated automatically (quantity / rate)
+• Nightly check runs without PA Tasks: catch-up after 02:00 and a 10-minute background cycle tick; the smoke test starts real Python instead of uwsgi
+• Fixed: maintenance bars were not shown on weekend days — an error in reading the duty roster
+• Fixed: the notification opt-in button — honest refusal status (red when blocked) and retrying the subscription on error
