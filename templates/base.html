@@ -55,9 +55,11 @@
             <div class="sb-section" onclick="toggleSbGroup(this)">{{ _('Production') }} <span class="sb-arrow">▼</span></div>
             <div class="sb-group-items">
             <a href="/" class="sb-item {% if request.endpoint == 'index' %}active{% endif %}"><span class="sb-icon">🏠</span>{{ _('Dashboard') }}</a>
+            {% if not current_user.has_role('planner') %}
             <a href="/mobile" class="sb-item {% if request.endpoint == 'mobile.mobile_dashboard' %}active{% endif %}"><span class="sb-icon">📱</span>{{ _('Mobile') }}</a>
             {% if has_access('maintenance') %}
             <a href="/reminders" class="sb-item {% if request.endpoint == 'notifications.reminders' %}active{% endif %}" style="position:relative"><span class="sb-icon">🔔</span>{{ _('Reminders') }}{% if reminder_count > 0 %}<span style="position:absolute;right:10px;top:50%;transform:translateY(-50%);background:#e74c3c;color:white;font-size:9px;font-weight:700;padding:1px 6px;border-radius:10px;min-width:18px;text-align:center">{{ reminder_count }}</span>{% endif %}</a>
+            {% endif %}
             {% endif %}
             {% if has_access('floor') %}
             <a href="/floor" class="sb-item {% if request.endpoint == 'floor_plan' %}active{% endif %}"><span class="sb-icon">🏭</span>{{ _('Floor Plan') }}</a>
@@ -127,9 +129,11 @@
             <div class="sb-section" data-module="maint" onclick="toggleSbGroup(this)">📅 {{ _('Maint. Calendar') }} <span class="sb-arrow">▼</span></div>
             <div class="sb-group-items" data-module-items="maint">
             <a href="/maintenance-calendar" class="sb-item {% if 'maintenance_calendar' in (request.endpoint or '') %}active{% endif %}" style="padding-left:32px"><span class="sb-icon" style="font-size:14px">📅</span>{{ _('Maint. Calendar') }}</a>
+            {% if not current_user.has_role('planner') %}
             <a href="/maintenance-schedule" class="sb-item {% if 'maintenance_schedule' in (request.endpoint or '') %}active{% endif %}" style="padding-left:48px;font-size:12px"><span class="sb-icon" style="font-size:14px">⚙️</span>{{ _('Maint. Schedule') }}</a>
             <a href="/maintenance-plans" class="sb-item {% if 'maintenance_plan' in (request.endpoint or '') %}active{% endif %}" style="padding-left:48px;font-size:12px"><span class="sb-icon" style="font-size:14px">📋</span>{{ _('Maint. Plans') }}</a>
             <a href="/works-calendar" class="sb-item {% if 'works_calendar' in (request.endpoint or '') or 'work_event' in (request.endpoint or '') %}active{% endif %}" style="padding-left:48px;font-size:12px"><span class="sb-icon" style="font-size:14px">📆</span>{{ _('Current Works') }}</a>
+            {% endif %}
             </div>
             {% endif %}
             {% if has_access('equipment') %}
@@ -147,6 +151,7 @@
             {% endif %}
             </div>
             
+            {% if not current_user.has_role('planner') %}
             <div class="sb-section" onclick="toggleSbGroup(this)">{{ _('Communication') }} <span class="sb-arrow">▼</span></div>
             <div class="sb-group-items">
             <a href="/chat/" class="sb-item {% if 'chat' in (request.endpoint or '') %}active{% endif %}" style="position:relative"><span class="sb-icon">💬</span>{{ _('Chat') }}{% if chat_unread > 0 %}<span style="position:absolute;right:10px;top:50%;transform:translateY(-50%);background:#25d366;color:white;font-size:9px;font-weight:700;padding:1px 6px;border-radius:10px;min-width:18px;text-align:center">{{ chat_unread }}</span>{% endif %}</a>
@@ -155,6 +160,7 @@
             {% endif %}
             <a href="/notifications" class="sb-item {% if request.endpoint == 'notifications.notifications_list' %}active{% endif %}"><span class="sb-icon">🔔</span>{{ _('Notifications') }}</a>
             </div>
+            {% endif %}
             
             <div class="sb-section" onclick="toggleSbGroup(this)">{{ _('Staff') }} <span class="sb-arrow">▼</span></div>
             <div class="sb-group-items">
@@ -191,7 +197,7 @@
             {% endif %}
 
             {# СКЛАД — отдельный раздел (не внутри Business) #}
-            {% if not is_floor_user %}
+            {% if not is_floor_user and not current_user.has_role('planner') %}
             <div class="sb-section" data-module="warehouse" onclick="toggleSbGroup(this)">{{ _('Warehouse') }} <span class="sb-arrow">▼</span></div>
             <div class="sb-group-items" data-module-items="warehouse">
             <a href="/warehouse" class="sb-item {% if request.endpoint and 'warehouse' in request.endpoint and 'scan' not in (request.endpoint or '') %}active{% endif %}" style="padding-left:32px"><span class="sb-icon" style="font-size:14px">📦</span>{{ _('Warehouse') }}</a>
@@ -337,9 +343,15 @@
     <div class="bottom-nav">
         <div class="bottom-nav-inner">
             <a href="/" class="{% if request.endpoint == 'index' %}active{% endif %}"><span class="icon">🏠</span>{{ _('Home') }}</a>
+            {% if has_access('floor') %}
             <a href="/floor" class="{% if request.endpoint == 'floor_plan' %}active{% endif %}"><span class="icon">🏭</span>{{ _('Floor') }}</a>
+            {% endif %}
+            {% if has_access('faults', 'create') %}
             <a href="/faults/new" class=""><span class="icon" style="font-size:24px">➕</span>{{ _('Fault') }}</a>
+            {% endif %}
+            {% if has_access('warehouse') %}
             <a href="/warehouse" class="{% if 'warehouse' in (request.endpoint or '') %}active{% endif %}"><span class="icon">📦</span>{{ _('Stock') }}</a>
+            {% endif %}
             <a href="#" onclick="toggleSidebar();return false" class=""><span class="icon">☰</span>{{ _('Menu') }}</a>
         </div>
     </div>

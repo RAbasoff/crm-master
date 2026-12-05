@@ -17,7 +17,7 @@ from security import director_only
 from utils import resolve_user_id
 from utils import (role_required, safe_commit, safe_int, safe_float, safe_date,
                    create_notification, log_audit, log_system, save_uploaded_file,
-                   find_pdf_font, ensure_fpdf)
+                   find_pdf_font, ensure_fpdf, WORK_SHIFT_TYPES)
 
 from models import Equipment as _Eq, WeekendShift
 from sqlalchemy.orm import joinedload
@@ -35,6 +35,10 @@ from .plans import skip_weekend
 def maintenance_calendar():
     today = now_local().date()
     month = request.args.get('month', today.strftime('%Y-%m'))
+    # Планер (Lukas) видит только текущий месяц — правило владельца 2026-12-05:
+    # «Onderhoudskalender — просмотр только текущий месяц и квартальный».
+    if current_user.has_role('planner'):
+        month = today.strftime('%Y-%m')
     year, mon = map(int, month.split('-'))
     month_start = datetime(year, mon, 1).date()
     if mon == 12:
@@ -43,7 +47,8 @@ def maintenance_calendar():
         month_end = datetime(year, mon + 1, 1).date()
     
     # Get all parts with upcoming maintenance/replacement (eagerly load machine)
-    if current_user.has_role('admin', 'director', 'technician'):
+    # Планер тоже видит все машины (он строит план производства вокруг простоев).
+    if current_user.has_role('admin', 'director', 'technician', 'planner'):
         parts = MachinePart.query.options(joinedload(MachinePart.machine)).all()
     else:
         machine_ids = [m.id for m in current_user.assigned_machines]
@@ -469,18 +474,32 @@ def maintenance_calendar():
     eq_all = _Eq.query.all()
     equipment_unscheduled = [e for e in eq_all if not e.next_service_date]
 
-    # Дни выходные, где у кого-то из механиков отмечена работа (WeekendShift)
+    # Дни выходные, где у кого-то из механиков отмечена работа (WeekendShift).
+    # Правило владельца 2026-12-05: «если кто-то работает из технической службы
+    # в субботу — в календаре ТО должны стоять имена/имя механика».
+    # БЫЛО: WeekendShift.shift_date — такого поля нет (есть `date`), AttributeError
+    # молча глотался except-ом, поэтому weekend_work_days всегда был пуст.
     weekend_work_days = set()
+    weekend_workers = {}   # 'YYYY-MM-DD' -> [имя, ...] — дежурные механики
     try:
         _ws_from = month_start - timedelta(days=7)
         _ws_to = month_end + timedelta(days=7)
-        for ws in WeekendShift.query.filter(
-                WeekendShift.shift_date >= _ws_from,
-                WeekendShift.shift_date < _ws_to).all():
-            if ws.shift_date:
-                weekend_work_days.add(ws.shift_date.isoformat())
+        for ws in WeekendShift.query.options(joinedload(WeekendShift.user)).filter(
+                WeekendShift.date >= _ws_from,
+                WeekendShift.date < _ws_to).all():
+            if not ws.date:
+                continue
+            # Дежурством считаем только РАБОЧУЮ смену; off/sick/vacation — нет
+            if (ws.shift_type or '') not in WORK_SHIFT_TYPES:
+                continue
+            iso = ws.date.isoformat()
+            weekend_work_days.add(iso)
+            nm = (ws.user.name if ws.user else None) or '—'
+            bucket = weekend_workers.setdefault(iso, [])
+            if nm not in bucket:
+                bucket.append(nm)
     except Exception:
-        pass
+        traceback.print_exc()
 
     # Локализованное имя месяца («ноябрь 2026» / «november 2026») — для печати
     try:
@@ -496,6 +515,7 @@ def maintenance_calendar():
         timedelta=timedelta,
         month_name=month_name,
         weekend_work_days=weekend_work_days,
+        weekend_workers=weekend_workers,
         equipment_unscheduled=equipment_unscheduled)
 
 def _log_equipment_oh(plan, ev_d, user):
@@ -990,7 +1010,7 @@ def _yearly_to_chart(year):
 
 @bp.route('/maintenance/yearly-plan')
 @login_required
-@role_required('admin', 'director', 'technician', 'user', 'responsible')
+@role_required('admin', 'director', 'technician', 'user', 'responsible', 'planner')
 def maintenance_yearly_plan():
     """Квартальный график ТО на следующий год (по каждой машине)."""
     today = now_local().date()

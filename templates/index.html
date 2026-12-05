@@ -238,60 +238,84 @@
 {% endif %}
 
 {% else %}
+{% if has_access('orders') or has_access('faults') or has_access('warehouse') %}
 <div class="stats">
+    {% if has_access('orders') %}
     <a href="/orders" class="stat-card" style="border-left:4px solid #5b9cf6;text-decoration:none;color:inherit;cursor:pointer;display:block">
         <div class="stat-accent" style="background:#5b9cf6"></div>
         <div class="stat-icon">📋</div>
         <div class="number">{{ stats.opdrachten_actief }}</div>
         <div class="label">{{ _('Active Work Orders') }}</div>
     </a>
+    {% endif %}
+    {% if has_access('faults') %}
     <a href="/faults" class="stat-card {% if stats.faults_active > 0 %}warn{% else %}ok{% endif %}" style="border-left:4px solid {% if stats.faults_active > 0 %}#e74c3c{% else %}#27ae60{% endif %};text-decoration:none;color:inherit;cursor:pointer;display:block">
         <div class="stat-accent" style="background:{% if stats.faults_active > 0 %}#e74c3c{% else %}#27ae60{% endif %}"></div>
         <div class="stat-icon">{% if stats.faults_active > 0 %}⚠️{% else %}✅{% endif %}</div>
         <div class="number">{{ stats.faults_active }}</div>
         <div class="label">{{ _('Active Faults') }}</div>
     </a>
+    {% endif %}
+    {% if has_access('orders') %}
     <a href="/orders" class="stat-card" style="border-left:4px solid #f39c12;text-decoration:none;color:inherit;cursor:pointer;display:block">
         <div class="stat-accent" style="background:#f39c12"></div>
         <div class="stat-icon">📅</div>
         <div class="number">{{ stats.opdrachten_vandaag }}</div>
         <div class="label">{{ _('Today') }}</div>
     </a>
+    {% endif %}
+    {% if has_access('warehouse') %}
     <a href="/warehouse" class="stat-card {% if stats.voorraad_laag > 0 %}warn{% endif %}" style="border-left:4px solid {% if stats.voorraad_laag > 0 %}#e74c3c{% else %}#27ae60{% endif %};text-decoration:none;color:inherit;cursor:pointer;display:block">
         <div class="stat-accent" style="background:{% if stats.voorraad_laag > 0 %}#e74c3c{% else %}#27ae60{% endif %}"></div>
         <div class="stat-icon">📦</div>
         <div class="number">{{ stats.voorraad_laag }}</div>
         <div class="label">{{ _('Low Stock') }}</div>
     </a>
+    {% endif %}
 </div>
+{% endif %}
 
 <!-- Quick Actions -->
+{% if has_access('faults', 'create') or has_access('orders', 'create') or has_access('floor') or has_access('messages', 'create') or has_access('machines') or has_access('warehouse') %}
 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin-bottom:20px">
+    {% if has_access('faults', 'create') %}
     <a href="/faults/new" style="display:flex;flex-direction:column;align-items:center;gap:8px;padding:18px 12px;background:white;border-radius:14px;border:1px solid #e8ecf1;text-decoration:none;color:#333;transition:all 0.2s;box-shadow:0 1px 3px rgba(0,0,0,0.04)" onmouseover="this.style.transform='translateY(-2px)';this.style.boxShadow='0 4px 16px rgba(0,0,0,0.08)'" onmouseout="this.style.transform='';this.style.boxShadow='0 1px 3px rgba(0,0,0,0.04)'">
         <span style="font-size:28px">⚠️</span>
         <span style="font-size:12px;font-weight:600;text-align:center">{{ _('New Fault') }}</span>
     </a>
+    {% endif %}
+    {% if has_access('orders', 'create') %}
     <a href="/orders/new" style="display:flex;flex-direction:column;align-items:center;gap:8px;padding:18px 12px;background:white;border-radius:14px;border:1px solid #e8ecf1;text-decoration:none;color:#333;transition:all 0.2s;box-shadow:0 1px 3px rgba(0,0,0,0.04)" onmouseover="this.style.transform='translateY(-2px)';this.style.boxShadow='0 4px 16px rgba(0,0,0,0.08)'" onmouseout="this.style.transform='';this.style.boxShadow='0 1px 3px rgba(0,0,0,0.04)'">
         <span style="font-size:28px">📋</span>
         <span style="font-size:12px;font-weight:600;text-align:center">{{ _('New Order') }}</span>
     </a>
+    {% endif %}
+    {% if has_access('floor') %}
     <a href="/floor" style="display:flex;flex-direction:column;align-items:center;gap:8px;padding:18px 12px;background:white;border-radius:14px;border:1px solid #e8ecf1;text-decoration:none;color:#333;transition:all 0.2s;box-shadow:0 1px 3px rgba(0,0,0,0.04)" onmouseover="this.style.transform='translateY(-2px)';this.style.boxShadow='0 4px 16px rgba(0,0,0,0.08)'" onmouseout="this.style.transform='';this.style.boxShadow='0 1px 3px rgba(0,0,0,0.04)'">
         <span style="font-size:28px">🏭</span>
         <span style="font-size:12px;font-weight:600;text-align:center">{{ _('Floor Plan') }}</span>
     </a>
+    {% endif %}
+    {% if has_access('messages', 'create') %}
     <a href="/messages/new" style="display:flex;flex-direction:column;align-items:center;gap:8px;padding:18px 12px;background:white;border-radius:14px;border:1px solid #e8ecf1;text-decoration:none;color:#333;transition:all 0.2s;box-shadow:0 1px 3px rgba(0,0,0,0.04)" onmouseover="this.style.transform='translateY(-2px)';this.style.boxShadow='0 4px 16px rgba(0,0,0,0.08)'" onmouseout="this.style.transform='';this.style.boxShadow='0 1px 3px rgba(0,0,0,0.04)'">
         <span style="font-size:28px">💬</span>
         <span style="font-size:12px;font-weight:600;text-align:center">{{ _('New Message') }}</span>
     </a>
+    {% endif %}
+    {% if has_access('machines') %}
     <a href="/machines" style="display:flex;flex-direction:column;align-items:center;gap:8px;padding:18px 12px;background:white;border-radius:14px;border:1px solid #e8ecf1;text-decoration:none;color:#333;transition:all 0.2s;box-shadow:0 1px 3px rgba(0,0,0,0.04)" onmouseover="this.style.transform='translateY(-2px)';this.style.boxShadow='0 4px 16px rgba(0,0,0,0.08)'" onmouseout="this.style.transform='';this.style.boxShadow='0 1px 3px rgba(0,0,0,0.04)'">
         <span style="font-size:28px">⚙️</span>
         <span style="font-size:12px;font-weight:600;text-align:center">{{ _('Machines') }}</span>
     </a>
+    {% endif %}
+    {% if has_access('warehouse') %}
     <a href="/warehouse" style="display:flex;flex-direction:column;align-items:center;gap:8px;padding:18px 12px;background:white;border-radius:14px;border:1px solid #e8ecf1;text-decoration:none;color:#333;transition:all 0.2s;box-shadow:0 1px 3px rgba(0,0,0,0.04)" onmouseover="this.style.transform='translateY(-2px)';this.style.boxShadow='0 4px 16px rgba(0,0,0,0.08)'" onmouseout="this.style.transform='';this.style.boxShadow='0 1px 3px rgba(0,0,0,0.04)'">
         <span style="font-size:28px">📦</span>
         <span style="font-size:12px;font-weight:600;text-align:center">{{ _('Warehouse') }}</span>
     </a>
+    {% endif %}
 </div>
+{% endif %}
 {% endif %}
 
 <!-- Fault & Machine Statistics -->
@@ -461,6 +485,7 @@
 <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:20px" class="dashboard-grid">
     
     <!-- Recent Faults -->
+    {% if has_access('faults') %}
     <div class="card" style="grid-column:{% if recent_faults and recent_orders %}1{% else %}1 / -1{% endif %};order:1" data-order="1">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px">
             <h2 style="margin:0;font-size:15px">⚠️ {{ _('Recent Faults') }}</h2>
@@ -488,9 +513,10 @@
         </div>
         {% endif %}
     </div>
-    
+    {% endif %}
+
     <!-- Recent Work Orders -->
-    {% if not (current_user.has_role('technician') or current_user.worker_profile) %}
+    {% if has_access('orders') and not (current_user.has_role('technician') or current_user.worker_profile) %}
 <div class="card" style="grid-column:{% if recent_faults and recent_orders %}2{% else %}1 / -1{% endif %};order:2" data-order="2">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px">
             <h2 style="margin:0;font-size:15px">📋 {{ _('Recent Orders') }}</h2>
@@ -549,8 +575,8 @@
 </div>
 {% endif %}
 
+{% if low_stock and has_access('warehouse') and not is_floor_user and not (current_user.has_role('technician') or current_user.worker_profile) %}
 <!-- Low Stock Alert -->
-{% if low_stock and not is_floor_user and not (current_user.has_role('technician') or current_user.worker_profile) %}
 <div class="card" style="border-left:4px solid #e74c3c;margin-bottom:20px">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px">
         <h2 style="margin:0;font-size:15px;color:#e74c3c">📦 {{ _('Low Stock Alert') }}</h2>
@@ -574,6 +600,7 @@
 {% endif %}
 
 <!-- System Info Footer -->
+{% if not current_user.has_role('planner') %}
 <div class="card" style="background:linear-gradient(135deg,#f8f9fc,#f0f2f5);border:none">
     <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:16px">
         <div style="display:flex;align-items:center;gap:12px">
@@ -595,6 +622,7 @@
         </div>
     </div>
 </div>
+{% endif %}
 
 <style>
 @media (max-width: 768px) {

@@ -98,6 +98,16 @@ def faults_list():
         ))
     if current_user.has_role('admin', 'director'):
         q = base
+    elif current_user.has_role('planner'):
+        # Планер (Lukas) видит заявки ТОЛЬКО текущего месяца — правило
+        # владельца 2026-12-05: «Storingen — просмотр текущего месяца».
+        _m_start = now_local().date().replace(day=1)
+        if _m_start.month == 12:
+            _m_end = _m_start.replace(year=_m_start.year + 1, month=1)
+        else:
+            _m_end = _m_start.replace(month=_m_start.month + 1)
+        q = base.filter(FaultReport.created_at >= datetime.combine(_m_start, datetime.min.time()),
+                        FaultReport.created_at < datetime.combine(_m_end, datetime.min.time()))
     elif current_user.has_role('technician'):
         # Механик видит ВСЕ незакрытые заявки (открытые, в работе, решённые до
         # закрытия) + свои собственные в любом статусе.

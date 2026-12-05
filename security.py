@@ -389,3 +389,80 @@ def enforce_floor_access():
             return None
     flash(_('Access denied. Insufficient rights.'), 'error')
     return redirect(url_for('floor_plan'))
+
+# ── Планер (Lukas) ─────────────────────────────────────────────
+# Правило владельца 2026-12-05: «он должен видеть только то, что для него
+# открыто». Белый список ровно по спецификации:
+#   Станки (просмотр, БЕЗ раздела Пароли), Другие устройства (просмотр),
+#   Planning / Klantorders / Werkvloer / Zo werkt het (полный доступ),
+#   Storingen (просмотр текущего месяца + создание),
+#   Onderhoudskalender (текущий месяц + квартальный план).
+# Всё остальное — и в меню, и по прямому URL — закрыто.
+
+PLANNER_ALLOWED_ENDPOINTS = {
+    # каркас приложения
+    'index', 'profile', 'change_password', 'logout', 'set_language',
+    'work_hours_block', 'license_page', 'favicon', 'automation_check',
+    # Станки — только просмотр
+    'machines.machines_list', 'machines.machine_detail', 'machines.machine_timeline',
+    'machines.machine_scan_page', 'machines.machine_qr', 'machines.machines_map_3d',
+    'machines.machine_parts',
+    # Другие устройства — только просмотр
+    'assets.assets_list', 'assets.assets_detail',
+    # Storingen — просмотр + создание
+    'faults.faults_list', 'faults.fault_new', 'faults.fault_detail',
+    # Onderhoudskalender — текущий месяц + квартальный план (+ печать в PDF)
+    'maintenance.maintenance_calendar', 'maintenance.maintenance_calendar_export',
+    'maintenance.maintenance_yearly_plan',
+    # собственные уведомления (счётчик в шапке), без модуля Communicatie
+    'notifications.notifications_unread', 'notifications.notification_read',
+    # служебные API, которые зовут страницы выше
+    'api.api_version', 'api.api_translate', 'api.api_machines_search',
+    'api.api_machines_catalog', 'api.api_machine_faults', 'api.api_machines_faults_batch',
+    'api.machine_qr', 'api.machine_barcode',
+}
+
+PLANNER_ALLOWED_PREFIXES = (
+    'planning.', 'planning_orders.',   # модуль Planning — полный доступ
+    'push_api.',                        # кнопка подписки на уведомления
+    'offline.',                         # офлайн-CSRF/статус
+)
+
+PLANNER_ALLOWED_PATHS = (
+    '/profile', '/change-password', '/logout', '/set-language',
+    '/work-hours-block', '/license', '/favicon.ico',
+)
+
+
+def enforce_planner_access():
+    """Запрет всего, что не в белом списке планера (Lukas).
+
+    Вызывается из before_request ПОСЛЕ enforce_floor_access. Планер не
+    является ни механиком, ни цеховым, поэтому до этого не был ничем
+    ограничен — по прямому URL открывались склад, заказы, TWO, отчёты
+    (урок сессии 2026-11-29: menu и route access могут расходиться в обе
+    стороны).
+    """
+    if not current_user.is_authenticated:
+        return None
+    if not getattr(current_user, 'has_role', None):
+        return None
+    if not current_user.has_role('planner'):
+        return None
+    # Админ «под пользователем» — всегда может вернуться
+    from flask import session
+    if session.get('impersonate_admin_id'):
+        return None
+    endpoint = getattr(request, 'endpoint', None) or ''
+    path = getattr(request, 'path', '') or ''
+    if endpoint in PLANNER_ALLOWED_ENDPOINTS:
+        return None
+    if endpoint and any(endpoint.startswith(p) for p in PLANNER_ALLOWED_PREFIXES):
+        return None
+    if path == '/' or path.startswith('/static'):
+        return None
+    for p in PLANNER_ALLOWED_PATHS:
+        if path == p or path.startswith(p + '/'):
+            return None
+    flash(_('Access denied. Insufficient rights.'), 'error')
+    return redirect(url_for('index'))

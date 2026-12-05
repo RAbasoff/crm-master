@@ -71,7 +71,7 @@ from utils import (get_belgian_holidays, role_required, user_has_section_access,
                    check_tool_wear_notifications, safe_commit, add_work_report,
                    safe_int, safe_float, safe_date, find_pdf_font, ensure_fpdf,
                    is_user_at_work, user_schedule_restricted)
-from security import enforce_mechanic_access, is_mechanic, is_floor_user, enforce_floor_access, filter_machines_for_user, get_user_section_ids
+from security import enforce_mechanic_access, is_mechanic, is_floor_user, enforce_floor_access, enforce_planner_access, filter_machines_for_user, get_user_section_ids
 
 # ============================================================
 # APP CONFIG
@@ -1028,6 +1028,9 @@ def before_request():
         if denied is not None:
             return denied
         denied = enforce_floor_access()
+        if denied is not None:
+            return denied
+        denied = enforce_planner_access()
         if denied is not None:
             return denied
         # Сверка времени с сервером: 03:00 и каждые 6 часов (Europe/Brussels, DST авто)

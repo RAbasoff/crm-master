@@ -38,8 +38,10 @@
         <span style="font-weight:600;font-size:16px;min-width:140px;text-align:center">{{ month_name }}</span>
         <a href="/maintenance-calendar?month={{ next_month }}" class="btn btn-sm" style="background:#eee">▶</a>
         <a href="/maintenance-calendar" class="btn btn-sm" style="background:#eee">{{ _('Today') }}</a>
+        {% if not current_user.has_role('planner') %}
         <a href="/maintenance-plans" class="btn btn-sm" style="background:#9b59b6;color:white">📋 {{ _('Plans') }}</a>
         <a href="/works-calendar" class="btn btn-sm" style="background:#16a085;color:white">📆 {{ _('Current Works') }}</a>
+        {% endif %}
         <a href="/maintenance/yearly-plan" class="btn btn-sm" style="background:#e67e22;color:white">🗓️ {{ _('Quarterly TO plan') }}
         {% if current_user.has_role('admin', 'director', 'technician') %}
         <a href="/maintenance-plans/new" class="btn btn-sm" style="background:#27ae60;color:white">+ {{ _('New Plan') }}</a>
@@ -155,12 +157,22 @@
                             <div style="font-size:12px;font-weight:600;color:{% if cell_date.val == today %}#3498db{% elif dow >= 5 %}#e74c3c{% else %}#333{% endif %};margin-bottom:4px">
                                 {{ ns.day }}
                             </div>
+                            {# Дежурные механики ТС в выходной (WeekendShift) — правило владельца 2026-12-05 #}
+                            {% if is_we and weekend_workers is defined and day_s in weekend_workers %}
+                            <div title="{{ _('Working Saturday') }}: {{ weekend_workers[day_s]|join(', ') }}"
+                                 style="font-size:9px;font-weight:700;color:#1e8449;background:#eafaf1;border:1px solid #a9dfbf;border-radius:3px;padding:1px 3px;margin-bottom:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
+                                🔧 {{ weekend_workers[day_s]|join(', ') }}
+                            </div>
+                            {% endif %}
                             {% for ev in day_events %}
                             {% set is_done = ev.done if ev.done is defined else False %}
                             {% set ev_status = ev.status if ev.status is defined else '' %}
                             {% set is_cont = (ev.type == 'plan' and ev.window_start and ev.window_start < day_s) %}
                             {# Правильные ссылки: plan → план, equipment → /assets (Equipment), equipment_mro → /equipment (MRO), иначе машина #}
-                            {% if ev.type == 'plan' and ev.plan_id %}
+                            {# Планеру модуль Onderhoudsplannen закрыт — ссылки на план не даём #}
+                            {% if ev.type == 'plan' and ev.plan_id and current_user.has_role('planner') %}
+                                {% set ev_href = '#' %}
+                            {% elif ev.type == 'plan' and ev.plan_id %}
                                 {% set ev_href = '/maintenance-plans/' ~ ev.plan_id %}
                             {% elif ev.type == 'equipment' and ev.equipment_id %}
                                 {% set ev_href = '/assets/' ~ ev.equipment_id %}
@@ -263,7 +275,9 @@
         <tr><th>{{ _('Date') }}</th><th>{{ _('Machine') }}</th><th>{{ _('Part') }}</th><th>{{ _('Type') }}</th><th>{{ _('Status') }}</th><th></th></tr>
         {% for ev in events %}
         {% set is_done = ev.done if ev.done is defined else False %}
-        {% if ev.type == 'plan' and ev.plan_id %}
+        {% if ev.type == 'plan' and ev.plan_id and current_user.has_role('planner') %}
+            {% set ev_href = '#' %}
+        {% elif ev.type == 'plan' and ev.plan_id %}
             {% set ev_href = '/maintenance-plans/' ~ ev.plan_id %}
         {% elif ev.type == 'equipment' and ev.equipment_id %}
             {% set ev_href = '/assets/' ~ ev.equipment_id %}

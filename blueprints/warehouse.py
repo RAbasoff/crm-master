@@ -59,7 +59,7 @@ def _filter_groups(q):
 
 @bp.route('/groups')
 @login_required
-@role_required('admin', 'director', 'planner', 'technician')
+@role_required('admin', 'director', 'technician')
 def warehouse_groups():
     groups = _filter_groups(WarehouseGroup.query.order_by(WarehouseGroup.name)).all()
     manufacturers = [m[0] for m in db.session.query(Machine.manufacturer).distinct().all() if m[0]]
@@ -178,7 +178,7 @@ def warehouse_qr():
 
 @bp.route('/')
 @login_required
-@role_required('admin', 'director', 'planner', 'technician')
+@role_required('admin', 'director', 'technician')
 def warehouse_list():
     page = request.args.get('page', 1, type=int)
     cat = request.args.get('categorie', '')
@@ -438,7 +438,7 @@ def warehouse_move(item_id):
 
 @bp.route('/movements')
 @login_required
-@role_required('admin', 'director', 'planner', 'technician')
+@role_required('admin', 'director', 'technician')
 def warehouse_movements():
     item_id = request.args.get('item', '')
     move_type = request.args.get('type', '')
@@ -609,7 +609,7 @@ def warehouse_price_add(item_id):
 
 @bp.route('/report')
 @login_required
-@role_required('admin', 'director', 'planner', 'technician')
+@role_required('admin', 'director', 'technician')
 def warehouse_search_report():
     from sqlalchemy import func, and_, or_
     q_text = request.args.get('q', '').strip()

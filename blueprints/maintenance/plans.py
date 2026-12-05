@@ -33,6 +33,11 @@ except Exception:
 @bp.route('/maintenance-plans')
 @login_required
 def maintenance_plans_list():
+    # Планер (Lukas) не должен видеть Onderhoudsplannen — правило владельца
+    # 2026-12-05 («Onderhoudsplanning, Onderhoudsplannen, Current Works — не доступны»).
+    if current_user.has_role('planner'):
+        flash(_('Access denied. Insufficient rights.'), 'error')
+        return redirect(url_for('index'))
     if current_user.has_role('admin', 'director', 'technician'):
         plans = MaintenancePlan.query.order_by(MaintenancePlan.planned_start.desc()).all()
     else:
@@ -198,6 +203,10 @@ def maintenance_plan_new():
 @bp.route('/maintenance-plans/<int:plan_id>')
 @login_required
 def maintenance_plan_detail(plan_id):
+    # Планер: модуль Onderhoudsplannen закрыт целиком (см. maintenance_plans_list).
+    if current_user.has_role('planner'):
+        flash(_('Access denied. Insufficient rights.'), 'error')
+        return redirect(url_for('index'))
     p = MaintenancePlan.query.get_or_404(plan_id)
     return render_template('maintenance_plan_detail.html', plan=p)
 
@@ -341,6 +350,9 @@ def maintenance_plan_delete(plan_id):
 @bp.route('/api/maintenance/plans')
 @login_required
 def api_maintenance_plans():
+    # Планеру модуль Onderhoudsplannen не доступен — и по API тоже.
+    if current_user.has_role('planner'):
+        return jsonify([])
     today = now_local().date()
     month = request.args.get('month', today.strftime('%Y-%m'))
     year, mon = map(int, month.split('-'))
