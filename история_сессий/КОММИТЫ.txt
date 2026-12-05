@@ -599,3 +599,23 @@ b3e7214 — 2026-12-01 — Кнопка подписки: сохранять с�
   (permission denied, нет PushManager, iOS вне PWA) / оранжевый ↻
   при прочей ошибке. Раньше при отказе кнопка оставалась оранжевой без
   обратной связи. Задеплоено на PA.
+
+0c4606b — 2026-12-05 — Права планера Lukas (белый список) + имена дежурных механиков в календаре ТО
+  Права планера Lukas — «он должен видеть только то, что для него открыто».
+  GroupPermission группы Planning: 5 секций вместо 10 (machines/assets/
+  maintenance/dashboard — просмотр, faults — просмотр+создание).
+  enforce_planner_access() в security.py + allowlist по endpoint/пути, вызов в
+  before_request — закрывает прямые URL (склад, заказы, TWO, сообщения, чат,
+  график, отчёты, настройки). warehouse.py: planner убран из 4 role_required;
+  assets.py: просмотр для planner; maintenance/plans.py: Onderhoudsplannen
+  закрыт (list/detail/api); maintenance/calendar.py: только текущий месяц +
+  квартальный план; faults/crud.py: только текущий месяц + создание.
+  UI: sidebar, дашборд и нижняя мобильная навигация под has_access — в
+  bottom-nav были неограниченные /floor и /warehouse (четвёртая поверхность
+  доступа рядом с GroupPermission / role_required / sidebar).
+  Календарь ТО — имена дежурных в субботу: починен WeekendShift.shift_date →
+  date (AttributeError молча глотался except-ом, weekend_work_days всегда был
+  пуст и полосы ТО в выходные не рисовались); weekend_workers + бейдж с именем
+  механика с рабочей сменой в ячейке дня.
+  Проверено: 37/37 маршрутов под Lukas (13 OPEN / 24 CLOSED), 0 утечек в
+  дашборде и меню, матрица прав остальных ролей не изменилась.
