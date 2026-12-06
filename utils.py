@@ -252,6 +252,71 @@ def get_active_schedule(user_id):
     return WorkSchedule.query.filter_by(user_id=user_id, is_active=True).first()
 
 
+def rotation_week_slot(date):
+    """Номер недели ротации: 1 (нечётная ISO-неделя) или 2 (чётная)."""
+    if date is None:
+        return None
+    try:
+        iso = date.isocalendar()
+        return 1 if (iso[1] % 2 == 1) else 2
+    except Exception:
+        return None
+
+
+def get_rotation_shift_code(user_id, date):
+    """Код смены по двухнедельной ротации WorkSchedule (или None).
+
+    Неделя 1 (нечётная ISO) → rotation_w1, неделя 2 (чётная) → rotation_w2.
+    """
+    if date is None:
+        return None
+    sched = get_active_schedule(user_id)
+    if not sched:
+        return None
+    slot = rotation_week_slot(date)
+    if slot == 1:
+        return (sched.rotation_w1 or '').strip() or None
+    if slot == 2:
+        return (sched.rotation_w2 or '').strip() or None
+    return None
+
+
+def get_effective_shift(user_id, date):
+    """Итоговая смена на дату: явная отметка > ротация > None (график по умолчанию).
+
+    Возвращает dict {code, name, start, end, break_minutes, color, source}
+    либо None, если смена не определена.
+    """
+    shift = get_day_shift(user_id, date)
+    if shift and shift.shift_type in OFF_SHIFT_TYPES:
+        return None
+    code = None
+    source = None
+    if shift and is_working_shift_type(shift.shift_type):
+        code = shift.shift_type
+        source = 'mark'
+    else:
+        code = get_rotation_shift_code(user_id, date)
+        if code and is_working_shift_type(code):
+            source = 'rotation'
+        else:
+            code = None
+    if not code:
+        return None
+    sdef = get_shift_definition(code)
+    if not sdef:
+        return None
+    return {
+        'code': code,
+        'name': sdef.name,
+        'start': sdef.start,
+        'end': sdef.end,
+        'break_minutes': sdef.break_minutes or 60,
+        'color': sdef.color or '#27ae60',
+        'source': source,
+    }
+
+
 def is_work_date(user_id, date):
     """True, если дата — рабочая для пользователя.
 
@@ -279,8 +344,8 @@ def is_work_date(user_id, date):
 def get_work_hours(user_id, date=None):
     """(start, end) времени работы на дату; None, если день не рабочий.
 
-    Назначенная смена (шаблон shift_definition / SHIFT_PRESETS) задаёт
-    интервал напрямую; иначе берётся график пользователя (± morning/afternoon).
+    Приоритет: явная отметка смены → двухнедельная ротация → график
+    пользователя (± morning/afternoon).
     """
     if date is None:
         date = now_local().date()
@@ -292,6 +357,11 @@ def get_work_hours(user_id, date=None):
     default_end = _parse_hhmm('17:00', now_local().replace(hour=17, minute=0).time())
     if shift:
         sdef = get_shift_definition(shift.shift_type)
+        if sdef is not None:
+            return _parse_hhmm(sdef.start, default_start), _parse_hhmm(sdef.end, default_end)
+    rot_code = get_rotation_shift_code(user_id, date)
+    if rot_code:
+        sdef = get_shift_definition(rot_code)
         if sdef is not None:
             return _parse_hhmm(sdef.start, default_start), _parse_hhmm(sdef.end, default_end)
     start = _parse_hhmm(schedule.shift_start, default_start) if schedule else default_start

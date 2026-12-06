@@ -314,6 +314,8 @@ def ensure_schema():
             is_active BOOLEAN DEFAULT 1,
             created_at DATETIME
         )"""),
+        ("work_schedule.rotation_w1", "ALTER TABLE work_schedule ADD COLUMN rotation_w1 VARCHAR(20) DEFAULT ''"),
+        ("work_schedule.rotation_w2", "ALTER TABLE work_schedule ADD COLUMN rotation_w2 VARCHAR(20) DEFAULT ''"),
         ("fault_status_history", "CREATE TABLE IF NOT EXISTS fault_status_history (id INTEGER PRIMARY KEY, fault_id INTEGER REFERENCES fault_report(id) NOT NULL, old_status VARCHAR(20), new_status VARCHAR(20) NOT NULL, reason TEXT, changed_by INTEGER REFERENCES user(id), changed_at DATETIME)"),
         ("fault_report.pause_reason", "ALTER TABLE fault_report ADD COLUMN pause_reason VARCHAR(40)"),
         ("fault_report.pause_comment", "ALTER TABLE fault_report ADD COLUMN pause_comment TEXT"),

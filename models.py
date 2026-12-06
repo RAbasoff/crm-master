@@ -1390,6 +1390,10 @@ class WorkSchedule(db.Model):
     shift_end = db.Column(db.String(5), nullable=False)
     break_minutes = db.Column(db.Integer, default=60)
     work_days = db.Column(db.String(20), default='1,2,3,4,5')
+    # Двухнедельная ротация: код смены на нечётную (1) и чётную (2) неделю ISO.
+    # Пусто — без ротации, действует обычный график.
+    rotation_w1 = db.Column(db.String(20), default='')
+    rotation_w2 = db.Column(db.String(20), default='')
     is_active = db.Column(db.Boolean, default=True)
     user = db.relationship('User', backref='schedules')
 

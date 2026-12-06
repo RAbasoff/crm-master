@@ -15,7 +15,8 @@ from utils import (get_belgian_holidays, role_required, safe_commit, safe_int,
                    log_audit, WORK_SHIFT_TYPES, OFF_SHIFT_TYPES, get_day_shift,
                    SHIFT_PRESETS, SHIFT_PRESET_ORDER,
                    list_shift_definitions, get_shift_definition,
-                   is_working_shift_type, ensure_builtin_shift_definitions)
+                   is_working_shift_type, ensure_builtin_shift_definitions,
+                   rotation_week_slot, get_rotation_shift_code, get_effective_shift)
 from security import director_only
 
 bp = Blueprint('schedule', __name__)
@@ -128,6 +129,190 @@ def _absence_periods(users, first_day, last_day):
     names = {u.id: _name(u) for u in users}
     return _build_absence_periods(
         [(uid, d, st) for (uid, d), st in marks.items()], names, first_day, last_day)
+
+
+def _parse_hhmm(value, fallback=None):
+    if not value:
+        return fallback
+    try:
+        return datetime.strptime(str(value).strip(), '%H:%M').time()
+    except (ValueError, TypeError):
+        return fallback
+
+
+def _shift_duration_hours(start_str, end_str, break_minutes=0):
+    """Рабочие часы смены: (конец − начало − перерыв). Ночная смена — через полночь."""
+    start = _parse_hhmm(start_str)
+    end = _parse_hhmm(end_str)
+    if not start or not end:
+        return 0.0
+    start_m = start.hour * 60 + start.minute
+    end_m = end.hour * 60 + end.minute
+    if end_m <= start_m:
+        end_m += 24 * 60
+    br = int(break_minutes or 0)
+    return max(0.0, round((end_m - start_m - br) / 60.0, 2))
+
+
+def _user_display_name(u):
+    if u.display_name or u.username:
+        return u.display_name or u.username
+    profs = u.worker_profile or []
+    return (profs[0].naam if profs else '') or '?'
+
+
+# Код «просто рабочий день» по WorkSchedule, без именованной смены
+DEFAULT_WORK_CODE = 'work'
+
+
+def _hours_summary(users, days, effective, shift_map, user_schedules):
+    """Сводка часов и дней по сменам за месяц (под графиком).
+
+    Источник часов: итоговая смена (effective) → рабочий день по WorkSchedule.
+    Отсутствия (off/sick/dayoff/vacation) считаются днями, без часов.
+    """
+    def _hours_for_code(code, sdef, sched):
+        if sdef:
+            return _shift_duration_hours(sdef['start'], sdef['end'], sdef.get('break_minutes') or 0)
+        if sched:
+            return _shift_duration_hours(sched.shift_start, sched.shift_end, sched.break_minutes or 0)
+        return 0.0
+
+    shift_cols = []
+    seen_codes = set()
+    for sdef in (list_shift_definitions() or []):
+        code = getattr(sdef, 'code', None)
+        if not code or code in seen_codes:
+            continue
+        seen_codes.add(code)
+        shift_cols.append({
+            'code': code,
+            'name': sdef.name,
+            'color': sdef.color or '#27ae60',
+            'start': sdef.start,
+            'end': sdef.end,
+        })
+    if DEFAULT_WORK_CODE not in seen_codes:
+        shift_cols.append({
+            'code': DEFAULT_WORK_CODE,
+            'name': _('Work'),
+            'color': '#27ae60',
+            'start': '',
+            'end': '',
+        })
+
+    absence_defs = [
+        ('off', _('Off'), '#e74c3c'),
+        ('sick', _('Sick'), '#f39c12'),
+        ('dayoff', _('Day off'), '#16a085'),
+        ('vacation', _('Vacation'), '#8e44ad'),
+    ]
+
+    rows = []
+    totals_hours = {c['code']: 0.0 for c in shift_cols}
+    totals_days = {c['code']: 0 for c in shift_cols}
+    totals_absence = {code: 0 for code, _n, _c in absence_defs}
+    grand_hours = 0.0
+    grand_days = 0
+
+    for u in users:
+        sched = user_schedules.get(u.id)
+        hours_by = {c['code']: 0.0 for c in shift_cols}
+        days_by = {c['code']: 0 for c in shift_cols}
+        absence_by = {code: 0 for code, _n, _c in absence_defs}
+        total_hours = 0.0
+        total_days = 0
+
+        for d in days:
+            date = d['date']
+            mark = shift_map.get((u.id, date))
+            mark_type = mark.shift_type if mark else ''
+
+            if mark_type in OFF_SHIFT_TYPES:
+                if mark_type in absence_by:
+                    absence_by[mark_type] += 1
+                continue
+
+            eff = effective.get((u.id, date))
+            if eff:
+                code = eff.get('code') or DEFAULT_WORK_CODE
+                if code not in hours_by:
+                    hours_by[code] = 0.0
+                    days_by[code] = 0
+                    totals_hours.setdefault(code, 0.0)
+                    totals_days.setdefault(code, 0)
+                h = _hours_for_code(code, eff, None)
+                hours_by[code] += h
+                days_by[code] += 1
+                total_hours += h
+                total_days += 1
+                continue
+
+            if mark_type and is_working_shift_type(mark_type):
+                sdef = get_shift_definition(mark_type)
+                payload = None
+                if sdef is not None:
+                    payload = {
+                        'start': sdef.start,
+                        'end': sdef.end,
+                        'break_minutes': sdef.break_minutes or 60,
+                    }
+                code = (sdef.code if sdef is not None else mark_type) or DEFAULT_WORK_CODE
+                if code not in hours_by:
+                    hours_by[code] = 0.0
+                    days_by[code] = 0
+                    totals_hours.setdefault(code, 0.0)
+                    totals_days.setdefault(code, 0)
+                h = _hours_for_code(code, payload, None)
+                hours_by[code] += h
+                days_by[code] += 1
+                total_hours += h
+                total_days += 1
+                continue
+
+            is_workday = (
+                sched
+                and not d['is_holiday']
+                and (d['weekday'] + 1) in [
+                    int(x) for x in str(sched.work_days or '1,2,3,4,5').split(',')
+                    if x.strip().isdigit()
+                ]
+            )
+            if is_workday:
+                h = _hours_for_code(DEFAULT_WORK_CODE, None, sched)
+                hours_by[DEFAULT_WORK_CODE] += h
+                days_by[DEFAULT_WORK_CODE] += 1
+                total_hours += h
+                total_days += 1
+
+        for code in hours_by:
+            totals_hours[code] = totals_hours.get(code, 0.0) + hours_by[code]
+            totals_days[code] = totals_days.get(code, 0) + days_by[code]
+        for code in absence_by:
+            totals_absence[code] += absence_by[code]
+        grand_hours += total_hours
+        grand_days += total_days
+
+        rows.append({
+            'user_id': u.id,
+            'name': _user_display_name(u),
+            'hours_by': hours_by,
+            'days_by': days_by,
+            'absence_by': absence_by,
+            'total_hours': round(total_hours, 2),
+            'total_days': total_days,
+        })
+
+    return {
+        'shift_cols': shift_cols,
+        'absence_defs': [{'code': c, 'name': n, 'color': col} for c, n, col in absence_defs],
+        'rows': rows,
+        'totals_hours': {k: round(v, 2) for k, v in totals_hours.items()},
+        'totals_days': totals_days,
+        'totals_absence': totals_absence,
+        'grand_hours': round(grand_hours, 2),
+        'grand_days': grand_days,
+    }
 
 
 @bp.route('/schedule')
@@ -302,7 +487,9 @@ def schedule_user(user_id):
             shift_start=request.form['shift_start'],
             shift_end=request.form['shift_end'],
             break_minutes=safe_int(request.form.get('break_minutes'), 60),
-            work_days=work_days or '1,2,3,4,5'
+            work_days=work_days or '1,2,3,4,5',
+            rotation_w1=(request.form.get('rotation_w1') or '').strip(),
+            rotation_w2=(request.form.get('rotation_w2') or '').strip(),
         )
         db.session.add(s)
         if not safe_commit():
@@ -345,6 +532,10 @@ def schedule_item_update(item_id):
     days = request.form.getlist('work_days')
     if days:
         s.work_days = ','.join(days)
+    if 'rotation_w1' in request.form:
+        s.rotation_w1 = (request.form.get('rotation_w1') or '').strip()
+    if 'rotation_w2' in request.form:
+        s.rotation_w2 = (request.form.get('rotation_w2') or '').strip()
     if 'is_active' in request.form:
         # единственный активный на пользователя
         WorkSchedule.query.filter(WorkSchedule.user_id == s.user_id, WorkSchedule.id != s.id).update({'is_active': False})
@@ -431,15 +622,29 @@ def schedule_monthly():
             'is_weekend': current.weekday() >= 5,
             'is_holiday': current in holidays,
             'holiday_name': holidays.get(current, ''),
+            'week_slot': rotation_week_slot(current),
         })
         current += timedelta(days=1)
+
+    # Итоговые смены на месяц (отметка > ротация) для цветного отображения
+    effective = {}
+    for u in users:
+        for d in days:
+            eff = get_effective_shift(u.id, d['date'])
+            if eff:
+                effective[(u.id, d['date'])] = eff
+
+    # Сводка часов по сменам — под таблицей
+    hours_summary = _hours_summary(users, days, effective, shift_map, user_schedules)
 
     return render_template('schedule_monthly.html',
         users=users, days=days, year=year, month=month,
         shift_map=shift_map, holidays=holidays, user_schedules=user_schedules,
         all_users=all_users, filter_user=filter_user,
         absence_periods=absence_periods,
-        shift_defs=_shifts_for_tpl())
+        shift_defs=_shifts_for_tpl(),
+        effective_shifts=effective,
+        hours_summary=hours_summary)
 
 
 @bp.route('/schedule/monthly/shift', methods=['POST'])
