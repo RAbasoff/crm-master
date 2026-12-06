@@ -12,7 +12,10 @@ import os, io, json
 from models import (db, Monteur, User, WeekendShift, WorkSchedule, Vacation, now_local)
 from utils import resolve_user_id
 from utils import (get_belgian_holidays, role_required, safe_commit, safe_int,
-                   log_audit, WORK_SHIFT_TYPES, OFF_SHIFT_TYPES, get_day_shift)
+                   log_audit, WORK_SHIFT_TYPES, OFF_SHIFT_TYPES, get_day_shift,
+                   SHIFT_PRESETS, SHIFT_PRESET_ORDER,
+                   list_shift_definitions, get_shift_definition,
+                   is_working_shift_type, ensure_builtin_shift_definitions)
 from security import director_only
 
 bp = Blueprint('schedule', __name__)
@@ -21,6 +24,24 @@ bp = Blueprint('schedule', __name__)
 def _is_schedule_head(user):
     """Начальник технической службы / руководство: admin и director."""
     return user.has_role('admin', 'director')
+
+
+def _shifts_for_tpl():
+    """Шаблоны смен для шаблонов страниц (активные, по порядку)."""
+    rows = list_shift_definitions()
+    return [
+        {
+            'id': getattr(s, 'id', None),
+            'code': s.code,
+            'name': s.name,
+            'start': s.start,
+            'end': s.end,
+            'break_minutes': s.break_minutes or 60,
+            'color': s.color or '#27ae60',
+            'is_builtin': bool(getattr(s, 'is_builtin', False)),
+        }
+        for s in rows
+    ]
 
 
 def _tech_monteurs():
@@ -118,7 +139,108 @@ def schedule_list():
     # Only monteurs with linked user accounts can have schedules
     monteur_user_ids = [m.user_id for m in monteurs if m.user_id]
     schedules = WorkSchedule.query.filter(WorkSchedule.user_id.in_(monteur_user_ids)).all() if monteur_user_ids else []
-    return render_template('schedule.html', monteurs=monteurs, schedules=schedules)
+    return render_template('schedule.html', monteurs=monteurs, schedules=schedules,
+                           shift_defs=_shifts_for_tpl())
+
+
+# ── Шаблоны смен (свои смены: добавление / правка) ──────────────────
+
+@bp.route('/schedule/shifts')
+@login_required
+@role_required('admin', 'director')
+@director_only()
+def shift_defs_page():
+    ensure_builtin_shift_definitions()
+    from models import ShiftDefinition
+    rows = (ShiftDefinition.query
+            .order_by(ShiftDefinition.sort_order, ShiftDefinition.name).all())
+    return render_template('shift_defs.html', shift_defs=rows)
+
+
+@bp.route('/schedule/shifts/new', methods=['POST'])
+@login_required
+@role_required('admin', 'director')
+@director_only()
+def shift_def_new():
+    from models import ShiftDefinition, db
+    name = (request.form.get('name') or '').strip()
+    start = (request.form.get('start') or '').strip()
+    end = (request.form.get('end') or '').strip()
+    break_minutes = safe_int(request.form.get('break_minutes'), 60)
+    color = (request.form.get('color') or '#3498db').strip() or '#3498db'
+    if not name or not start or not end:
+        flash(_('Name, start and end are required'), 'error')
+        return redirect(url_for('schedule.shift_defs_page'))
+    # уникальный код
+    n = ShiftDefinition.query.count()
+    code = f'c{n + 1:02d}'
+    while ShiftDefinition.query.filter_by(code=code).first():
+        n += 1
+        code = f'c{n + 1:02d}'
+    max_sort = db.session.query(db.func.max(ShiftDefinition.sort_order)).scalar() or 0
+    db.session.add(ShiftDefinition(
+        code=code, name=name, start=start, end=end,
+        break_minutes=break_minutes, color=color,
+        sort_order=max_sort + 10, is_builtin=False, is_active=True,
+    ))
+    if not safe_commit():
+        flash(_('Save failed'), 'error')
+    else:
+        flash(_('Shift saved'), 'success')
+        log_audit('shift_def_create', 'shift_definition', None, f'{code} {name} {start}-{end}')
+    return redirect(url_for('schedule.shift_defs_page'))
+
+
+@bp.route('/schedule/shifts/<int:item_id>/update', methods=['POST'])
+@login_required
+@role_required('admin', 'director')
+@director_only()
+def shift_def_update(item_id):
+    from models import ShiftDefinition
+    s = ShiftDefinition.query.get_or_404(item_id)
+    name = (request.form.get('name') or '').strip()
+    start = (request.form.get('start') or '').strip()
+    end = (request.form.get('end') or '').strip()
+    if name:
+        s.name = name
+    if start:
+        s.start = start
+    if end:
+        s.end = end
+    s.break_minutes = safe_int(request.form.get('break_minutes'), s.break_minutes or 60)
+    color = (request.form.get('color') or '').strip()
+    if color:
+        s.color = color
+    if 'is_active' in request.form:
+        s.is_active = True
+    elif not s.is_builtin:
+        s.is_active = False
+    if not safe_commit():
+        flash(_('Save failed'), 'error')
+    else:
+        flash(_('Shift saved'), 'success')
+        log_audit('shift_def_update', 'shift_definition', s.id, f'{s.code} {s.name} {s.start}-{s.end}')
+    return redirect(url_for('schedule.shift_defs_page'))
+
+
+@bp.route('/schedule/shifts/<int:item_id>/delete', methods=['POST'])
+@login_required
+@role_required('admin', 'director')
+@director_only()
+def shift_def_delete(item_id):
+    from models import ShiftDefinition, db
+    s = ShiftDefinition.query.get_or_404(item_id)
+    if s.is_builtin:
+        flash(_('Built-in shift cannot be deleted'), 'error')
+        return redirect(url_for('schedule.shift_defs_page'))
+    code = s.code
+    db.session.delete(s)
+    if not safe_commit():
+        flash(_('Save failed'), 'error')
+    else:
+        flash(_('Shift deleted'), 'success')
+        log_audit('shift_def_delete', 'shift_definition', item_id, code)
+    return redirect(url_for('schedule.shift_defs_page'))
 
 
 @bp.route('/schedule/test-push', methods=['POST'])
@@ -188,7 +310,8 @@ def schedule_user(user_id):
             return redirect(url_for('schedule.schedule_list'))
         flash(_('Schedule created'), 'success')
     schedules = WorkSchedule.query.filter_by(user_id=user.id).all()
-    return render_template('schedule_user.html', user=user, schedules=schedules)
+    return render_template('schedule_user.html', user=user, schedules=schedules,
+                           shift_defs=_shifts_for_tpl())
 
 
 @bp.route('/schedule/<int:user_id>/delete', methods=['POST'])
@@ -315,7 +438,8 @@ def schedule_monthly():
         users=users, days=days, year=year, month=month,
         shift_map=shift_map, holidays=holidays, user_schedules=user_schedules,
         all_users=all_users, filter_user=filter_user,
-        absence_periods=absence_periods)
+        absence_periods=absence_periods,
+        shift_defs=_shifts_for_tpl())
 
 
 @bp.route('/schedule/monthly/shift', methods=['POST'])
@@ -328,6 +452,8 @@ def schedule_monthly_shift():
     date_str = data.get('date')
     action = data.get('action')  # 'add' or 'remove'
     shift_type = data.get('shift_type', 'full')
+    if action == 'add' and shift_type not in OFF_SHIFT_TYPES and not is_working_shift_type(shift_type):
+        return jsonify({'error': 'Bad shift type'}), 400
 
     date = datetime.strptime(date_str, '%Y-%m-%d').date()
     # одна строка на (пользователь, дата) — раньше появлялись дубли, из-за чего
@@ -418,7 +544,7 @@ def saturdays():
             rows.append({
                 'date': d,
                 'shift': shift,
-                'is_working': bool(shift and shift.shift_type in WORK_SHIFT_TYPES),
+                'is_working': bool(shift and is_working_shift_type(shift.shift_type)),
             })
         return rows
 
@@ -437,7 +563,8 @@ def saturdays():
                            all_users=all_users,
                            filter_user=filter_user,
                            saturdays_list=saturdays_list,
-                           rows_by_user=rows_by_user)
+                           rows_by_user=rows_by_user,
+                           shift_defs=_shifts_for_tpl())
 
 
 @bp.route('/schedule/saturdays/set', methods=['POST'])
@@ -456,7 +583,7 @@ def saturdays_set():
     shift_type = data.get('shift_type') or 'full'
     if not user_id or not date_str or action not in ('add', 'remove'):
         return jsonify({'error': 'Bad request'}), 400
-    if shift_type not in WORK_SHIFT_TYPES and action == 'add':
+    if shift_type not in WORK_SHIFT_TYPES and action == 'add' and not is_working_shift_type(shift_type):
         return jsonify({'error': 'Bad shift type'}), 400
 
     user = User.query.get(user_id)

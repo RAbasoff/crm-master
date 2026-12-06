@@ -102,10 +102,134 @@ def date_plus_days(d, days):
     return d if d else None
 
 
-WORK_SHIFT_TYPES = ('full', 'morning', 'afternoon')
+# Стандартные смены Werkplanning (перерыв 60 мин у всех).
+# early 04:30–15:00 · day 09:00–18:00 · late 11:00–20:00.
+# Источник истины — таблица shift_definition (можно добавлять/править);
+# эти константы — seed и фолбэк, если таблицы ещё нет.
+SHIFT_PRESETS = {
+    'early': {'start': '04:30', 'end': '15:00', 'break_minutes': 60},
+    'day':   {'start': '09:00', 'end': '18:00', 'break_minutes': 60},
+    'late':  {'start': '11:00', 'end': '20:00', 'break_minutes': 60},
+}
+SHIFT_PRESET_ORDER = ('early', 'day', 'late')
+BUILTIN_SHIFT_NAMES = {
+    'early': 'Early Shift',
+    'day': 'Day Shift',
+    'late': 'Late Shift',
+}
+BUILTIN_SHIFT_COLORS = {
+    'early': '#e67e22',
+    'day': '#27ae60',
+    'late': '#2980b9',
+}
+
+# full / morning / afternoon — исторические типы (оставлены для старых данных).
+WORK_SHIFT_TYPES = ('full', 'morning', 'afternoon', 'early', 'day', 'late')
 # «Не работает» — всё, что снимает человека с графика на день.
 # dayoff = отгул, vacation = отпуск (оба заводятся из Maandplanning).
 OFF_SHIFT_TYPES = ('off', 'sick', 'dayoff', 'vacation')
+
+
+def ensure_builtin_shift_definitions():
+    """Завести три стандартные смены в shift_definition (идемпотентно)."""
+    try:
+        from models import ShiftDefinition, db
+    except Exception:
+        return
+    try:
+        for i, code in enumerate(SHIFT_PRESET_ORDER):
+            p = SHIFT_PRESETS[code]
+            row = ShiftDefinition.query.filter_by(code=code).first()
+            if row:
+                continue
+            db.session.add(ShiftDefinition(
+                code=code,
+                name=BUILTIN_SHIFT_NAMES[code],
+                start=p['start'], end=p['end'],
+                break_minutes=p['break_minutes'],
+                color=BUILTIN_SHIFT_COLORS[code],
+                sort_order=(i + 1) * 10,
+                is_builtin=True, is_active=True,
+            ))
+        safe_commit()
+    except Exception:
+        pass
+
+
+def list_shift_definitions(include_inactive=False):
+    """Активные шаблоны смен по sort_order, затем name.
+
+    Если таблица пуста/недоступна — возвращает три SHIFT_PRESETS.
+    """
+    ensure_builtin_shift_definitions()
+    try:
+        from models import ShiftDefinition
+        q = ShiftDefinition.query
+        if not include_inactive:
+            q = q.filter_by(is_active=True)
+        rows = q.order_by(ShiftDefinition.sort_order, ShiftDefinition.name).all()
+        if rows:
+            return rows
+    except Exception:
+        pass
+    # фолбэк: три пресета как «виртуальные» строки
+    class _V:
+        pass
+    out = []
+    for i, code in enumerate(SHIFT_PRESET_ORDER):
+        p = SHIFT_PRESETS[code]
+        v = _V()
+        v.id = None
+        v.code = code
+        v.name = BUILTIN_SHIFT_NAMES[code]
+        v.start = p['start']
+        v.end = p['end']
+        v.break_minutes = p['break_minutes']
+        v.color = BUILTIN_SHIFT_COLORS[code]
+        v.sort_order = (i + 1) * 10
+        v.is_builtin = True
+        v.is_active = True
+        out.append(v)
+    return out
+
+
+def get_shift_definition(code):
+    """Шаблон смены по коду (ShiftDefinition или фолбэк SHIFT_PRESETS)."""
+    if not code:
+        return None
+    try:
+        from models import ShiftDefinition
+        row = ShiftDefinition.query.filter_by(code=code).first()
+        if row:
+            return row
+    except Exception:
+        pass
+    if code in SHIFT_PRESETS:
+        class _V:
+            pass
+        p = SHIFT_PRESETS[code]
+        v = _V()
+        v.code = code
+        v.name = BUILTIN_SHIFT_NAMES.get(code, code)
+        v.start = p['start']
+        v.end = p['end']
+        v.break_minutes = p['break_minutes']
+        v.color = BUILTIN_SHIFT_COLORS.get(code, '#27ae60')
+        v.is_builtin = True
+        v.is_active = True
+        return v
+    return None
+
+
+def is_working_shift_type(shift_type):
+    """True, если тип отметки — рабочая смена (стандартная или своя)."""
+    if not shift_type:
+        return False
+    if shift_type in OFF_SHIFT_TYPES:
+        return False
+    if shift_type in WORK_SHIFT_TYPES:
+        return True
+    return get_shift_definition(shift_type) is not None
 
 
 def _parse_hhmm(value, fallback):
@@ -132,12 +256,13 @@ def is_work_date(user_id, date):
     """True, если дата — рабочая для пользователя.
 
     Суббота/воскресенье могут быть рабочими по WeekendShift
-    (full/morning/afternoon) — назначает начальник ТС / админ.
+    (early/day/late, свои смены, ранее full/morning/afternoon) —
+    назначает начальник ТС / админ.
     """
     shift = get_day_shift(user_id, date)
     if shift and shift.shift_type in OFF_SHIFT_TYPES:
         return False
-    if shift and shift.shift_type in WORK_SHIFT_TYPES:
+    if shift and is_working_shift_type(shift.shift_type):
         return True
 
     weekday = date.isoweekday()  # 1=Mon .. 7=Sun
@@ -152,7 +277,11 @@ def is_work_date(user_id, date):
 
 
 def get_work_hours(user_id, date=None):
-    """(start, end) времени работы на дату; None, если день не рабочий."""
+    """(start, end) времени работы на дату; None, если день не рабочий.
+
+    Назначенная смена (шаблон shift_definition / SHIFT_PRESETS) задаёт
+    интервал напрямую; иначе берётся график пользователя (± morning/afternoon).
+    """
     if date is None:
         date = now_local().date()
     if not is_work_date(user_id, date):
@@ -161,6 +290,10 @@ def get_work_hours(user_id, date=None):
     schedule = get_active_schedule(user_id)
     default_start = _parse_hhmm('08:00', now_local().replace(hour=8, minute=0).time())
     default_end = _parse_hhmm('17:00', now_local().replace(hour=17, minute=0).time())
+    if shift:
+        sdef = get_shift_definition(shift.shift_type)
+        if sdef is not None:
+            return _parse_hhmm(sdef.start, default_start), _parse_hhmm(sdef.end, default_end)
     start = _parse_hhmm(schedule.shift_start, default_start) if schedule else default_start
     end = _parse_hhmm(schedule.shift_end, default_end) if schedule else default_end
     if shift and shift.shift_type == 'morning':

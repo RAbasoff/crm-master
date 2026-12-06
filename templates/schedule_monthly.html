@@ -29,19 +29,25 @@
 
 <!-- LEGEND -->
 <div style="display:flex;gap:12px;margin-bottom:6px;font-size:10px;flex-wrap:wrap" id="noPrint">
-    <span>✓ {{ _('Work') }}</span>
+    {% for p in shift_defs %}
+    <span style="color:{{ p.color }}"><strong>{{ p.name }}</strong> {{ p.start }}–{{ p.end }} ({{ _('Break') }} {{ p.break_minutes }}′)</span>
+    {% endfor %}
     <span style="color:#e74c3c">✗ {{ _('Off') }}</span>
     <span style="color:#f39c12">🤒 {{ _('Sick') }}</span>
     <span style="color:#16a085">🕓 {{ _('Day off') }}</span>
     <span style="color:#8e44ad">🏖 {{ _('Vacation') }}</span>
     <span style="color:#e74c3c">🎉 {{ _('Holiday') }}</span>
     <span style="color:#888">{{ _('Click to select') }} → {{ _('assign below') }}</span>
+    <a href="/schedule/shifts" style="color:#3498db;font-weight:600">⚙ {{ _('Shift templates') }}</a>
 </div>
 
 <!-- BULK ACTION BAR -->
 <div id="bulkBar" style="display:none;position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#2c3e50;color:white;padding:8px 16px;border-radius:12px;box-shadow:0 4px 20px rgba(0,0,0,0.3);z-index:100;gap:8px;align-items:center;flex-wrap:wrap">
     <span id="selectedCount" style="font-weight:700;margin-right:6px;font-size:12px"></span>
-    <button onclick="bulkSetShift('full')" style="padding:6px 10px;border-radius:6px;border:none;background:#27ae60;color:white;font-size:11px;font-weight:600;cursor:pointer">✓ {{ _('Work') }}</button>
+    {% for p in shift_defs %}
+    <button onclick="bulkSetShift('{{ p.code }}')" title="{{ p.start }}–{{ p.end }} · {{ _('Break') }} {{ p.break_minutes }}′"
+            style="padding:6px 10px;border-radius:6px;border:none;background:{{ p.color }};color:white;font-size:11px;font-weight:600;cursor:pointer">{{ p.name }} {{ p.start }}–{{ p.end }}</button>
+    {% endfor %}
     <button onclick="bulkSetShift('off')" style="padding:6px 10px;border-radius:6px;border:none;background:#e74c3c;color:white;font-size:11px;font-weight:600;cursor:pointer">✗ {{ _('Off') }}</button>
     <button onclick="bulkSetShift('sick')" style="padding:6px 10px;border-radius:6px;border:none;background:#f39c12;color:white;font-size:11px;font-weight:600;cursor:pointer">🤒 {{ _('Sick') }}</button>
     <button onclick="bulkSetShift('dayoff')" style="padding:6px 10px;border-radius:6px;border:none;background:#16a085;color:white;font-size:11px;font-weight:600;cursor:pointer" title="{{ _('Day off') }}">🕓 {{ _('Day off') }}</button>
@@ -95,7 +101,13 @@
                         {% elif shift.shift_type == 'vacation' %}
                         <span style="display:inline-block;width:16px;height:16px;border-radius:50%;background:#8e44ad;color:white;font-size:8px;line-height:16px" title="{{ _('Vacation') }}">🏖</span>
                         {% else %}
+                        {% set _sd = (shift_defs | selectattr('code', 'equalto', shift.shift_type) | list | first) %}
+                        {% if _sd %}
+                        <span style="display:inline-block;width:16px;height:16px;border-radius:50%;background:{{ _sd.color }};color:white;font-size:8px;line-height:16px;font-weight:700"
+                              title="{{ _sd.name }} {{ _sd.start }}–{{ _sd.end }} · {{ _('Break') }} {{ _sd.break_minutes }}′">{{ _sd.name[:1] | upper }}</span>
+                        {% else %}
                         <span style="display:inline-block;width:16px;height:16px;border-radius:50%;background:#27ae60;color:white;font-size:8px;line-height:16px" title="{{ _('Work') }}">✓</span>
+                        {% endif %}
                         {% endif %}
                     {% elif is_workday and not d.is_holiday %}
                     <span style="display:inline-block;width:16px;height:16px;border-radius:50%;background:#27ae60;color:white;font-size:8px;line-height:16px">✓</span>

@@ -15,6 +15,7 @@ from models import (db, TechnicalWorkOrder, TWOChecklistItem, TWOSignature, TWOA
 from utils import resolve_user_id
 from utils import (role_required, safe_commit, safe_int, safe_float, safe_date,
                    is_work_date, WORK_SHIFT_TYPES, OFF_SHIFT_TYPES, get_day_shift,
+                   is_working_shift_type,
                    get_belgian_holidays, save_uploaded_file, log_audit, create_notification,
                    add_work_report)
 from security import director_only
@@ -350,7 +351,7 @@ def check_worker_availability():
             'next_dates': next_dates
         })
     # Working weekend (Sat chosen by mechanic / set by head of tech service)
-    if shift and shift.shift_type in WORK_SHIFT_TYPES:
+    if shift and is_working_shift_type(shift.shift_type):
         return jsonify({'available': True, 'weekend_work': True, 'shift_type': shift.shift_type})
     
     # Check Belgian holidays
@@ -429,7 +430,7 @@ def suggest_available_workers(date, exclude_ids=None):
         WeekendShift.date == date
     ).all()
     off_user_ids = {s.user_id for s in shifts if s.shift_type in OFF_SHIFT_TYPES}
-    work_shift_user_ids = {s.user_id for s in shifts if s.shift_type in WORK_SHIFT_TYPES}
+    work_shift_user_ids = {s.user_id for s in shifts if is_working_shift_type(s.shift_type)}
     
     # Batch-fetch schedules (1 query instead of N)
     schedules = WorkSchedule.query.filter(
@@ -500,7 +501,7 @@ def suggest_available_dates(worker_id, from_date, count=5):
             current += timedelta(days=1)
             continue
         # Working Saturday/Sunday (WeekendShift work type) overrides calendar weekend
-        if shift and shift.shift_type in WORK_SHIFT_TYPES:
+        if shift and is_working_shift_type(shift.shift_type):
             dates.append(current.strftime('%Y-%m-%d'))
             current += timedelta(days=1)
             continue

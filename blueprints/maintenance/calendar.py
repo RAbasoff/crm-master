@@ -17,7 +17,7 @@ from security import director_only
 from utils import resolve_user_id
 from utils import (role_required, safe_commit, safe_int, safe_float, safe_date,
                    create_notification, log_audit, log_system, save_uploaded_file,
-                   find_pdf_font, ensure_fpdf, WORK_SHIFT_TYPES)
+                   find_pdf_font, ensure_fpdf, WORK_SHIFT_TYPES, is_working_shift_type)
 
 from models import Equipment as _Eq, WeekendShift
 from sqlalchemy.orm import joinedload
@@ -486,7 +486,7 @@ def maintenance_calendar():
             if not ws.date:
                 continue
             # Дежурством считаем только РАБОЧУЮ смену; off/sick/vacation — нет
-            if (ws.shift_type or '') not in WORK_SHIFT_TYPES:
+            if not is_working_shift_type(ws.shift_type or ''):
                 continue
             iso = ws.date.isoformat()
             weekend_work_days.add(iso)

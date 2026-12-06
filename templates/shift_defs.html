@@ -1,0 +1,99 @@
+{% extends "base.html" %}
+{% block title %}{{ _('Shift templates') }} — CRM{% endblock %}
+{% block content %}
+<div class="page-header">
+    <h1>🕐 {{ _('Shift templates') }}</h1>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <a href="/schedule" class="btn btn-sm" style="background:#eee">{{ _('Back') }}</a>
+        <a href="/schedule/monthly" class="btn btn-sm" style="background:#e67e22;color:white">{{ _('Monthly Schedule') }}</a>
+    </div>
+</div>
+
+<div class="card" style="margin-bottom:12px">
+    <p style="font-size:13px;margin:0 0 8px;color:#555">
+        {{ _('Standard and custom shifts for Werkplanning. Use them when assigning days or a worker schedule.') }}
+    </p>
+</div>
+
+<div class="card" style="margin-bottom:12px">
+    <h2 style="margin:0 0 10px;font-size:15px">{{ _('Add shift') }}</h2>
+    <form method="POST" action="/schedule/shifts/new" style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div>
+            <label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px">{{ _('Name') }}</label>
+            <input type="text" name="name" required placeholder="{{ _('Shift name') }}"
+                   style="padding:8px;border:1px solid #ddd;border-radius:8px;min-width:180px">
+        </div>
+        <div>
+            <label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px">{{ _('Shift Start') }}</label>
+            <input type="time" name="start" value="08:00" required
+                   style="padding:8px;border:1px solid #ddd;border-radius:8px">
+        </div>
+        <div>
+            <label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px">{{ _('Shift End') }}</label>
+            <input type="time" name="end" value="17:00" required
+                   style="padding:8px;border:1px solid #ddd;border-radius:8px">
+        </div>
+        <div>
+            <label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px">{{ _('Break') }} ({{ _('minutes') }})</label>
+            <input type="number" name="break_minutes" value="60" min="0" max="240"
+                   style="padding:8px;border:1px solid #ddd;border-radius:8px;width:90px">
+        </div>
+        <div>
+            <label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px">{{ _('Color') }}</label>
+            <input type="color" name="color" value="#3498db" style="width:50px;height:38px;padding:2px;border:1px solid #ddd;border-radius:8px">
+        </div>
+        <button type="submit" class="btn btn-primary">{{ _('Add') }}</button>
+    </form>
+</div>
+
+<div class="card">
+    <h2 style="margin:0 0 10px;font-size:15px">{{ _('Current shifts') }}</h2>
+    {% if shift_defs %}
+    <div class="table-wrap"><table>
+        <tr>
+            <th>{{ _('Name') }}</th>
+            <th>{{ _('Start') }}</th>
+            <th>{{ _('End') }}</th>
+            <th>{{ _('Break') }}</th>
+            <th>{{ _('Color') }}</th>
+            <th>{{ _('Status') }}</th>
+            <th></th>
+        </tr>
+        {% for s in shift_defs %}
+        <tr {% if not s.is_active %}style="opacity:.5"{% endif %}>
+            <td>
+                <form method="POST" action="/schedule/shifts/{{ s.id }}/update" style="margin:0;display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="text" name="name" value="{{ s.name }}" style="width:150px;padding:5px 7px;border:1px solid #ddd;border-radius:6px;font-size:12px">
+                {% if s.is_builtin %}<span class="badge badge-active" style="font-size:10px">{{ _('Standard') }}</span>{% endif %}
+            </td>
+            <td><input type="time" name="start" value="{{ s.start }}" style="padding:5px;border:1px solid #ddd;border-radius:6px;font-size:12px"></td>
+            <td><input type="time" name="end" value="{{ s.end }}" style="padding:5px;border:1px solid #ddd;border-radius:6px;font-size:12px"></td>
+            <td><input type="number" name="break_minutes" value="{{ s.break_minutes or 60 }}" min="0" style="width:70px;padding:5px;border:1px solid #ddd;border-radius:6px;font-size:12px"></td>
+            <td><input type="color" name="color" value="{{ s.color or '#27ae60' }}" style="width:42px;height:32px;padding:1px;border:1px solid #ddd;border-radius:6px"></td>
+            <td>
+                <label style="font-size:11px;display:flex;align-items:center;gap:4px">
+                    <input type="checkbox" name="is_active" value="1" {% if s.is_active %}checked{% endif %} {% if s.is_builtin %}disabled{% endif %}>
+                    {{ _('Active') }}
+                </label>
+            </td>
+            <td style="white-space:nowrap">
+                <button type="submit" class="btn btn-sm" style="background:#27ae60;color:#fff">✓</button>
+                </form>
+                {% if not s.is_builtin %}
+                <form method="POST" action="/schedule/shifts/{{ s.id }}/delete" style="margin:4px 0 0;display:inline"
+                      onsubmit="return confirm('{{ _('Delete shift?') }}')">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button class="btn btn-sm" style="background:#e74c3c;color:#fff">🗑</button>
+                </form>
+                {% endif %}
+            </td>
+        </tr>
+        {% endfor %}
+    </table></div>
+    {% else %}
+    <p style="color:#888">{{ _('No shifts yet') }}</p>
+    {% endif %}
+</div>
+{% endblock %}

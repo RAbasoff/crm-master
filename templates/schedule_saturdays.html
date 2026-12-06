@@ -72,7 +72,10 @@
                     {% endif %}
                 </td>
                 <td>
-                    {% if r.shift and r.shift.shift_type in ('full', 'morning', 'afternoon') %}
+                    {% set _sd = (shift_defs | selectattr('code', 'equalto', r.shift.shift_type) | list | first) if r.shift else none %}
+                    {% if _sd %}
+                        <span style="color:{{ _sd.color }};font-size:11px;font-weight:600">{{ _sd.name }} · {{ _sd.start }}–{{ _sd.end }}</span>
+                    {% elif r.shift and r.shift.shift_type in ('full', 'morning', 'afternoon') %}
                         {% if r.shift.shift_type == 'full' %}{{ _('Full') }}
                         {% elif r.shift.shift_type == 'morning' %}{{ _('Morning') }}
                         {% else %}{{ _('Afternoon') }}{% endif %}
@@ -87,9 +90,12 @@
                             onclick="setSat({{ uid }},'{{ r.date.strftime('%Y-%m-%d') }}','remove')">{{ _('Cancel') }}</button>
                     {% else %}
                     <button class="btn btn-sm" style="background:#27ae60;color:white;padding:4px 8px;font-size:11px"
-                            onclick="setSat({{ uid }},'{{ r.date.strftime('%Y-%m-%d') }}','add','full')">{{ _('Work') }}</button>
+                            onclick="setSat({{ uid }},'{{ r.date.strftime('%Y-%m-%d') }}','add')">{{ _('Work') }}</button>
                     <select class="shift-pick" data-user="{{ uid }}" data-date="{{ r.date.strftime('%Y-%m-%d') }}"
                             style="padding:3px 4px;font-size:11px;border:1px solid #ddd;border-radius:4px;margin-left:4px">
+                        {% for p in shift_defs %}
+                        <option value="{{ p.code }}">{{ p.name }} {{ p.start }}–{{ p.end }}</option>
+                        {% endfor %}
                         <option value="full">{{ _('Full') }}</option>
                         <option value="morning">{{ _('Morning') }}</option>
                         <option value="afternoon">{{ _('Afternoon') }}</option>

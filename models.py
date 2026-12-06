@@ -1361,6 +1361,26 @@ class PurchaseRequest(db.Model):
     requester = db.relationship('User', foreign_keys=[requester_id], backref='purchase_requests')
     reviewer = db.relationship('User', foreign_keys=[reviewer_id])
 
+class ShiftDefinition(db.Model):
+    """Шаблон смены Werkplanning: название, интервал, перерыв.
+
+    Три встроенные (early/day/late) заводятся при миграции; остальные
+    добавляет админ. Код хранится в WeekendShift.shift_type.
+    """
+    __tablename__ = 'shift_definition'
+    id = db.Column(db.Integer, primary_key=True)
+    code = db.Column(db.String(20), unique=True, nullable=False)
+    name = db.Column(db.String(100), nullable=False)
+    start = db.Column(db.String(5), nullable=False)   # 'HH:MM'
+    end = db.Column(db.String(5), nullable=False)     # 'HH:MM'
+    break_minutes = db.Column(db.Integer, default=60)
+    color = db.Column(db.String(20), default='#27ae60')
+    sort_order = db.Column(db.Integer, default=100)
+    is_builtin = db.Column(db.Boolean, default=False)
+    is_active = db.Column(db.Boolean, default=True)
+    created_at = db.Column(db.DateTime, default=now_local)
+
+
 class WorkSchedule(db.Model):
     __tablename__ = 'work_schedule'
     id = db.Column(db.Integer, primary_key=True)
@@ -1395,7 +1415,7 @@ class WeekendShift(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
     date = db.Column(db.Date, nullable=False)
-    shift_type = db.Column(db.String(20), default='full')  # full, morning, afternoon
+    shift_type = db.Column(db.String(20), default='full')  # early/day/late (SHIFT_PRESETS); off, sick, dayoff, vacation; legacy: full, morning, afternoon
     notes = db.Column(db.Text)
     created_by = db.Column(db.Integer, db.ForeignKey('user.id'))
     created_at = db.Column(db.DateTime, default=now_local)

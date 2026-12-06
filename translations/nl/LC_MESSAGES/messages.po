@@ -6042,6 +6042,82 @@ msgstr "Ochtend"
 msgid "Afternoon"
 msgstr "Middag"
 
+#: schedule
+msgid "Standard shifts"
+msgstr "Standaarddiensten"
+
+#: schedule
+msgid "Early Shift"
+msgstr "Vroege dienst"
+
+#: schedule
+msgid "Day Shift"
+msgstr "Dagdienst"
+
+#: schedule
+msgid "Late Shift"
+msgstr "Late dienst"
+
+#: schedule
+msgid "Shift templates"
+msgstr "Dienstsjablonen"
+
+#: schedule
+msgid "Standard and custom shifts for Werkplanning. Use them when assigning days or a worker schedule."
+msgstr "Standaard- en eigen diensten voor Werkplanning. Gebruik ze bij het toewijzen van dagen of een werknemersrooster."
+
+#: schedule
+msgid "Add shift"
+msgstr "Dienst toevoegen"
+
+#: schedule
+msgid "Shift name"
+msgstr "Naam dienst"
+
+#: schedule
+msgid "Current shifts"
+msgstr "Huidige diensten"
+
+#: schedule
+msgid "Standard"
+msgstr "Standaard"
+
+#: schedule
+msgid "No shifts yet"
+msgstr "Nog geen diensten"
+
+#: schedule
+msgid "Delete shift?"
+msgstr "Dienst verwijderen?"
+
+#: schedule
+msgid "Shift saved"
+msgstr "Dienst opgeslagen"
+
+#: schedule
+msgid "Shift deleted"
+msgstr "Dienst verwijderd"
+
+#: schedule
+msgid "Built-in shift cannot be deleted"
+msgstr "Standaarddienst kan niet worden verwijderd"
+
+#: schedule
+msgid "Name, start and end are required"
+msgstr "Naam, begin en einde zijn verplicht"
+
+#: schedule
+msgid "Edit shifts"
+msgstr "Diensten bewerken"
+
+#: schedule
+msgid "Color"
+msgstr "Kleur"
+
+#: schedule
+msgid "Add"
+msgstr "Toevoegen"
+
 #: schedule_saturdays
 msgid "Weekday"
 msgstr "Weekdag"
