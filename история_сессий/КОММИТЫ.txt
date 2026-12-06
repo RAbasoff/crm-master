@@ -676,3 +676,9 @@ Maandplanning: убран русский из UI (Сменность/Б/О/ОТ 
 часы по сменам сопоставляются с WorkSchedule (04:30-15:00→Early и т.п.),
 легаси-отметки full/morning/afternoon больше не теряются в сводке,
 кнопка PDF (A4 landscape: сетка + Uren per shift).
+
+2026-12-06 — 986a17f
+Газ: операционная панель (Receive delivery / Mark empty / Install / Scanner).
+Quick receive N2+CO2 с обменом пустых поставщику; выбор из склада кликом;
+Install со склада и при сканировании; Mixed gas «No movements».
+PDF Maandplanning: fix add_page().
