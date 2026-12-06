@@ -1002,6 +1002,8 @@ def schedule_monthly_pdf():
             base_font = 'Helvetica'
     else:
         base_font = 'Helvetica'
+    pdf.add_page()
+
 
     def hex_rgb(h):
         h = (h or '#27ae60').lstrip('#')

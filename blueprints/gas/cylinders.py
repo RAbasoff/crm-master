@@ -551,3 +551,115 @@ def cylinder_assign_work():
 def cylinder_scan_page():
     """Barcode scanning page for cylinder install/replace"""
     return render_template('gas/cylinder_scan.html')
+
+
+@bp.route('/api/cylinders/receive', methods=['POST'])
+@login_required
+@role_required('admin', 'director', 'technician')
+@director_only()
+def cylinders_receive():
+    """Приход газа без сканера: several gases in one action.
+
+    Body: {items: [{gas_type, qty}], note?}
+    - adds `qty` full cylinders per gas
+    - ALL empty cylinders of that gas go back to the supplier (exchange)
+    Mixed gas is accepted but not required to move (owner: no movements for now).
+    """
+    data = request.get_json() or {}
+    items = data.get('items') or []
+    note = (data.get('note') or '').strip()
+    if not items:
+        return jsonify({'error': 'No items'}), 400
+
+    created_total = 0
+    returned_total = 0
+    per_gas = []
+    for item in items:
+        gas_type = (item.get('gas_type') or '').strip()
+        qty = safe_int(item.get('qty'), 0)
+        if gas_type not in GAS_TYPES or qty < 1 or qty > 50:
+            continue
+        created = 0
+        for i in range(1, qty + 1):
+            stamp = now_local().strftime('%Y%m%d%H%M%S')
+            number = f'{gas_type[:2].upper()}-{stamp}-{i}'
+            suffix = 1
+            base = number
+            while GasCylinder.query.filter(
+                    (GasCylinder.cylinder_number == number) |
+                    (GasCylinder.barcode == number)).first():
+                suffix += 1
+                number = f'{base}-{suffix}'
+            cyl = GasCylinder(
+                gas_type=gas_type,
+                cylinder_number=number,
+                barcode=number,
+                status='full',
+                received_at=now_local(),
+                notes=note or 'Quick receive',
+            )
+            db.session.add(cyl)
+            db.session.flush()
+            db.session.add(CylinderLog(
+                cylinder_id=cyl.id, action='created',
+                new_cylinder_number=number,
+                performed_by=resolve_user_id(),
+                notes=f'Quick receive x{qty} ({note or "-"})'))
+            created += 1
+
+        # Обмен: при поставке пустые уезжают поставщику
+        returned = 0
+        empties = GasCylinder.query.filter_by(
+            gas_type=gas_type, status='empty'
+        ).order_by(GasCylinder.id.asc()).all()
+        for c in empties:
+            c.status = 'returned'
+            c.side = None
+            db.session.add(CylinderLog(
+                cylinder_id=c.id, action='return_empty',
+                performed_by=resolve_user_id(),
+                notes=f'Empty exchanged on delivery ({note or "quick receive"})'))
+            returned += 1
+
+        created_total += created
+        returned_total += returned
+        per_gas.append({'gas_type': gas_type, 'created': created, 'returned': returned})
+
+    if created_total == 0 and returned_total == 0:
+        return jsonify({'error': 'Nothing to receive'}), 400
+
+    if not safe_commit():
+        return jsonify({'error': 'Save failed'}), 500
+
+    log_audit('receive', 'gas_cylinder', 0,
+              f'quick receive created={created_total} returned={returned_total}')
+    return jsonify({
+        'ok': True,
+        'created': created_total,
+        'returned': returned_total,
+        'items': per_gas,
+    })
+
+
+@bp.route('/api/cylinders/<int:cyl_id>/to-empty', methods=['POST'])
+@login_required
+@role_required('admin', 'director', 'technician')
+@director_only()
+def cylinder_to_empty(cyl_id):
+    """Пометить пустым (без сканера) и авто-переключить запасной."""
+    c = GasCylinder.query.get_or_404(cyl_id)
+    if c.status == 'empty':
+        return jsonify({'ok': True, 'already': True})
+    old = c.status
+    _mark_empty_leaves_site(c, user_id=resolve_user_id())
+    promoted = None
+    if old == 'in_use':
+        p = _promote_full_to_in_use(
+            c.gas_type,
+            reason=f'Auto-switch after {c.cylinder_number} emptied',
+            user_id=resolve_user_id())
+        promoted = p.cylinder_number if p else None
+    if not safe_commit():
+        return jsonify({'error': 'Save failed'}), 500
+    return jsonify({'ok': True, 'number': c.cylinder_number,
+                    'promoted': promoted, 'gas_type': c.gas_type})
