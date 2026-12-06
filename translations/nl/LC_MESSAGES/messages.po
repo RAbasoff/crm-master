@@ -8136,3 +8136,27 @@ msgstr "lege ingeruild"
 
 msgid "backup activated"
 msgstr "reserve geactiveerd"
+
+msgid "Supplier exchange"
+msgstr "Retour leverancier"
+
+msgid "Empty to return"
+msgstr "Leeg om terug te geven"
+
+msgid "Pending orders"
+msgstr "Openstaande bestellingen"
+
+msgid "Not enough empty cylinders for exchange"
+msgstr "Niet genoeg lege flessen om te ruilen"
+
+msgid "need"
+msgstr "nodig"
+
+msgid "have"
+msgstr "hebben"
+
+msgid "Keep empties to exchange on next delivery, or close the order."
+msgstr "Bewaar lege flessen voor de volgende levering, of sluit de bestelling."
+
+msgid "Stock check"
+msgstr "Voorraadcontrole"

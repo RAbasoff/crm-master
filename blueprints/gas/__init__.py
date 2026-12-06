@@ -104,6 +104,20 @@ def _inventory_balance():
             'delivered_qty': int(delivered_month),
             'month_label': now.strftime('%Y-%m'),
         }
+    # Обмен с поставщиком: хватает ли пустых на ожидающие поставки
+    for gt in GAS_TYPES:
+        pending_orders = db.session.query(
+            db.func.coalesce(db.func.sum(CylinderOrder.quantity), 0)
+        ).filter(
+            CylinderOrder.gas_type == gt,
+            CylinderOrder.status.in_(('pending', 'ordered')),
+        ).scalar() or 0
+        empty_now = bal[gt]['empty']
+        need_for_exchange = int(pending_orders)
+        shortage = max(0, need_for_exchange - empty_now)
+        bal[gt]['pending_orders'] = need_for_exchange
+        bal[gt]['exchange_shortage'] = shortage
+        bal[gt]['exchange_ok'] = (shortage == 0)
     return bal
 
 

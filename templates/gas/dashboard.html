@@ -95,6 +95,73 @@
     {% endif %}
 </div>
 
+<!-- ПРЕДУПРЕЖДЕНИЕ: обмен пустых с поставщиком -->
+{% if balance %}
+{% set ns = namespace(exchange_warn=false, empties_total=0, shortage_total=0, pending_total=0) %}
+{% for gt in ['nitrogen', 'co2'] %}
+    {% set b = balance.get(gt) %}
+    {% if b %}
+        {% set ns.empties_total = ns.empties_total + (b.empty or 0) %}
+        {% set ns.shortage_total = ns.shortage_total + (b.exchange_shortage or 0) %}
+        {% set ns.pending_total = ns.pending_total + (b.pending_orders or 0) %}
+        {% if b.exchange_shortage %}{% set ns.exchange_warn = true %}{% endif %}
+    {% endif %}
+{% endfor %}
+{% if ns.exchange_warn or (ns.empties_total > 0) %}
+<div class="card" style="padding:10px 12px;margin-bottom:10px;border-left:4px solid {% if ns.exchange_warn %}#e74c3c{% else %}#f39c12{% endif %}">
+    <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center">
+        <div style="font-size:13px;font-weight:800;color:{% if ns.exchange_warn %}#e74c3c{% else %}#f39c12{% endif %}">
+            🔄 {{ _('Supplier exchange') }}
+        </div>
+        <div style="font-size:12px;color:#555">
+            {{ _('Empty to return') }}:
+            <b>N₂ {{ balance.nitrogen.empty if balance.nitrogen else 0 }}</b>
+            · <b>CO₂ {{ balance.co2.empty if balance.co2 else 0 }}</b>
+        </div>
+        {% if ns.pending_total %}
+        <div style="font-size:12px;color:#555">
+            {{ _('Pending orders') }}: <b>{{ ns.pending_total }}</b>
+        </div>
+        {% endif %}
+        {% if ns.exchange_warn %}
+        <div style="flex:1;min-width:180px;font-size:12px;font-weight:700;color:#e74c3c">
+            ⚠ {{ _('Not enough empty cylinders for exchange') }}
+            ({{ _('need') }} {{ ns.pending_total }}, {{ _('have') }} {{ ns.empties_total }})
+        </div>
+        {% endif %}
+    </div>
+    {% if ns.exchange_warn %}
+    <div style="margin-top:6px;font-size:11px;color:#888">
+        {{ _('Keep empties to exchange on next delivery, or close the order.') }}
+    </div>
+    {% endif %}
+</div>
+{% endif %}
+{% endif %}
+
+<!-- СВЕРКА ОСТАТКОВ (для точного пересчёта) -->
+{% if balance %}
+<div class="card" style="padding:10px 12px;margin-bottom:10px;border-left:4px solid #3498db">
+    <div style="font-size:12px;font-weight:800;color:#3498db;margin-bottom:6px">📊 {{ _('Stock check') }}</div>
+    <div style="display:flex;gap:16px;flex-wrap:wrap;font-size:12px">
+        {% for gt, label in [('nitrogen','N₂'), ('co2','CO₂')] %}
+        {% set b = balance.get(gt) %}
+        {% if b %}
+        <div style="min-width:170px">
+            <div style="font-weight:700;color:#2c3e50">{{ label }}</div>
+            <div style="color:#555;line-height:1.7">
+                {{ _('Full') }}: <b>{{ b.full }}</b> ·
+                {{ _('In use') }}: <b>{{ b.in_use }}</b> ·
+                {{ _('Empty') }}: <b>{{ b.empty }}</b><br>
+                {{ _('Total') }}: <b>{{ b.total }}</b>
+            </div>
+        </div>
+        {% endif %}
+        {% endfor %}
+    </div>
+</div>
+{% endif %}
+
 <!-- RECEIVE MODAL -->
 <div id="receiveModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:1000;overflow-y:auto">
     <div style="max-width:420px;margin:40px auto;background:#fff;border-radius:12px;padding:20px">
