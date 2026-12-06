@@ -670,3 +670,9 @@ blueprints/schedule.py — _hours_summary(), _shift_duration_hours() (ночны
 models/schema/utils — двухнедельная ротация WorkSchedule (rotation_w1/w2),
 get_effective_shift: отметка > ротация > шаблон.
 Схема: только ADD COLUMN (rotation_w1/w2). Данные не тронуты.
+
+2026-12-06 — 33b349a
+Maandplanning: убран русский из UI (Сменность/Б/О/ОТ → Shifts/Z/F/V + NL-переводы),
+часы по сменам сопоставляются с WorkSchedule (04:30-15:00→Early и т.п.),
+легаси-отметки full/morning/afternoon больше не теряются в сводке,
+кнопка PDF (A4 landscape: сетка + Uren per shift).
