@@ -126,6 +126,90 @@ def _promote_full_to_in_use(gas_type, reason='', user_id=None):
     return full
 
 
+# Максимум баллонов «на рампе» (лево+право). В работе всегда только один.
+MAX_CONNECTED = 2
+
+
+def _normalize_gas_pair(gas_type, keep_id=None, user_id=None):
+    """Инвариант рабочей пары (правило владельца):
+
+    - подключено всегда максимум 2 баллона (left/right);
+    - в работе (in_use) ровно один — левый ИЛИ правый;
+    - второй подключённый = full (готов, standby);
+    - остальные full — запас на складе (без side / installed_at).
+
+    keep_id — баллон, который оставить в работе (если есть).
+    """
+    rows = (GasCylinder.query
+            .filter(GasCylinder.gas_type == gas_type,
+                    GasCylinder.status.in_(('in_use', 'full')))
+            .order_by(GasCylinder.id.asc())
+            .all())
+    changed = False
+    if not rows:
+        return {'in_use': 0, 'connected': 0, 'changed': False}
+
+    in_use = [c for c in rows if c.status == 'in_use']
+    keep = None
+    if keep_id:
+        keep = next((c for c in in_use if c.id == keep_id), None)
+    if not keep and in_use:
+        # Предпочитаем уже установленный (с side) и самый старый in_use
+        keep = sorted(in_use, key=lambda c: (0 if c.side else 1, c.id))[0]
+
+    demoted = []
+    for c in in_use:
+        if keep is not None and c.id == keep.id:
+            continue
+        c.status = 'full'
+        demoted.append(c)
+        changed = True
+        db.session.add(CylinderLog(
+            cylinder_id=c.id, action='in_use_to_full',
+            performed_by=user_id,
+            notes=f'Standby: only one cylinder in use ({gas_type})'
+        ))
+
+    # Кто «на рампе»: keep + не больше MAX_CONNECTED-1 остальных
+    connected = []
+    if keep is not None:
+        if not keep.installed_at:
+            keep.installed_at = now_local()
+        connected.append(keep)
+
+    fulls = [c for c in rows if c.status == 'full' and (c not in demoted or True)]
+    # Сначала те, у кого уже есть side/installed_at
+    fulls_sorted = sorted(fulls, key=lambda c: (0 if (c.side or c.installed_at) else 1, c.id))
+    for c in fulls_sorted:
+        if len(connected) >= MAX_CONNECTED:
+            # лишние на рампе — снимаем в запас
+            if c.side or c.installed_at:
+                c.side = None
+                c.installed_at = None
+                changed = True
+                db.session.add(CylinderLog(
+                    cylinder_id=c.id, action='disconnect_spare',
+                    performed_by=user_id,
+                    notes=f'Spare (not connected) — only {MAX_CONNECTED} cylinders stay connected'
+                ))
+            continue
+        connected.append(c)
+        if not c.installed_at:
+            c.installed_at = now_local()
+            changed = True
+
+    # Назначить стороны, если пусто
+    for c in connected:
+        if not c.side:
+            c.side = 'left' if c is connected[0] else 'right'
+            changed = True
+
+    return {'in_use': 1 if keep is not None else 0,
+            'connected': len(connected),
+            'demoted': len(demoted),
+            'changed': changed}
+
+
 @bp.before_request
 def check_gas_access():
     """Check gas section access."""
@@ -265,6 +349,15 @@ def gas_dashboard():
     # Auto-archive previous month (empty cylinders + monthly counters)
     now = now_local()
     _auto_archive(now)
+
+    # Самоисцеление пары: 1 in_use + максимум 2 подключённых (left/right).
+    # Лечит исторические данные (когда in_use было >1).
+    try:
+        for _gt in GAS_TYPES:
+            _normalize_gas_pair(_gt)
+        db.session.flush()
+    except Exception:
+        db.session.rollback()
 
     cylinders = GasCylinder.query.order_by(GasCylinder.gas_type, GasCylinder.cylinder_number).all()
     components = GasSystemComponent.query.order_by(

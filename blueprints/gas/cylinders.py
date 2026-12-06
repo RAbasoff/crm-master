@@ -12,7 +12,7 @@ from security import director_only
 
 from . import bp
 from . import (_mark_empty_leaves_site, _promote_full_to_in_use,
-               _inventory_balance, GAS_TYPES, GAS_LABELS)
+               _inventory_balance, _normalize_gas_pair, GAS_TYPES, GAS_LABELS)
 
 
 # ============================================================
@@ -150,24 +150,12 @@ def cylinder_status(cyl_id):
         if new_status == 'in_use' and not c.installed_at:
             c.installed_at = now_local()
 
-    # Only ONE in_use per gas type (N2 / CO2 / MIX — рабочая пара своя на тип).
-    # When activating a new one, others go back to full (installed, waiting) — not empty.
-    if new_status == 'in_use':
-        others = GasCylinder.query.filter(
-            GasCylinder.status == 'in_use',
-            GasCylinder.gas_type == c.gas_type,
-            GasCylinder.id != c.id
-        ).all()
-        for other in others:
-            other.status = 'full'
-            if not other.installed_at:
-                other.installed_at = now_local()
-            db.session.add(CylinderLog(
-                cylinder_id=other.id,
-                action='in_use_to_full',
-                performed_by=resolve_user_id(),
-                notes=f'Standby: switched to {c.cylinder_number} ({c.gas_type})',
-            ))
+    # Инвариант: 1 in_use + максимум 2 подключённых (left/right).
+    if new_status in ('in_use', 'full'):
+        _normalize_gas_pair(
+            c.gas_type,
+            keep_id=(c.id if new_status == 'in_use' else None),
+            user_id=resolve_user_id())
 
     # When an in_use cylinder empties → promote one full spare into service
     if old_status == 'in_use' and new_status == 'empty':
@@ -520,23 +508,9 @@ def cylinder_assign_work():
     db.session.add(CylinderLog(cylinder_id=c.id, action='install',
                                performed_by=resolve_user_id(),
                                notes=f'Installed on {side}'))
-    # Соседний баллон становится IN USE (рабочая пара переключается)
+    # Второй подключённый = full (standby). В работе ТОЛЬКО один.
     other_activated = None
-    other_side = 'right' if side == 'left' else 'left'
-    neighbor = (GasCylinder.query
-                .filter(GasCylinder.gas_type == c.gas_type,
-                        GasCylinder.side == other_side,
-                        GasCylinder.status == 'full')
-                .order_by(GasCylinder.id.asc()).first())
-    if neighbor:
-        neighbor.status = 'in_use'
-        neighbor.installed_at = now_local()
-        db.session.add(CylinderLog(
-            cylinder_id=neighbor.id, action='status_full_to_in_use',
-            performed_by=resolve_user_id(),
-            notes=f'Working pair: switched after install of {c.cylinder_number} on {side}'
-        ))
-        other_activated = neighbor.cylinder_number
+    _normalize_gas_pair(c.gas_type, keep_id=c.id, user_id=resolve_user_id())
     if not safe_commit():
         return jsonify({'error': 'Save failed'}), 500
     log_audit('assign_work', 'gas_cylinder', c.id, f'{c.cylinder_number} → {side}')
@@ -628,6 +602,9 @@ def cylinders_receive():
     if created_total == 0 and returned_total == 0:
         return jsonify({'error': 'Nothing to receive'}), 400
 
+    for item in per_gas:
+        _normalize_gas_pair(item['gas_type'], user_id=resolve_user_id())
+
     if not safe_commit():
         return jsonify({'error': 'Save failed'}), 500
 
@@ -659,6 +636,8 @@ def cylinder_to_empty(cyl_id):
             reason=f'Auto-switch after {c.cylinder_number} emptied',
             user_id=resolve_user_id())
         promoted = p.cylinder_number if p else None
+        _normalize_gas_pair(c.gas_type, keep_id=(p.id if p else None),
+                            user_id=resolve_user_id())
     if not safe_commit():
         return jsonify({'error': 'Save failed'}), 500
     return jsonify({'ok': True, 'number': c.cylinder_number,

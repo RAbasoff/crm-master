@@ -267,12 +267,12 @@
             {% for cyl in _full %}
             <div class="cylinder-card" data-id="{{ cyl.id }}" data-type="nitrogen" data-num="{{ cyl.cylinder_number }}" data-status="full" style="cursor:pointer;padding:3px 6px;border-radius:3px;border:1px solid #27ae60;background:#f0fff0;font-size:9px;margin-bottom:3px;display:flex;justify-content:space-between;align-items:center"><b>{{ cyl.cylinder_number }}</b><span style="background:#27ae60;color:#fff;padding:0 4px;border-radius:2px;font-size:8px">{{ _('Full') }}</span></div>
             {% endfor %}
-            <div style="font-weight:700;color:#e65100;margin:10px 0 4px">{{ _('Installed') }}: {{ _iu|length + _if|length }}</div>
+            <div style="font-weight:700;color:#e65100;margin:10px 0 4px">{{ _('Installed') }}: {{ (_iu|length + _if|length) if (_iu|length + _if|length) <= 2 else 2 }}</div>
             {% for cyl in _iu %}
-            <div class="cylinder-card" data-id="{{ cyl.id }}" data-type="nitrogen" data-num="{{ cyl.cylinder_number }}" data-status="in_use" style="cursor:pointer;padding:3px 6px;border-radius:3px;border:1px solid #f39c12;background:#fff8f0;font-size:9px;margin-bottom:3px;display:flex;justify-content:space-between;align-items:center"><b>{{ cyl.cylinder_number }}</b><span style="background:#f39c12;color:#fff;padding:0 4px;border-radius:2px;font-size:8px">1 · {{ _('In use') }}</span></div>
+            <div class="cylinder-card" data-id="{{ cyl.id }}" data-type="nitrogen" data-num="{{ cyl.cylinder_number }}" data-status="in_use" style="cursor:pointer;padding:3px 6px;border-radius:3px;border:1px solid #f39c12;background:#fff8f0;font-size:9px;margin-bottom:3px;display:flex;justify-content:space-between;align-items:center"><b>{{ cyl.cylinder_number }}</b><span style="background:#f39c12;color:#fff;padding:0 4px;border-radius:2px;font-size:8px">{{ (cyl.side[:1]|upper if cyl.side else 'L') }} · {{ _('In use') }}</span></div>
             {% endfor %}
             {% for cyl in _if %}
-            <div class="cylinder-card" data-id="{{ cyl.id }}" data-type="nitrogen" data-num="{{ cyl.cylinder_number }}" data-status="full" style="cursor:pointer;padding:3px 6px;border-radius:3px;border:1px solid #f39c12;background:#fff8f0;font-size:9px;margin-bottom:3px;display:flex;justify-content:space-between;align-items:center"><b>{{ cyl.cylinder_number }}</b><span style="background:#f39c12;color:#fff;padding:0 4px;border-radius:2px;font-size:8px">2 · {{ _('Full waiting') }}</span></div>
+            <div class="cylinder-card" data-id="{{ cyl.id }}" data-type="nitrogen" data-num="{{ cyl.cylinder_number }}" data-status="full" style="cursor:pointer;padding:3px 6px;border-radius:3px;border:1px solid #f39c12;background:#fff8f0;font-size:9px;margin-bottom:3px;display:flex;justify-content:space-between;align-items:center"><b>{{ cyl.cylinder_number }}</b><span style="background:#f39c12;color:#fff;padding:0 4px;border-radius:2px;font-size:8px">{{ (cyl.side[:1]|upper if cyl.side else 'R') }} · {{ _('Full waiting') }}</span></div>
             {% endfor %}
         </div>
         <div style="flex:1;min-width:0">
@@ -357,12 +357,12 @@
             {% for cyl in _full %}
             <div class="cylinder-card" data-id="{{ cyl.id }}" data-type="co2" data-num="{{ cyl.cylinder_number }}" data-status="full" style="cursor:pointer;padding:3px 6px;border-radius:3px;border:1px solid #27ae60;background:#f0fff0;font-size:9px;margin-bottom:3px;display:flex;justify-content:space-between;align-items:center"><b>{{ cyl.cylinder_number }}</b><span style="background:#27ae60;color:#fff;padding:0 4px;border-radius:2px;font-size:8px">{{ _('Full') }}</span></div>
             {% endfor %}
-            <div style="font-weight:700;color:#e65100;margin:10px 0 4px">{{ _('Installed') }}: {{ _iu|length + _if|length }}</div>
+            <div style="font-weight:700;color:#e65100;margin:10px 0 4px">{{ _('Installed') }}: {{ (_iu|length + _if|length) if (_iu|length + _if|length) <= 2 else 2 }}</div>
             {% for cyl in _iu %}
-            <div class="cylinder-card" data-id="{{ cyl.id }}" data-type="co2" data-num="{{ cyl.cylinder_number }}" data-status="in_use" style="cursor:pointer;padding:3px 6px;border-radius:3px;border:1px solid #f39c12;background:#fff8f0;font-size:9px;margin-bottom:3px;display:flex;justify-content:space-between;align-items:center"><b>{{ cyl.cylinder_number }}</b><span style="background:#f39c12;color:#fff;padding:0 4px;border-radius:2px;font-size:8px">1 · {{ _('In use') }}</span></div>
+            <div class="cylinder-card" data-id="{{ cyl.id }}" data-type="co2" data-num="{{ cyl.cylinder_number }}" data-status="in_use" style="cursor:pointer;padding:3px 6px;border-radius:3px;border:1px solid #f39c12;background:#fff8f0;font-size:9px;margin-bottom:3px;display:flex;justify-content:space-between;align-items:center"><b>{{ cyl.cylinder_number }}</b><span style="background:#f39c12;color:#fff;padding:0 4px;border-radius:2px;font-size:8px">{{ (cyl.side[:1]|upper if cyl.side else 'L') }} · {{ _('In use') }}</span></div>
             {% endfor %}
             {% for cyl in _if %}
-            <div class="cylinder-card" data-id="{{ cyl.id }}" data-type="co2" data-num="{{ cyl.cylinder_number }}" data-status="full" style="cursor:pointer;padding:3px 6px;border-radius:3px;border:1px solid #f39c12;background:#fff8f0;font-size:9px;margin-bottom:3px;display:flex;justify-content:space-between;align-items:center"><b>{{ cyl.cylinder_number }}</b><span style="background:#f39c12;color:#fff;padding:0 4px;border-radius:2px;font-size:8px">2 · {{ _('Full waiting') }}</span></div>
+            <div class="cylinder-card" data-id="{{ cyl.id }}" data-type="co2" data-num="{{ cyl.cylinder_number }}" data-status="full" style="cursor:pointer;padding:3px 6px;border-radius:3px;border:1px solid #f39c12;background:#fff8f0;font-size:9px;margin-bottom:3px;display:flex;justify-content:space-between;align-items:center"><b>{{ cyl.cylinder_number }}</b><span style="background:#f39c12;color:#fff;padding:0 4px;border-radius:2px;font-size:8px">{{ (cyl.side[:1]|upper if cyl.side else 'R') }} · {{ _('Full waiting') }}</span></div>
             {% endfor %}
         </div>
         <div style="flex:1;min-width:0">
