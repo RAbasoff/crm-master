@@ -198,11 +198,24 @@ def _normalize_gas_pair(gas_type, keep_id=None, user_id=None):
             c.installed_at = now_local()
             changed = True
 
-    # Назначить стороны, если пусто
-    for c in connected:
-        if not c.side:
-            c.side = 'left' if c is connected[0] else 'right'
+    # Стороны пары: ровно один left и один right (не оба на одной стороне)
+    if len(connected) == 2:
+        a, b = connected
+        sides = {a.side, b.side}
+        if sides == {'left'} or sides == {'right'} or None in sides or a.side == b.side:
+            # keep in_use on left, standby on right (если возможно)
+            if a.status == 'in_use':
+                a.side, b.side = 'left', 'right'
+            elif b.status == 'in_use':
+                b.side, a.side = 'left', 'right'
+            else:
+                a.side, b.side = 'left', 'right'
             changed = True
+    else:
+        for c in connected:
+            if not c.side:
+                c.side = 'left' if c is connected[0] else 'right'
+                changed = True
 
     return {'in_use': 1 if keep is not None else 0,
             'connected': len(connected),
