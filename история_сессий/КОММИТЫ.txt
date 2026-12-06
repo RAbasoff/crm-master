@@ -687,3 +687,8 @@ PDF Maandplanning: fix add_page().
 Газ: инвариант пары. Подключено 2 (left+right), в работе ровно 1.
 Лечили данные PA: N2/CO2 было 2 in_use и 3 «installed».
 _normalize_gas_pair + самоисцеление на дашборде + метки L/R.
+
+2026-12-06 — bc0605f
+Газ: предупреждение «не хватает пустых на обмен поставщику»
+(pending orders vs empty) + карточка Stock check для сверки остатков.
+PA: N2 shortage=16, CO2 shortage=2 (пустых 0 после обмена).
