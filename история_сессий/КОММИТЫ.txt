@@ -682,3 +682,8 @@ Maandplanning: убран русский из UI (Сменность/Б/О/ОТ 
 Quick receive N2+CO2 с обменом пустых поставщику; выбор из склада кликом;
 Install со склада и при сканировании; Mixed gas «No movements».
 PDF Maandplanning: fix add_page().
+
+2026-12-06 — e38770b, 045fac2
+Газ: инвариант пары. Подключено 2 (left+right), в работе ровно 1.
+Лечили данные PA: N2/CO2 было 2 in_use и 3 «installed».
+_normalize_gas_pair + самоисцеление на дашборде + метки L/R.
