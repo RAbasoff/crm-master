@@ -17,6 +17,8 @@
             {% endfor %}
         </select>
         <button onclick="window.print()" class="btn btn-sm" style="background:#2c3e50;color:white;padding:4px 8px;font-size:11px">🖨️</button>
+        <a href="/schedule/monthly/pdf?year={{ year }}&month={{ month }}{% if filter_user %}&user={{ filter_user }}{% endif %}"
+           class="btn btn-sm" style="background:#e67e22;color:white;padding:4px 8px;font-size:11px;text-decoration:none">📄 PDF</a>
         <button onclick="deleteAllMonthShifts()" class="btn btn-sm" style="background:#e74c3c;color:white;padding:4px 8px;font-size:11px">🗑️ {{ _('Delete all') }}</button>
     </div>
 </div>
@@ -29,7 +31,7 @@
 
 <!-- LEGEND — visual shift chart -->
 <div style="display:flex;gap:8px;margin-bottom:8px;font-size:10px;flex-wrap:wrap;align-items:center" id="noPrint">
-    <span style="font-weight:700;color:#2c3e50">Сменность:</span>
+    <span style="font-weight:700;color:#2c3e50">{{ _('Shifts') }}:</span>
     {% for p in shift_defs %}
     <span style="display:inline-flex;align-items:center;gap:4px">
         <span style="display:inline-block;width:22px;height:18px;border-radius:4px;background:{{ p.color }};color:white;font-size:9px;font-weight:800;line-height:18px;text-align:center">{{ p.name[:1]|upper }}</span>
@@ -41,15 +43,15 @@
         <span style="color:#555">{{ _('Off') }}</span>
     </span>
     <span style="display:inline-flex;align-items:center;gap:4px">
-        <span style="display:inline-block;width:22px;height:18px;border-radius:4px;background:#f39c12;color:white;font-size:9px;font-weight:800;line-height:18px;text-align:center">Б</span>
+        <span style="display:inline-block;width:22px;height:18px;border-radius:4px;background:#f39c12;color:white;font-size:9px;font-weight:800;line-height:18px;text-align:center">Z</span>
         <span style="color:#555">{{ _('Sick') }}</span>
     </span>
     <span style="display:inline-flex;align-items:center;gap:4px">
-        <span style="display:inline-block;width:22px;height:18px;border-radius:4px;background:#16a085;color:white;font-size:9px;font-weight:800;line-height:18px;text-align:center">О</span>
+        <span style="display:inline-block;width:22px;height:18px;border-radius:4px;background:#16a085;color:white;font-size:9px;font-weight:800;line-height:18px;text-align:center">F</span>
         <span style="color:#555">{{ _('Day off') }}</span>
     </span>
     <span style="display:inline-flex;align-items:center;gap:4px">
-        <span style="display:inline-block;width:22px;height:18px;border-radius:4px;background:#8e44ad;color:white;font-size:9px;font-weight:800;line-height:18px;text-align:center">ОТ</span>
+        <span style="display:inline-block;width:22px;height:18px;border-radius:4px;background:#8e44ad;color:white;font-size:9px;font-weight:800;line-height:18px;text-align:center">V</span>
         <span style="color:#555">{{ _('Vacation') }}</span>
     </span>
     <span style="display:inline-flex;align-items:center;gap:4px">
@@ -111,17 +113,22 @@
                 {% if mark_type == 'off' %}
                     {% set cell_bg = '#e74c3c' %}{% set cell_fg = '#ffffff' %}{% set cell_letter = '✗' %}{% set cell_title = _('Off') %}
                 {% elif mark_type == 'sick' %}
-                    {% set cell_bg = '#f39c12' %}{% set cell_fg = '#ffffff' %}{% set cell_letter = 'Б' %}{% set cell_title = _('Sick') %}
+                    {% set cell_bg = '#f39c12' %}{% set cell_fg = '#ffffff' %}{% set cell_letter = 'Z' %}{% set cell_title = _('Sick') %}
                 {% elif mark_type == 'dayoff' %}
-                    {% set cell_bg = '#16a085' %}{% set cell_fg = '#ffffff' %}{% set cell_letter = 'О' %}{% set cell_title = _('Day off') %}
+                    {% set cell_bg = '#16a085' %}{% set cell_fg = '#ffffff' %}{% set cell_letter = 'F' %}{% set cell_title = _('Day off') %}
                 {% elif mark_type == 'vacation' %}
-                    {% set cell_bg = '#8e44ad' %}{% set cell_fg = '#ffffff' %}{% set cell_letter = 'ОТ' %}{% set cell_title = _('Vacation') %}
+                    {% set cell_bg = '#8e44ad' %}{% set cell_fg = '#ffffff' %}{% set cell_letter = 'V' %}{% set cell_title = _('Vacation') %}
                 {% elif eff %}
                     {% set cell_bg = eff.color %}{% set cell_fg = '#ffffff' %}
                     {% set cell_letter = eff.name[:1]|upper %}
                     {% set cell_title = eff.name ~ ' ' ~ eff.start ~ '–' ~ eff.end %}
                 {% elif is_workday and not d.is_holiday %}
+                    {% set ubs = user_default_shift.get(u.id) if user_default_shift else none %}
+                    {% if ubs and ubs.code != 'work' %}
+                    {% set cell_bg = ubs.color %}{% set cell_fg = '#ffffff' %}{% set cell_letter = ubs.letter %}{% set cell_title = ubs.name %}
+                    {% else %}
                     {% set cell_bg = '#27ae60' %}{% set cell_fg = '#ffffff' %}{% set cell_letter = '✓' %}{% set cell_title = _('Work') %}
+                    {% endif %}
                 {% else %}
                     {% set cell_bg = '' %}{% set cell_fg = '#bbb' %}{% set cell_letter = '·' %}{% set cell_title = '' %}
                 {% endif %}
