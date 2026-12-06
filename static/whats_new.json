@@ -354,5 +354,21 @@
       "Opgelost: TO-balken werden in weekenddagen niet getoond — fout in de raadpleging van het dienstrooster",
       "Opgelost: de knop voor het inschakelen van meldingen — eerlijke weigeringsstatus en herhaling van het abonnement bij een fout"
     ]
+  },
+  "2.20.4": {
+    "ru": [
+      "Maandplanning: цветные блоки смен и сводка часов «Uren per shift»",
+      "PDF-печать месячного графика сменности (A4 landscape)",
+      "Баллоны: приход поставки и обмен пустых без сканера (панель операций)",
+      "Баллоны: в работе всегда 1 из 2 подключённых (left+right) — данные вылечены",
+      "Баллоны: предупреждение о нехватке пустых на обмен + сверка остатков"
+    ],
+    "nl": [
+      "Maandplanning: gekleurde shiftblokken en urenoverzicht «Uren per shift»",
+      "PDF-print van het maandelijkse shiftschema (A4 landscape)",
+      "Ballonnen: levering en ruil van lege flessen zonder scanner (actiepaneel)",
+      "Ballonnen: altijd 1 van 2 aangesloten (links+rechts) in gebruik — data hersteld",
+      "Ballonnen: waarschuwing bij te weinig lege flessen + voorraadcontrole"
+    ]
   }
 }

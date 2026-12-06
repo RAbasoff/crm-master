@@ -692,3 +692,7 @@ _normalize_gas_pair + самоисцеление на дашборде + мет�
 Газ: предупреждение «не хватает пустых на обмен поставщику»
 (pending orders vs empty) + карточка Stock check для сверки остатков.
 PA: N2 shortage=16, CO2 shortage=2 (пустых 0 после обмена).
+
+2026-12-06 — релиз 2.20.4.06
+История сессии + версия 2.20.4.05→2.20.4.06. CHANGELOG, whats_new, VERSION.txt,
+installer.iss / server_setup.iss. См. СЕССИЯ_2026-12-06.txt
