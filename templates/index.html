@@ -230,7 +230,7 @@
     <h2 style="margin:0 0 10px;font-size:14px">⚠️ {{ _('My Faults') }}</h2>
     {% for f in recent_faults %}
     <div style="padding:6px 8px;border-bottom:1px solid #f0f2f5;font-size:12px">
-        <a href="/faults/{{ f.id }}">#{{ f.id }}</a> {{ (f.title or '')[:50] }}
+        <a href="/faults/{{ f.id }}">#{{ f.serial_no or f.id }}</a> {{ (f.title or '')[:50] }}
         <span class="badge badge-{{ f.status }}" style="font-size:10px">{{ f.status }}</span>
     </div>
     {% endfor %}

@@ -213,7 +213,7 @@ def fault_resolve(fault_id):
     log_audit('resolve', 'fault', f.id, f'{f.title} — {f.target_name}')
     # Уведомить админов: заявка ждёт закрытия (директору идёт «РЕШЕНО» из _set_fault_status)
     _h_rows = [{'user_id': head.id, 'title': 'Fault resolved — awaiting close',
-                'message': f"#{f.id} {f.title} — {_('Resolved by')} {current_user.display_name or current_user.username}. {_('Please verify and close')}.",
+                'message': f"#{f.serial_no or f.id} {f.title} — {_('Resolved by')} {current_user.display_name or current_user.username}. {_('Please verify and close')}.",
                 'type': 'info',
                 'link': url_for('faults.fault_detail', fault_id=f.id)}
                for head in User.query.filter(User.role == 'admin', User.is_active_user == True).all()
@@ -259,7 +259,7 @@ def fault_status_change(fault_id):
     if not safe_commit():
         return jsonify({'error': 'Save failed'}), 500
     log_audit('status_change', 'fault', f.id, f'{old_status} → {new_status}')
-    add_work_report(f"#{f.id} {f.title}: {translate_status(old_status)} → {translate_status(new_status)}")
+    add_work_report(f"#{f.serial_no or f.id} {f.title}: {translate_status(old_status)} → {translate_status(new_status)}")
     return jsonify({'ok': True, 'old': old_status, 'new': new_status})
 
 
@@ -290,13 +290,7 @@ def fault_close(fault_id):
             return jsonify({'error': 'Save failed'}), 500
         flash(_('Save failed. Please try again.'), 'error')
         return redirect(url_for('faults.fault_detail', fault_id=f.id))
-    try:
-        from notify import notify_fault_done
-        ru = User.query.get(f.reporter_id) if f.reporter_id else None
-        heads = list(User.query.filter(User.role.in_(('admin','director')), User.is_active_user==True).all())
-        notify_fault_done(f, ru, heads)
-    except Exception as _ne:
-        print('notify done', _ne)
+    # Email отключён (2026-12-06)
     # Заявка закрыта — связанные TWO тоже закрываем
     try:
         from blueprints.two import close_linked_twos
@@ -305,7 +299,7 @@ def fault_close(fault_id):
     except Exception as _te:
         print('two close on fault-close', _te)
     log_audit('close', 'fault', f.id, close_notes)
-    add_work_report(f"#{f.id} {f.title} — {_('Closed')}. {close_notes}")
+    add_work_report(f"#{f.serial_no or f.id} {f.title} — {_('Closed')}. {close_notes}")
     flash(_('Fault report closed'), 'success')
     if request.is_json:
         return jsonify({'ok': True})
@@ -343,7 +337,7 @@ def fault_reopen(fault_id):
         flash(_('Save failed. Please try again.'), 'error')
         return redirect(url_for('faults.fault_detail', fault_id=f.id))
     log_audit('reopen', 'fault', f.id, f'{old_status} → reopened: {reason} ({reopen_date})')
-    add_work_report(f"#{f.id} {f.title} — {_('Reopened')}. {_('Reason')}: {reason}")
+    add_work_report(f"#{f.serial_no or f.id} {f.title} — {_('Reopened')}. {_('Reason')}: {reason}")
     # Обязательное оповещение ВСЕМ механикам (включая работавшего по заявке):
     # заявка снова открыта + причина
     try:

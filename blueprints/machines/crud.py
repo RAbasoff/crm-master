@@ -208,7 +208,7 @@ def _build_machine_timeline(machine_id, limit=100):
         ts = f.created_at
         events.append({
             'ts': ts, 'kind': 'fault', 'icon': '⚠️', 'color': '#e74c3c',
-            'title': f.title or f'#{f.id}',
+            'title': f.title or f'#{f.serial_no or f.id}',
             'status': f.status, 'priority': getattr(f, 'priority', None),
             'url': f'/faults/{f.id}',
             'detail': (f.description or '')[:180],

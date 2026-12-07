@@ -326,10 +326,11 @@ def warehouse_edit(item_id):
         item.last_replacement = d.date() if d else None
         d = safe_date(request.form.get('next_replacement'))
         item.next_replacement = d.date() if d else None
+        # Снятие лок + сохранение позиции — ОДИН commit (раньше 2 fsync)
+        release_lock('warehouse', item_id, current_user.id, commit=False)
         if not safe_commit():
             flash(_('Save failed. Please try again.'), 'error')
             return redirect(url_for('warehouse.warehouse_edit', item_id=item_id))
-        release_lock('warehouse', item_id, current_user.id)
         flash(_('Item updated'), 'success')
         return redirect(url_for('warehouse.warehouse_list'))
     ok, lock_info = acquire_lock('warehouse', item_id, current_user.id, current_user.username)
@@ -822,26 +823,26 @@ def _get_logistiek_group_id():
 
 
 def _notify_logistiek_low_stock(item):
-    """Notify Logistiek-Oktopus responsible persons about low stock."""
-    from models import Verantwoordelijke, User
-    from utils import create_notification
+    """Notify Logistiek-Oktopus responsible persons about low stock. Возвращает rows."""
+    from models import Verantwoordelijke, User, ResponsibleGroup
     logistiek_group_id = _get_logistiek_group_id()
     if not logistiek_group_id or item.group_id != logistiek_group_id:
-        return
-    # Find responsible persons in Logistiek group
-    persons = Verantwoordelijke.query.filter_by(group_id=None).all()
-    from models import ResponsibleGroup
+        return []
     logistiek_resp = ResponsibleGroup.query.filter_by(name='Logistiek - Oktopus').first()
     if not logistiek_resp:
-        return
+        return []
     persons = Verantwoordelijke.query.filter_by(group_id=logistiek_resp.id).all()
     level = 'critical' if float(item.hoeveelheid or 0) <= float(item.minimum or 0) * 0.5 else 'low'
     msg = f'[{level.upper()}] {item.naam}: {item.hoeveelheid} {item.eenheid} (min: {item.minimum})'
+    rows = []
     for p in persons:
         if p.username:
             user = User.query.filter_by(username=p.username).first()
             if user:
-                create_notification(user.id, 'Low stock', f'⚠️ Magazijn Oktopus: {msg}', 'warning', '/warehouse/')
+                rows.append({'user_id': user.id, 'title': 'Low stock',
+                             'message': f'⚠️ Magazijn Oktopus: {msg}',
+                             'type': 'warning', 'link': '/warehouse/'})
+    return rows
 
 
 # Анти-спам: «ниже минимума» — одно уведомление на позицию за 12 часов
@@ -863,7 +864,7 @@ def _maybe_notify_low_stock(item):
     if _lowstock_cache.get(item.id, 0) > now_ts - 12 * 3600:
         return
     from models import Notification, User, now_local
-    from utils import create_notification
+    from logs import create_notifications
     link = f'/warehouse/?item={item.id}'
     try:
         cutoff = now_local() - timedelta(hours=12)
@@ -881,10 +882,14 @@ def _maybe_notify_low_stock(item):
     level = 'critical' if float(item.hoeveelheid or 0) <= float(item.minimum or 0) * 0.5 else 'low'
     msg = f'[{level.upper()}] {item.naam}: {item.hoeveelheid} {item.eenheid} (min: {item.minimum})'
     try:
+        rows = []
         admins = User.query.filter_by(role='admin', is_active_user=True).all()
         for a in admins:
-            create_notification(a.id, 'Low stock', msg, 'warning', link)
-        _notify_logistiek_low_stock(item)
+            rows.append({'user_id': a.id, 'title': 'Low stock', 'message': msg,
+                         'type': 'warning', 'link': link})
+        rows.extend(_notify_logistiek_low_stock(item))
+        # Один commit на всю пачку (раньше по одному fsync на каждого админа)
+        create_notifications(rows)
     except Exception:
         pass
 

@@ -545,33 +545,8 @@ def nightly_self_check(force=False):
     return status
 
 def send_email(to_email, subject, body):
-    """Send email notification"""
-    import smtplib
-    from email.mime.text import MIMEText
-    smtp_host = os.environ.get('SMTP_HOST', '')
-    smtp_user = os.environ.get('SMTP_USER', '')
-    smtp_pass = os.environ.get('SMTP_PASS', '')
-    if not smtp_host or not smtp_user:
-        return False
-    msg = MIMEText(body, 'html')
-    msg['Subject'] = subject
-    msg['From'] = smtp_user
-    msg['To'] = to_email
-    server = None
-    try:
-        server = smtplib.SMTP(smtp_host, 587, timeout=10)
-        server.starttls()
-        server.login(smtp_user, smtp_pass)
-        server.send_message(msg)
-        return True
-    except Exception:
-        return False
-    finally:
-        if server:
-            try:
-                server.quit()
-            except Exception:
-                pass
+    """Email отключён (2026-12-06: владелец не пользуется почтой) — сразу False."""
+    return False
 
 # Auto-create database tables and seed data on import (for WSGI deployment)
 with app.app_context():

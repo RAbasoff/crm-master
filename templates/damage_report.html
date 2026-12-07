@@ -90,7 +90,7 @@
             </tr>
             {% for r in rows %}
             <tr>
-                <td><a href="/faults/{{ r.id }}">№{{ r.id }}</a></td>
+                <td><a href="/faults/{{ r.id }}">№{{ r.serial_no or r.id }}</a></td>
                 <td>{{ r.created.strftime('%d-%m-%Y') if r.created else '—' }}</td>
                 <td>{{ r.machine }}</td>
                 <td style="max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ r.title }}</td>

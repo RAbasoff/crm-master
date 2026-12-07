@@ -212,12 +212,22 @@ def _normalize_gas_pair(gas_type, keep_id=None, user_id=None):
             c.installed_at = now_local()
             changed = True
 
-    # Стороны пары: ровно один left и один right (не оба на одной стороне)
+    # Стороны пары: ровно один left и один right.
+    # НЕ навязываем «in_use всегда left» — владелец держит правый в работе
+    # (правило 2026-12-07: 58215724 L in_use / 58531465 R standby; CO2 R in_use).
     if len(connected) == 2:
         a, b = connected
         sides = {a.side, b.side}
-        if sides == {'left'} or sides == {'right'} or None in sides or a.side == b.side:
-            # keep in_use on left, standby on right (если возможно)
+        if sides == {'left', 'right'}:
+            pass  # уже корректно — не трогаем
+        elif a.side and not b.side:
+            b.side = 'right' if a.side == 'left' else 'left'
+            changed = True
+        elif b.side and not a.side:
+            a.side = 'right' if b.side == 'left' else 'left'
+            changed = True
+        else:
+            # обе стороны пустые или одинаковые: in_use — left, запасной — right
             if a.status == 'in_use':
                 a.side, b.side = 'left', 'right'
             elif b.status == 'in_use':

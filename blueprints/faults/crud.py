@@ -1,5 +1,3 @@
-import threading
-import time as _tmod
 from collections import OrderedDict
 from datetime import datetime, date, timedelta
 from flask import request, redirect, url_for, flash, render_template, jsonify, current_app
@@ -14,7 +12,7 @@ from utils import resolve_user_id
 from utils import role_required, log_audit, create_notification, add_work_report, safe_commit, safe_int, safe_float, safe_date, save_uploaded_file, sanitize_like
 from logs import create_notifications
 from security import is_head_of_ts
-from notify import technician_recipients, email_configured, notify_fault_created
+from notify import technician_recipients
 
 import logging as _lg_faults
 
@@ -225,19 +223,15 @@ def fault_new():
                 flash(_('This fault report was already created'), 'info')
                 return redirect(url_for('faults.fault_detail', fault_id=recent.id))
             db.session.add(f)
-            db.session.flush()
+            db.session.flush()  # id нужен для имён файлов; commit — один в конце
 
             # Механика при создании НЕ выбирают: уведомление получают все
             # механики, назначает начальник ТС (маршрут /assign).
 
-            if not safe_commit():
-                db.session.rollback()
-                flash(_('Save failed. Please try again.'), 'error')
-                return redirect(url_for('faults.fault_new'))
-
             target = f.target_name
             who = f.reporter_label
 
+            # Файлы на диск + строки в ту же сессию (без промежуточных commit)
             if 'photos' in request.files:
                 for photo in request.files.getlist('photos'):
                     if photo.filename:
@@ -251,8 +245,27 @@ def fault_new():
                         filename = save_uploaded_file(video, prefix=f"fault_{f.id}_video_")
                         if filename:
                             db.session.add(FaultVideo(fault_id=f.id, filename=filename))
-                if not safe_commit():
-                    flash(_('Fault created but video upload failed'), 'warning')
+
+            # Авто-TWO на заявку (не low) — в той же транзакции
+            try:
+                from blueprints.two import auto_two_for_fault
+                auto_two_for_fault(f)
+            except Exception as _te:
+                _lg_faults.warning('auto TWO: %s', _te)
+
+            # Аудит + журнал работ: add в сессию, ОДИН commit ниже
+            log_audit('create', 'fault', f.id,
+                      f'{f.title} - {target} (prioriteit: {f.priority}, melder: {who})',
+                      commit=False)
+            add_work_report(
+                f"{_('New fault')}: {f.title} — {target} ({_('Priority')}: {f.priority}, {_('Reporter')}: {who})",
+                commit=False)
+
+            # Единственный fsync на создание: заявка + фото + TWO + аудит
+            if not safe_commit():
+                db.session.rollback()
+                flash(_('Save failed. Please try again.'), 'error')
+                return redirect(url_for('faults.fault_new'))
 
             _link = url_for('faults.fault_detail', fault_id=f.id)
             # Все уведомления события — одной пачкой (один commit на диск)
@@ -271,13 +284,10 @@ def fault_new():
                 notify_ids = set()
                 for tech in User.query.filter(User.is_active_user == True, User.role.in_(('technician', 'admin'))).all():
                     notify_ids.add(tech.id)
-            for u in User.query.filter(User.is_active_user == True).all():
-                if u.role == 'director':
-                    continue
+            # Peter/Ruslan по имени — один SQL вместо загрузки всех пользователей
+            for u in User.query.filter(User.is_active_user == True, User.role != 'director').all():
                 n = ((u.display_name or '') + ' ' + (u.username or '')).lower()
-                if 'peter' in n or 'petr' in n:
-                    notify_ids.add(u.id)
-                if 'ruslan' in n or 'abasoff' in n:
+                if 'peter' in n or 'petr' in n or 'ruslan' in n or 'abasoff' in n:
                     notify_ids.add(u.id)
             for tid in notify_ids:
                 if tid == f.reporter_id:
@@ -292,59 +302,8 @@ def fault_new():
             _notif_rows += _director_rows(f, 'created')
             create_notifications(_notif_rows)
 
-            log_audit('create', 'fault', f.id, f'{f.title} - {target} (prioriteit: {f.priority}, melder: {who})')
-            try:
-                # Email — в фоне; если SMTP не настроен — не трогаем БД из другого потока
-                if not email_configured():
-                    raise RuntimeError('skip-notify')
-                # ВАЖНО: без локального import здесь (from security import is_head_of_ts
-                # делал имя локальным для всей функции → UnboundLocalError на проверке
-                # роли для обычных пользователей, «Fout bij aanmaken storingsmelding»)
-                _tech_ids = [getattr(u, 'id', None) for u in (f.assigned_technicians or []) if getattr(u, 'id', None)]
-                _head_ids = [u.id for u in User.query.filter(User.role.in_(('admin','director')), User.is_active_user==True).all()]
-                _fid = f.id
-                def _send_notify(_fid=_fid, _tids=_tech_ids, _hids=_head_ids):
-                    try:
-                        _tmod.sleep(0.5)  # дать запросу завершиться и освободить сессию
-                        from app import app as _app
-                        with _app.app_context():
-                            from models import User as _U, FaultReport as _FR, db as _db
-                            _f = _FR.query.get(_fid)
-                            _t = _U.query.filter(_U.id.in_(_tids)).all() if _tids else []
-                            _h = _U.query.filter(_U.id.in_(_hids)).all() if _hids else []
-                            if _f:
-                                notify_fault_created(_f, _t, _h)
-                            _db.session.remove()
-                    except Exception as _e:
-                        _lg_faults.warning('notify bg: %s', _e)
-                threading.Thread(target=_send_notify, daemon=True).start()
-            except Exception as _ne:
-                _lg_faults.warning('notify_fault_created: %s', _ne)
-            add_work_report(f"{_('New fault')}: {f.title} — {target} ({_('Priority')}: {f.priority}, {_('Reporter')}: {who})")
-
-            if f.priority == 'critical':
-                from app import send_email
-                admins = User.query.filter(User.role.in_(['admin', 'director']), User.is_active_user == True).all()
-                for admin in admins:
-                    admin_email = getattr(admin, 'email', None)
-                    if admin_email:
-                        send_email(
-                            admin_email,
-                            f"{_('Critical fault')}: {f.title}",
-                            f"<h2>{_('Critical fault')} #{f.id}</h2>"
-                            f"<p><strong>{_('Machine / Equipment')}:</strong> {target}</p>"
-                            f"<p><strong>{_('Reporter')}:</strong> {who}</p>"
-                            f"<p><strong>{_('Description')}:</strong> {f.description[:200]}</p>"
-                            f"<p><a href=\"https://rabasoff.pythonanywhere.com/faults/{f.id}\">{_('View')}</a></p>"
-                        )
-
-            # Авто-TWO на заявку (не low): наряд + подпись как приёмка работы
-            try:
-                from blueprints.two import auto_two_for_fault
-                if auto_two_for_fault(f) is not None:
-                    safe_commit()
-            except Exception as _te:
-                _lg_faults.warning('auto TWO: %s', _te)
+            # Email отключён (2026-12-06: владелец не пользуется почтой) —
+            # раньше синхронный SMTP (timeout 20с) подвешивал сохранение заявки.
 
             flash(_('Fault report created'), 'success')
             return redirect(url_for('faults.faults_list'))
@@ -498,7 +457,7 @@ def fault_edit_info(fault_id):
         flash(_('Save failed. Please try again.'), 'error')
         return redirect(url_for('faults.fault_detail', fault_id=f.id))
     log_audit('edit', 'fault', f.id, f'Beschrijving aangepast: {f.title}')
-    add_work_report(f"#{f.id} {f.title} — {_('Fault updated')} ({current_user.display_name or current_user.username})")
+    add_work_report(f"#{f.serial_no or f.id} {f.title} — {_('Fault updated')} ({current_user.display_name or current_user.username})")
     flash(_('Fault updated'), 'success')
     return redirect(url_for('faults.fault_detail', fault_id=f.id))
 

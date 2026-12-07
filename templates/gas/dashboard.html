@@ -155,6 +155,13 @@
                 {{ _('Empty') }}: <b>{{ b.empty }}</b><br>
                 {{ _('Total') }}: <b>{{ b.total }}</b>
             </div>
+            {% set empty_list = stats.n2_empty_list if gt == 'nitrogen' else stats.co2_empty_list %}
+            {% if empty_list %}
+            <div style="margin-top:4px;font-size:11px;color:#7f8c8d">
+                {{ _('Empty numbers') }}:
+                {% for e in empty_list %}<span style="background:#f4f6f7;border:1px solid #dfe6e9;border-radius:4px;padding:1px 5px;margin:1px 2px;display:inline-block;font-family:monospace">{{ e.cylinder_number }}</span>{% endfor %}
+            </div>
+            {% endif %}
         </div>
         {% endif %}
         {% endfor %}

@@ -38,7 +38,7 @@
         <tr><th>#</th><th>{{ _('Title') }}</th><th>{{ _('Machine') }}</th><th>{{ _('Reporter') }}</th><th>{{ _('Priority') }}</th><th>{{ _('Status') }}</th><th>{{ _('Technician') }}</th><th>{{ _('Date') }}</th><th>{{ _('Actions') }}</th></tr>
         {% for f in faults %}
         <tr {% if f.status == 'resolved' %}style="background:#eafaf1;border-left:4px solid #27ae60"{% elif f.status == 'open' or f.status == 'reopened' %}style="border-left:4px solid #f39c12"{% endif %}>
-            <td><a href="/faults/{{ f.id }}">{{ f.id }}</a></td>
+            <td><a href="/faults/{{ f.id }}">{{ f.serial_no or f.id }}</a></td>
             <td><strong>{{ f.title }}</strong>
                 {% if f.status == 'resolved' %}
                 <div style="font-size:10px;color:#27ae60;font-weight:700">✅ {{ _('Awaiting close') }}</div>
@@ -72,7 +72,7 @@
             <tr><th>#</th><th>{{ _('Title') }}</th><th>{{ _('Machine') }}</th><th>{{ _('Status') }}</th><th>{{ _('Date') }}</th><th></th></tr>
             {% for f in mg.orders %}
             <tr>
-                <td><a href="/faults/{{ f.id }}">{{ f.id }}</a></td>
+                <td><a href="/faults/{{ f.id }}">{{ f.serial_no or f.id }}</a></td>
                 <td><strong>{{ f.title }}</strong></td>
                 <td>{{ f.machine.name if f.machine else (f.equipment.name if f.equipment else '—') }}</td>
                 <td><span class="badge">{{ f.status }}</span></td>

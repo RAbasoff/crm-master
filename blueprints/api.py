@@ -294,12 +294,15 @@ def warehouse_search():
     if not q:
         items = VoorraadItem.query.order_by(VoorraadItem.naam).limit(50).all()
     else:
+        like = f'%{sanitize_like(q)}%'
         items = VoorraadItem.query.filter(
-            (VoorraadItem.naam.ilike(f'%{sanitize_like(q)}%')) | 
-            (VoorraadItem.categorie.ilike(f'%{sanitize_like(q)}%'))
-        ).order_by(VoorraadItem.naam).all()
+            (VoorraadItem.naam.ilike(like)) |
+            (VoorraadItem.categorie.ilike(like)) |
+            (VoorraadItem.supplier_part_number.ilike(like))
+        ).order_by(VoorraadItem.naam).limit(100).all()
     return jsonify([{
         'id': i.id, 'name': i.naam, 'category': i.categorie or '',
+        'spn': i.supplier_part_number or '',
         'quantity': i.hoeveelheid, 'unit': i.eenheid, 'price': i.prijs,
         'available': i.hoeveelheid > 0
     } for i in items])

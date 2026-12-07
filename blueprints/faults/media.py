@@ -32,7 +32,7 @@ def fault_photo_delete(fault_id, photo_id):
         if not safe_commit():
             flash(_('Save failed. Please try again.'), 'error')
             return redirect(url_for('faults.fault_detail', fault_id=f.id))
-        log_audit('delete', 'fault_photo', photo_id, f'#{f.id}')
+        log_audit('delete', 'fault_photo', photo_id, f'#{f.serial_no or f.id}')
         flash(_('Photo deleted'), 'success')
     return redirect(url_for('faults.fault_detail', fault_id=f.id))
 
@@ -59,7 +59,7 @@ def work_report_photo_delete(fault_id, photo_id):
     if not safe_commit():
         flash(_('Save failed. Please try again.'), 'error')
     else:
-        log_audit('delete', 'work_report_photo', photo_id, f'#{f.id}')
+        log_audit('delete', 'work_report_photo', photo_id, f'#{f.serial_no or f.id}')
         flash(_('Photo deleted'), 'success')
     # назад на форму редактирования отчёта, если удаляли оттуда
     back = request.referrer or ''

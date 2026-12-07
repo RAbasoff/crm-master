@@ -261,7 +261,7 @@ def create_notification(user_id, title, message, ntype='info', link=None):
     create_notifications([{'user_id': user_id, 'title': title, 'message': message,
                            'type': ntype, 'link': link}])
 
-def log_audit(action, entity_type=None, entity_id=None, details=None):
+def log_audit(action, entity_type=None, entity_id=None, details=None, commit=True):
     try:
         from utils import resolve_user_id
         log = AuditLog(
@@ -270,9 +270,11 @@ def log_audit(action, entity_type=None, entity_id=None, details=None):
             details=details, ip_address=request.remote_addr
         )
         db.session.add(log)
-        safe_commit()
+        if commit:
+            safe_commit()
     except Exception:
-        db.session.rollback()
+        if commit:
+            db.session.rollback()
 
 # ── Журнал активности: буфер вместо INSERT+COMMIT на каждый запрос ──
 # Один commit на пачку: раньше каждый просмотр страницы делал fsync в SQLite

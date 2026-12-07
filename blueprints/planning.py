@@ -585,7 +585,7 @@ def _week_conflicts(week_start, week_end):
             d += timedelta(days=1)
         if week_start <= end and start <= week_end:
             _alert(f.machine_id, 'faults',
-                   f'#{f.id} {f.title or ""} ({st}, {start.strftime("%d.%m")})')
+                   f'#{f.serial_no or f.id} {f.title or ""} ({st}, {start.strftime("%d.%m")})')
     for pl in MaintenancePlan.query.filter(
             MaintenancePlan.machine_id.isnot(None),
             MaintenancePlan.status != 'cancelled').all():

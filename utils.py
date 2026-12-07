@@ -603,15 +603,16 @@ def acquire_lock(record_type, record_id, user_id, user_name):
     return True, None
 
 
-def release_lock(record_type, record_id, user_id):
+def release_lock(record_type, record_id, user_id, commit=True):
     """Release a lock held by user_id."""
     from models import RecordLock
     RecordLock.query.filter(
         RecordLock.record_type == record_type,
         RecordLock.record_id == record_id,
         RecordLock.user_id == user_id
-    ).delete()
-    safe_commit()
+    ).delete(synchronize_session=False)
+    if commit:
+        safe_commit()
 
 
 def refresh_lock(record_type, record_id, user_id):
@@ -658,8 +659,12 @@ def resolve_user_id(user=None):
     return None
 
 
-def add_work_report(entry_text):
-    """Add entry to Work Report log from anywhere in the app"""
+def add_work_report(entry_text, commit=True):
+    """Add entry to Work Report log from anywhere in the app.
+
+    commit=False — только add в сессию; вызывающий код делает один
+    общий safe_commit (экономия fsync при создании заявки).
+    """
     from flask_login import current_user
     try:
         entry = WorkReportEntry(
@@ -667,9 +672,11 @@ def add_work_report(entry_text):
             entry=entry_text
         )
         db.session.add(entry)
-        safe_commit()
+        if commit:
+            safe_commit()
     except Exception:
-        db.session.rollback()
+        if commit:
+            db.session.rollback()
 
 
 # User preference (2026-10-09): knife/tool-wear reminder at most once per 2 hours — not every page load.

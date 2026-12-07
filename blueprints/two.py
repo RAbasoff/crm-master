@@ -681,12 +681,7 @@ def two_add_signature(two_id):
                     ok, _err = _set_fault_status(f, 'closed', current_user,
                                                  reason=f'accepted and signed by {signer_name}')
                     if ok and safe_commit():
-                        from notify import notify_fault_done
-                        ru = User.query.get(f.reporter_id) if f.reporter_id else None
-                        heads = list(User.query.filter(
-                            User.role.in_(('admin', 'director')), User.is_active_user == True).all())
-                        notify_fault_done(f, ru, heads)
-                        add_work_report(f"#{f.id} {f.title} — {_('Closed')}. accepted and signed by {signer_name}")
+                        add_work_report(f"#{f.serial_no or f.id} {f.title} — {_('Closed')}. accepted and signed by {signer_name}")
             except Exception as _fe:
                 try:
                     current_app.logger.warning('fault close on two-sign: %s', _fe)

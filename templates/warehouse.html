@@ -53,8 +53,9 @@
 </div>
 {% endif %}
 <div class="filters" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-    <input type="text" id="whSearch" placeholder="🔍 {{ _('Search by name...') }}" oninput="filterWarehouse(this.value)"
+    <input type="text" id="whSearch" placeholder="🔍 {{ _('Search by name or SPN...') }}" oninput="filterWarehouse(this.value)"
         style="padding:8px 12px;border:1px solid #ddd;border-radius:8px;font-size:13px;min-width:200px">
+    <div id="whLiveResults" style="display:none;flex-basis:100%;background:#fff;border:1px solid #ddd;border-radius:8px;padding:8px 12px;max-height:280px;overflow:auto"></div>
     <select onchange="location.href='/warehouse?categorie='+this.value">
         <option value="">{{ _('All') }} {{ _('Category') }}</option>
         {% for c in categories %}
@@ -78,10 +79,10 @@
     <div class="table-wrap"><table>
         <tr><th style="width:30px"><input type="checkbox" id="selectAllQR" onclick="toggleAllQR(this)"></th><th>{{ _('Name') }}</th><th>SPN</th><th>{{ _('Category') }}</th><th class="hide-mobile">{{ _('Type') }}</th><th class="hide-mobile">{{ _('Group') }}</th><th class="hide-mobile">{{ _('Location') }}</th><th>{{ _('Quantity') }}</th><th>{{ _('Unit') }}</th>{% if not is_mechanic %}<th class="hide-mobile">{{ _('Price') }}</th>{% endif %}<th style="width:120px"></th></tr>
         {% for i in items %}
-        <tr class="wh-row" data-name="{{ i.naam|lower }}">
+        <tr class="wh-row" data-name="{{ i.naam|lower }}" data-spn="{{ (i.supplier_part_number or '')|lower }}">
             <td><input type="checkbox" class="qr-check" data-id="{{ i.id }}" data-name="{{ i.naam }}" data-spn="{{ i.supplier_part_number or '' }}"></td>
-            <td>{{ i.naam }}</td>
-            <td style="font-size:11px;color:#888">{{ i.supplier_part_number or '—' }}</td>
+            <td class="wh-name">{{ i.naam }}</td>
+            <td class="wh-spn" style="font-size:11px;color:#888">{{ i.supplier_part_number or '—' }}</td>
             <td>{{ i.categorie or '—' }}</td>
             <td class="hide-mobile" style="font-size:11px">
                 {% set type_labels = {
@@ -171,10 +172,10 @@
     <div class="table-wrap"><table>
         <tr><th style="width:30px"><input type="checkbox" id="selectAllReturn" onclick="toggleAllReturn(this)"></th><th>{{ _('Name') }}</th><th>SPN</th><th>{{ _('Category') }}</th><th>{{ _('Quantity') }}</th><th>{{ _('Unit') }}</th><th>{{ _('Price') }}</th><th></th></tr>
         {% for i in oktopus_items %}
-        <tr class="wh-row-oktopus" data-name="{{ i.naam|lower }}">
+        <tr class="wh-row-oktopus" data-name="{{ i.naam|lower }}" data-spn="{{ (i.supplier_part_number or '')|lower }}">
             <td><input type="checkbox" class="return-check" data-id="{{ i.id }}"></td>
-            <td>{{ i.naam }}</td>
-            <td style="font-size:11px;color:#888">{{ i.supplier_part_number or '—' }}</td>
+            <td class="wh-name">{{ i.naam }}</td>
+            <td class="wh-spn" style="font-size:11px;color:#888">{{ i.supplier_part_number or '—' }}</td>
             <td>{{ i.categorie or '—' }}</td>
             <td style="{% if i.hoeveelheid <= i.minimum %}color:#e74c3c;font-weight:bold{% endif %}">{{ i.hoeveelheid }}</td>
             <td>{{ i.eenheid }}</td>
@@ -403,23 +404,98 @@ function editQty(id) {
     input.addEventListener('blur', save);
 }
 
+function _whHighlight(el, q) {
+    // Сохраняем исходный текст один раз и подсвечиваем совпадения (без учёта регистра)
+    if (!el) return;
+    if (el.dataset.orig === undefined) el.dataset.orig = el.textContent;
+    const orig = el.dataset.orig;
+    if (!q) { el.textContent = orig; return; }
+    const lower = orig.toLowerCase();
+    let html = '', i = 0;
+    while (i < orig.length) {
+        const hit = lower.indexOf(q, i);
+        if (hit < 0) { html += orig.slice(i); break; }
+        html += orig.slice(i, hit) + '<mark class="wh-hl">' + orig.slice(hit, hit + q.length) + '</mark>';
+        i = hit + q.length;
+    }
+    el.innerHTML = html;
+}
+
+function _whHlText(text, q) {
+    if (!q) return text || '';
+    const orig = text || '';
+    const lower = orig.toLowerCase();
+    let html = '', i = 0;
+    while (i < orig.length) {
+        const hit = lower.indexOf(q, i);
+        if (hit < 0) { html += orig.slice(i); break; }
+        html += orig.slice(i, hit) + '<mark class="wh-hl">' + orig.slice(hit, hit + q.length) + '</mark>';
+        i = hit + q.length;
+    }
+    return html;
+}
+
+var _whSearchTimer = null;
+var _whLastQ = '';
+
 function filterWarehouse(query) {
-    const q = query.toLowerCase().trim();
-    const rows = document.querySelectorAll('.wh-row');
+    const q = (query || '').toLowerCase().trim();
+    _whLastQ = q;
+    // Мгновенная фильтрация текущей страницы (name ИЛИ SPN, без учёта регистра)
+    const rows = document.querySelectorAll('.wh-row, .wh-row-oktopus');
     let visible = 0;
     rows.forEach(function(row) {
         const name = row.dataset.name || '';
-        const match = !q || name.includes(q);
+        const spn = row.dataset.spn || '';
+        const match = !q || name.includes(q) || spn.includes(q);
         row.style.display = match ? '' : 'none';
-        // Also hide the movement row next to it
         const next = row.nextElementSibling;
         if (next && next.id && next.id.startsWith('mv-')) {
             next.style.display = 'none';
         }
-        if (match) visible++;
+        if (match) {
+            visible++;
+            _whHighlight(row.querySelector('.wh-name'), q);
+            _whHighlight(row.querySelector('.wh-spn'), q);
+        }
     });
     const countEl = document.getElementById('whSearchCount');
-    countEl.textContent = q ? (visible + ' {{ _("found") }}') : '';
+    if (countEl) countEl.textContent = q ? (visible + ' {{ _("on page") }}') : '';
+
+    // Живой поиск по ВСЕМУ складу (все страницы) с дебаунсом
+    clearTimeout(_whSearchTimer);
+    const live = document.getElementById('whLiveResults');
+    if (!q) { if (live) live.style.display = 'none'; return; }
+    _whSearchTimer = setTimeout(function() {
+        fetch('/api/warehouse/search?q=' + encodeURIComponent(q))
+            .then(function(r) { return r.json(); })
+            .then(function(list) {
+                if (_whLastQ !== q || !live) return;
+                // id уже видимых на странице
+                const seen = new Set();
+                document.querySelectorAll('.qr-check[data-id]').forEach(function(cb) {
+                    seen.add(String(cb.dataset.id));
+                });
+                const extra = (list || []).filter(function(it) { return !seen.has(String(it.id)); });
+                if (!extra.length) {
+                    live.style.display = 'none';
+                    live.innerHTML = '';
+                    return;
+                }
+                let html = '<div style="font-size:12px;color:#888;margin-bottom:6px">{{ _("Also found on other pages:") }} ' + extra.length + '</div>';
+                extra.forEach(function(it) {
+                    const low = it.quantity <= 0 ? 'color:#e74c3c' : '';
+                    html += '<div style="display:flex;gap:10px;align-items:center;padding:4px 0;border-top:1px solid #f0f0f0">' +
+                        '<a href="/warehouse/' + it.id + '/edit" style="font-weight:600;color:#2c3e50;text-decoration:none">' + _whHlText(it.name, q) + '</a>' +
+                        '<span style="font-size:11px;color:#888">' + _whHlText(it.spn || '—', q) + '</span>' +
+                        '<span style="margin-left:auto;font-size:12px;' + low + '">' + it.quantity + ' ' + (it.unit || '') + '</span>' +
+                        '</div>';
+                });
+                live.innerHTML = html;
+                live.style.display = 'block';
+            })
+            .catch(function() { if (live) live.style.display = 'none'; });
+    }, 220);
 }
 
 // Show QR print modal after adding new item
@@ -529,6 +605,13 @@ function returnSelectedFromOktopus() {
 <style>
 @media (max-width: 1200px) {
     .hide-mobile { display: none !important; }
+}
+mark.wh-hl {
+    background: #ffe066;
+    color: inherit;
+    padding: 0 1px;
+    border-radius: 2px;
+    font-weight: 600;
 }
 </style>
 

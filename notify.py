@@ -52,42 +52,13 @@ def _env(key, default=''):
 
 
 def email_configured():
-    return bool(_env('SMTP_USER') and _env('SMTP_PASSWORD') and _env('SMTP_HOST'))
+    """Email отключён (2026-12-06: владелец не пользуется почтой)."""
+    return False
 
 
 def send_email(to_addr, subject, body_html):
-    """SMTP email. Возвращает True/False."""
-    if not email_configured():
-        log.info('E-mail niet geconfigureerd (SMTP_USER is leeg)')
-        return False
-    if not to_addr:
-        return False
-    import smtplib
-    from email.mime.text import MIMEText
-    from email.mime.multipart import MIMEMultipart
-    msg = MIMEMultipart('alternative')
-    msg['Subject'] = subject
-    msg['From'] = _env('SMTP_FROM') or _env('SMTP_USER')
-    msg['To'] = to_addr
-    msg.attach(MIMEText(body_html or '', 'html', 'utf-8'))
-    host = _env('SMTP_HOST')
-    port = int(_env('SMTP_PORT', '587'))
-    tls = _env('SMTP_TLS', '1') in ('1', 'true', 'yes')
-    try:
-        if port == 465:
-            server = smtplib.SMTP_SSL(host, port, timeout=20)
-        else:
-            server = smtplib.SMTP(host, port, timeout=20)
-            if tls:
-                server.starttls()
-        server.login(_env('SMTP_USER'), _env('SMTP_PASSWORD'))
-        server.send_message(msg)
-        server.quit()
-        log.info(f'E-mail verzonden: {to_addr} / {subject[:40]}')
-        return True
-    except Exception as e:
-        log.error(f'E-mailfout: {e}')
-        return False
+    """Email отключён — сразу False, без SMTP (раньше timeout 20с вешал ответ)."""
+    return False
 
 
 def _name_of(u):
@@ -117,44 +88,13 @@ def fault_notify_recipients():
 
 
 def notify_fault_created(fault, mechanics, head_of_ts_users=None):
-    """Новая заявка: механики + начальник ТС — email (push шлёт faults.py)."""
-    title = f"Nieuwe storing #{fault.id}: {fault.title}"
-    body = (
-        f"<p><b>Storing #{fault.id}</b></p>"
-        f"<p>{fault.title}</p>"
-        f"<p>{(fault.description or '')[:300]}</p>"
-        f"<p>Prioriteit: {fault.priority}</p>"
-        f"<p>Melder: {getattr(fault, 'reporter_name', '') or ''}</p>"
-    )
-    sent = 0
-    try:
-        extra = fault_notify_recipients()
-    except Exception:
-        extra = []
-    seen = {}
-    for u in list(mechanics or []) + list(head_of_ts_users or []) + extra:
-        if u is not None and getattr(u, 'id', None) not in seen:
-            seen[getattr(u, 'id', None)] = u
-    for u in seen.values():
-        email = getattr(u, 'email', None)
-        if email and send_email(email, title, body):
-            sent += 1
-        # In-app/push уведомления НЕ создаём здесь: их шлёт faults.py
-        # («New fault report») — раньше каждый получал дубль.
-    return sent
+    """Email отключён (2026-12-06). In-app/push шлёт faults.py."""
+    return 0
 
 
 def notify_fault_done(fault, reporter_user=None, head_users=None):
-    """Выполнено/закрыто: email заявителю + начальнику ТС."""
-    st = getattr(fault, 'status', '') or ''
-    title = f"Storing #{fault.id}: {st}"
-    body = f"<p>Storing <b>#{fault.id}</b> — {fault.title}</p><p>Status: <b>{st}</b></p>"
-    sent = 0
-    for u in list(reporter_user and [reporter_user] or []) + list(head_users or []):
-        email = getattr(u, 'email', None)
-        if email and send_email(email, title, body):
-            sent += 1
-    return sent
+    """Email отключён (2026-12-06). In-app/push шлёт вызывающий код."""
+    return 0
 
 
 
@@ -346,17 +286,5 @@ def start_daily_check(initial_delay=120):
 
 
 def maybe_email_logs():
-    """Отправка логов на почту (если задан LOG_EMAIL) — как в Рекламации."""
-    to = _env('LOG_EMAIL')
-    if not to:
-        log.info('Versturen van logboeken per e-mail is uitgeschakeld (LOG_EMAIL/SMTP niet ingesteld)')
-        return False
-    try:
-        from logs_util import read_log_tail
-        tail = read_log_tail('app.log', 80)
-        err = read_log_tail('error.log', 40)
-        html = '<pre>' + '\n'.join(tail[-40:]) + '</pre><hr><pre>' + '\n'.join(err) + '</pre>'
-        return send_email(to, f'ProMaster logs {now_local():%Y-%m-%d %H:%M}', html)
-    except Exception as e:
-        log.error(f'LOG EMAIL: {e}')
-        return False
+    """Email отключён (2026-12-06)."""
+    return False
