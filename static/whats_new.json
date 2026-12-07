@@ -1,4 +1,27 @@
 {
+  "2.20.4.07": {
+    "ru": [
+      "Номера заявок: единые, по порядку, без пропусков",
+      "Уведомление механику в телефон при назначении и закрытии TWO",
+      "Баллоны: номера пустых на дашборде",
+      "Склад: поиск по названию и SPN в реальном времени",
+      "Email отключён — сохранение быстрее"
+    ],
+    "nl": [
+      "Storingsmeldingen: volledige nummering zonder gaten",
+      "Push-melding monteur bij toewijzen en sluiten van TWO",
+      "Gasflessen: nummers van lege flessen op dashboard",
+      "Magazijn: zoeken op naam en SPN in realtime",
+      "E-mail uitgeschakeld — opslaan sneller"
+    ],
+    "en": [
+      "Fault numbers: sequential without gaps",
+      "Phone push to mechanic on TWO assign and close",
+      "Cylinders: empty numbers on dashboard",
+      "Warehouse: live search by name and SPN",
+      "Email disabled — faster saves"
+    ]
+  },
   "2.19.0": {
     "ru": [
       "Баллоны: честный учёт — приход по дате доставки, расход без двойного счёта",
