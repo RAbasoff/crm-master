@@ -24,6 +24,33 @@ from models import now_local
 bp = Blueprint('two', __name__)
 
 
+def _notify_two_users(two, title, message):
+    """Push + in-app уведомление назначенным механикам TWO (телефон).
+
+    Monteur.user_id → User → Notification + Web Push (logs.create_notifications).
+    """
+    try:
+        from logs import create_notifications
+        rows = []
+        seen = set()
+        for w in (two.workers or []):
+            uid = getattr(w, 'user_id', None)
+            if not uid or uid in seen:
+                continue
+            seen.add(uid)
+            rows.append({
+                'user_id': uid,
+                'title': title,
+                'message': message,
+                'type': 'info',
+                'link': f'/two/{two.id}',
+            })
+        if rows:
+            create_notifications(rows)
+    except Exception:
+        pass
+
+
 def gen_two_number():
     day = now_local().strftime('%Y%m%d')
     year = day[:4]
@@ -308,6 +335,15 @@ def two_new():
                 flash(_('Save failed'), 'error')
                 return redirect(url_for('two.two_detail', two_id=two.id))
         log_audit('create', 'two', two.id, two.number)
+        # Механику в телефон сразу при назначении
+        if two.workers:
+            _mchn = (two.machine.name if two.machine else '') or (two.equipment.name if getattr(two, 'equipment', None) else '') or ''
+            _notify_two_users(
+                two, 'TWO assigned to you',
+                f"{two.number} — {(two.description or '')[:120]}"
+                + (f" ({_mchn})" if _mchn else '')
+                + (f" · {two.planned_date}" if two.planned_date else '')
+            )
         flash(_('TWO created') + f': {two.number}', 'success')
         return redirect(url_for('two.two_detail', two_id=two.id))
     faults = FaultReport.query.filter(FaultReport.status.in_(['open', 'accepted', 'in_progress', 'paused'])).order_by(FaultReport.created_at.desc()).all()
@@ -849,6 +885,8 @@ def two_edit(two_id):
             return redirect(url_for('two.two_detail', two_id=two.id))
         release_lock('two', two_id, current_user.id)
         log_audit('update', 'two', two.id, two.number)
+        if two.workers:
+            _notify_two_users(two, 'TWO assigned to you', f"{two.number} — {(two.description or '')[:120]}")
         flash(_('TWO updated'), 'success')
         return redirect(url_for('two.two_detail', two_id=two.id))
     ok, lock_info = acquire_lock('two', two_id, current_user.id, current_user.username)
@@ -896,6 +934,8 @@ def two_complete(two_id):
         flash(_('Save failed'), 'error')
         return redirect(url_for('two.two_detail', two_id=two.id))
     log_audit('complete', 'two', two.id, two.number)
+    # Механику в телефон: TWO закрыт
+    _notify_two_users(two, 'TWO closed', f"{two.number} — {(two.description or '')[:120]}")
     flash(_('TWO completed'), 'success')
     return redirect(url_for('two.two_detail', two_id=two.id))
 
