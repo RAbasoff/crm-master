@@ -222,7 +222,8 @@ def maintenance_calendar():
                         })
     
     # Add maintenance plans
-    if current_user.has_role('admin', 'director', 'technician'):
+    # Планер (Lukas) видит весь календарь — правило владельца.
+    if current_user.has_role('admin', 'director', 'technician', 'planner'):
         plans = MaintenancePlan.query.all()
     else:
         plan_machine_ids = [m.id for m in current_user.assigned_machines]
@@ -333,7 +334,8 @@ def maintenance_calendar():
     # (Equipment/EquipmentMaintenance импортированы на уровне модуля;
     #  локальный import здесь затенял имя и ломал ранние запросы функции)
     equip_q = Equipment.query.filter(Equipment.next_service_date.isnot(None))
-    if not current_user.has_role('admin', 'director', 'technician'):
+    # Планер — полный календарь (все объекты), не только свои.
+    if not current_user.has_role('admin', 'director', 'technician', 'planner'):
         equip_q = equip_q.filter(Equipment.responsible_user_id == current_user.id)
     for eq in equip_q.all():
         if eq.next_service_date and month_start <= eq.next_service_date < month_end:
@@ -1467,7 +1469,7 @@ def maintenance_calendar_export():
         month_end = datetime(year, mon + 1, 1).date()
 
     # Collect events (same logic as calendar view)
-    if current_user.has_role('admin', 'director', 'technician'):
+    if current_user.has_role('admin', 'director', 'technician', 'planner'):
         parts = MachinePart.query.options(joinedload(MachinePart.machine)).all()
     else:
         machine_ids = [m.id for m in current_user.assigned_machines]
@@ -1483,7 +1485,7 @@ def maintenance_calendar_export():
             if mr.next_maintenance and month_start <= mr.next_maintenance.date() < month_end:
                 events.append({'date': mr.next_maintenance.date(), 'type': 'Machine Maintenance', 'part': mr.description[:40], 'machine': p.machine.name if p.machine else _target_name(p), 'machine_id': p.machine_id, 'overdue': mr.next_maintenance.date() < today})
 
-    if current_user.has_role('admin', 'director', 'technician'):
+    if current_user.has_role('admin', 'director', 'technician', 'planner'):
         plans = MaintenancePlan.query.all()
     else:
         plan_machine_ids = [m.id for m in current_user.assigned_machines]
