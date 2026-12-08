@@ -22,10 +22,17 @@ from pathlib import Path
 from urllib.error import URLError, HTTPError
 from urllib.request import Request, urlopen
 
-# Папка с программой = родительская для этого файла (или CWD, если запущено из exe)
-APP_ROOT = Path(os.environ.get('PROMASTER_ROOT') or Path(sys.argv[0]).resolve().parent)
-if (APP_ROOT / 'app.py').exists() is False and (APP_ROOT.parent / 'app.py').exists():
-    APP_ROOT = APP_ROOT.parent
+# Папка с программой: env → рядом с этим файлом → argv[0] (exe) → родитель
+if os.environ.get('PROMASTER_ROOT'):
+    APP_ROOT = Path(os.environ['PROMASTER_ROOT'])
+else:
+    _here = Path(__file__).resolve().parent
+    if (_here / 'app.py').exists() or (_here / 'config.py').exists():
+        APP_ROOT = _here
+    else:
+        APP_ROOT = Path(sys.argv[0]).resolve().parent
+        if not (APP_ROOT / 'app.py').exists() and (APP_ROOT.parent / 'app.py').exists():
+            APP_ROOT = APP_ROOT.parent
 
 GITHUB_REPO = os.environ.get('PROMASTER_GITHUB_REPO', 'RAbasoff/crm-master')
 GITHUB_BRANCH = os.environ.get('PROMASTER_GITHUB_BRANCH', 'master')
@@ -130,14 +137,23 @@ def get_remote_info() -> dict:
 
 
 def _ver_tuple(v: str):
-    parts = re.findall(r'\d+', v or '0')
-    return tuple(int(x) for x in (parts + ['0', '0', '0'])[:3])
+    """2.20.4.08 → (2, 20, 4, 8). Все разряды, не только 3 —
+    иначе 2.20.4.07 == 2.20.4.08 и ПК не видит обновление."""
+    parts = [int(x) for x in re.findall(r'\d+', v or '0')]
+    # минимум 4 компоненты (наш формат X.Y.Z.W), хвост добиваем нулями
+    while len(parts) < 4:
+        parts.append(0)
+    return tuple(parts)
 
 
 def is_newer(remote_v: str, local_v: str) -> bool:
     if not remote_v:
         return False
-    return _ver_tuple(remote_v) > _ver_tuple(local_v)
+    a, b = _ver_tuple(remote_v), _ver_tuple(local_v)
+    n = max(len(a), len(b))
+    a = a + (0,) * (n - len(a))
+    b = b + (0,) * (n - len(b))
+    return a > b
 
 
 def check_updates() -> dict:

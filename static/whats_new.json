@@ -1,4 +1,18 @@
 {
+  "2.20.5.00": {
+    "ru": [
+      "Исправлено обновление на ПК: сравнение версий 2.20.4.07 → 2.20.4.08 не видело четвёртый разряд",
+      "Теперь Settings → Система корректно предлагает и ставит обновления"
+    ],
+    "nl": [
+      "Update op pc gerepareerd: versievergelijking negeerde het vierde cijfer (2.20.4.07 → 2.20.4.08)",
+      "Settings → Systeem stelt updates nu correct voor en installeert ze"
+    ],
+    "en": [
+      "PC update fixed: version compare ignored the 4th digit (2.20.4.07 → 2.20.4.08)",
+      "Settings → System now offers and installs updates correctly"
+    ]
+  },
   "2.20.4.08": {
     "ru": [
       "Неисправности баллонов: номер из списка / вручную / сканированием",
