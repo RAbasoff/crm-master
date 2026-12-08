@@ -8229,3 +8229,27 @@ msgstr "Gemeld door"
 
 msgid "Resolved by"
 msgstr "Opgelost door"
+
+msgid "Update ready"
+msgstr "Update klaar"
+
+msgid "Update failed"
+msgstr "Update mislukt"
+
+msgid "Installing update…"
+msgstr "Update installeren…"
+
+msgid "Waiting for restart…"
+msgstr "Wachten op herstart…"
+
+msgid "Restarting…"
+msgstr "Herstarten…"
+
+msgid "Restart run_server.py manually"
+msgstr "Start run_server.py handmatig opnieuw"
+
+msgid "I restarted — reload"
+msgstr "Ik heb herstart — herladen"
+
+msgid "Ask the administrator to install the update"
+msgstr "Vraag de beheerder om de update te installeren"

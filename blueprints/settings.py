@@ -698,6 +698,36 @@ def settings_run_update():
         return jsonify({'ok': False, 'error': str(e)[:200]}), 500
 
 
+@bp.route('/settings/restart-app', methods=['POST'])
+@login_required
+@role_required('admin')
+def settings_restart_app():
+    """Перезапустить процесс приложения (run_server.py), чтобы подхватился новый код.
+
+    location.reload() в браузере НЕ перезапускает Python — APP_VERSION остаётся
+    старым в памяти, окно обновления зацикливается. Здесь — настоящий рестарт
+    через os.execv (для локального run_server.py). На PA — подсказка touch wsgi.
+    """
+    import sys
+    argv = [str(a or '') for a in sys.argv]
+    is_local = any('run_server' in a for a in argv) or 'python' in (argv[0] or '').lower()
+    # uWSGI / PA / frozen service — execv небезопасен
+    if any('uwsgi' in a.lower() for a in argv) or os.environ.get('SERVER_SOFTWARE', '').startswith('PythonAnywhere'):
+        return jsonify({'ok': True, 'manual': True,
+                        'hint': 'touch wsgi.py (PythonAnywhere) or restart the service'})
+    try:
+        import threading, time
+        def _do_restart():
+            time.sleep(0.6)
+            os.execv(sys.executable, [sys.executable] + sys.argv)
+        threading.Thread(target=_do_restart, daemon=True).start()
+        log_audit('restart', 'system', None, f'argv={argv[:3]}')
+        return jsonify({'ok': True, 'manual': False, 'pid': os.getpid()})
+    except Exception as e:
+        return jsonify({'ok': True, 'manual': True,
+                        'hint': f'restart run_server.py manually ({e})'})
+
+
 @bp.route('/settings/logs')
 @login_required
 @role_required('admin')

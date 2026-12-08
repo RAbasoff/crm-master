@@ -1,4 +1,18 @@
 {
+  "2.20.5.01": {
+    "ru": [
+      "Кнопка «Обновить» теперь ставит код и перезапускает программу",
+      "Окно обновления больше не зацикливается"
+    ],
+    "nl": [
+      "Knop «Bijwerken» installeert de update en herstart de applicatie",
+      "Updatevenster loopt niet meer vast in een lus"
+    ],
+    "en": [
+      "Update button now installs code and restarts the app",
+      "Update window no longer loops forever"
+    ]
+  },
   "2.20.5.00": {
     "ru": [
       "Исправлено обновление на ПК: сравнение версий 2.20.4.07 → 2.20.4.08 не видело четвёртый разряд",

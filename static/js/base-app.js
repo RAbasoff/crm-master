@@ -318,10 +318,11 @@ function __T(k) { return (window.__BOOT && window.__BOOT.T && window.__BOOT.T[k]
         updateNotifCount();
         setInterval(updateNotifCount, 15000);
 
-        // ── Обновления: блокирующее окно при открытии → «Обновить» →
-        //    предупреждение о перезагрузке → рестарт. Без обновления окно
-        //    закрыть нельзя; изменения вступают в силу после перезагрузки. ──
+        // ── Обновления: «Bijwerken» ставит код (run-update) и ДЕЙСТВИТЕЛЬНО
+        //    перезапускает Python-процесс (/settings/restart-app). location.reload()
+        //    сам по себе не обновляет APP_VERSION в памяти сервера — окно зацикливалось. ──
         window.APP_VERSION = window.__BOOT.APP_VERSION;
+        var _updSeenKey = null;
         function checkAppUpdate() {
             if (!window.APP_VERSION) return;
             if (document.getElementById('updateModal')) return;
@@ -329,40 +330,177 @@ function __T(k) { return (window.__BOOT && window.__BOOT.T && window.__BOOT.T[k]
                 .then(function (r) { return r.json(); })
                 .then(function (d) {
                     if (!d || !d.updates || !d.updates.length) return;
+                    var key = 'updSeen_' + window.APP_VERSION + '_' + d.updates.map(function (u) { return u.version; }).join('+');
+                    _updSeenKey = key;
+                    // уже показали и пользователь отложил/рестарт не удался — не блокируем заново
+                    if (localStorage.getItem(key)) {
+                        showUpdateToast(d);
+                        return;
+                    }
+                    localStorage.setItem(key, '1');
                     openUpdateModal(d);
                 })
                 .catch(function () {});
+        }
+        function _updTargetVersion(d) {
+            if (d.updates && d.updates.length) return d.updates[d.updates.length - 1].version;
+            return d.remote_version || d.version || '';
+        }
+        function showUpdateToast(d) {
+            if (document.getElementById('updateToast')) return;
+            var t = document.createElement('div');
+            t.id = 'updateToast';
+            t.style.cssText = 'position:fixed;bottom:16px;right:16px;z-index:10002;background:#2c3e50;color:#fff;padding:12px 14px;border-radius:10px;max-width:320px;font-size:13px;box-shadow:0 6px 20px rgba(0,0,0,.25)';
+            t.innerHTML = '⬆️ ' + esc(__T('Update ready')) + ': ' + esc(_updTargetVersion(d))
+                + '<div style="margin-top:8px;display:flex;gap:8px">'
+                + '<button id="updToastBtn" style="background:#27ae60;color:#fff;border:none;padding:6px 12px;border-radius:6px;cursor:pointer">' + esc(__T('Update')) + '</button>'
+                + '<button id="updToastClose" style="background:rgba(255,255,255,.15);color:#fff;border:none;padding:6px 12px;border-radius:6px;cursor:pointer">' + esc(__T('Later')) + '</button>'
+                + '</div>';
+            document.body.appendChild(t);
+            document.getElementById('updToastBtn').onclick = function () { t.remove(); openUpdateModal(d); };
+            document.getElementById('updToastClose').onclick = function () { t.remove(); };
         }
         function openUpdateModal(d) {
             if (document.getElementById('updateModal')) return;
             var m = document.createElement('div');
             m.id = 'updateModal';
             m.style.cssText = 'display:flex;position:fixed;inset:0;z-index:10001;background:rgba(0,0,0,.72);align-items:center;justify-content:center;padding:16px';
-            // Окно без закрытия: фон, Esc и «позже» не работают — обновление обязательно
+            var newVer = _updTargetVersion(d);
+            var isAdmin = !!(window.__BOOT && window.__BOOT.IS_ADMIN);
             var html = '<div style="background:#fff;border-radius:16px;max-width:460px;width:100%;padding:22px;text-align:left">'
-                + '<h3 style="margin:0 0 10px">⬆️ ' + __T('New version') + ' ' + (d.version || '') + '</h3>'
+                + '<h3 style="margin:0 0 10px">⬆️ ' + esc(__T('New version')) + ' ' + esc(newVer) + '</h3>'
                 + '<div style="max-height:52vh;overflow:auto">';
             (d.updates || []).forEach(function (u) {
-                html += '<div style="margin:0 0 12px"><b>' + u.version + '</b><ul style="margin:6px 0 0 18px;padding:0">';
-                (u.notes || []).forEach(function (n) { html += '<li style="margin:4px 0">' + n + '</li>'; });
+                html += '<div style="margin:0 0 12px"><b>' + esc(u.version) + '</b><ul style="margin:6px 0 0 18px;padding:0">';
+                (u.notes || []).forEach(function (n) { html += '<li style="margin:4px 0">' + esc(n) + '</li>'; });
                 html += '</ul></div>';
             });
-            html += '</div>'
-                + '<button id="updateDoBtn" style="width:100%;background:#27ae60;color:#fff;border:none;padding:14px;border-radius:10px;font-size:16px;font-weight:700;cursor:pointer;margin-top:8px">' + __T('Update') + '</button>'
-                + '</div>';
+            html += '</div>';
+            if (isAdmin) {
+                html += '<button id="updateDoBtn" style="width:100%;background:#27ae60;color:#fff;border:none;padding:14px;border-radius:10px;font-size:16px;font-weight:700;cursor:pointer;margin-top:8px">' + esc(__T('Update')) + '</button>';
+            } else {
+                html += '<p style="color:#888;font-size:13px;margin:12px 0 0">' + esc(__T('Ask the administrator to install the update')) + '</p>'
+                    + '<button id="updateDoBtn" style="width:100%;background:#eee;color:#333;border:none;padding:14px;border-radius:10px;font-size:16px;font-weight:700;cursor:pointer;margin-top:8px">' + esc(__T('Later')) + '</button>';
+            }
+            html += '</div>';
             m.innerHTML = html;
             document.body.appendChild(m);
             document.body.style.overflow = 'hidden';
-            document.getElementById('updateDoBtn').onclick = function () { showRestartWarning(m); };
+            document.getElementById('updateDoBtn').onclick = function () {
+                if (!isAdmin) {
+                    if (_updSeenKey) localStorage.removeItem(_updSeenKey);
+                    m.remove();
+                    document.body.style.overflow = '';
+                    showUpdateToast(d);
+                    return;
+                }
+                startInstallUpdate(m, d);
+            };
         }
-        function showRestartWarning(m) {
+        function startInstallUpdate(m, d) {
+            m.innerHTML = '<div style="background:#fff;border-radius:16px;max-width:420px;width:100%;padding:24px;text-align:center">'
+                + '<div style="font-size:38px;margin-bottom:8px">⏳</div>'
+                + '<h3 style="margin:0 0 8px">' + esc(__T('Installing update…')) + '</h3>'
+                + '<p id="updProgress" style="color:#888;font-size:13px;margin:0 0 18px">…</p>'
+                + '</div>';
+            var progress = document.getElementById('updProgress');
+            csrfFetch('/settings/run-update', {method: 'POST'})
+                .then(function (r) { return r.json(); })
+                .then(function (res) {
+                    if (!res || res.ok === false) {
+                        progress.textContent = '⛔ ' + (res && (res.error || res.message) || __T('Update failed'));
+                        setTimeout(function () { showRestartWarning(m, d); }, 1200);
+                        return;
+                    }
+                    progress.textContent = '✓ ' + (res.message || __T('Updated'));
+                    setTimeout(function () { showRestartWarning(m, d); }, 700);
+                })
+                .catch(function () {
+                    progress.textContent = '⚠ ' + __T('Update failed') + ' — ' + __T('Restart now');
+                    setTimeout(function () { showRestartWarning(m, d); }, 1200);
+                });
+        }
+        function showRestartWarning(m, d) {
             m.innerHTML = '<div style="background:#fff;border-radius:16px;max-width:420px;width:100%;padding:24px;text-align:center">'
                 + '<div style="font-size:38px;margin-bottom:8px">🔄</div>'
-                + '<h3 style="margin:0 0 8px">' + __T('The program will be restarted') + '</h3>'
-                + '<p style="color:#888;font-size:13px;margin:0 0 18px">' + __T('Updates take effect after restarting the app') + '</p>'
-                + '<button id="updateRestartBtn" style="width:100%;background:#2c3e50;color:#fff;border:none;padding:14px;border-radius:10px;font-size:16px;font-weight:700;cursor:pointer">' + __T('Restart now') + '</button>'
+                + '<h3 style="margin:0 0 8px">' + esc(__T('The program will be restarted')) + '</h3>'
+                + '<p style="color:#888;font-size:13px;margin:0 0 18px">' + esc(__T('Updates take effect after restarting the app')) + '</p>'
+                + '<div id="updRestartMsg" style="color:#c0392b;font-size:12px;margin:0 0 10px"></div>'
+                + '<button id="updateRestartBtn" style="width:100%;background:#2c3e50;color:#fff;border:none;padding:14px;border-radius:10px;font-size:16px;font-weight:700;cursor:pointer">' + esc(__T('Restart now')) + '</button>'
+                + '<button id="updateLaterBtn" style="width:100%;background:#eee;color:#333;border:none;padding:12px;border-radius:10px;font-size:14px;cursor:pointer;margin-top:8px">' + esc(__T('Later')) + '</button>'
                 + '</div>';
-            document.getElementById('updateRestartBtn').onclick = function () { location.reload(); };
+            document.getElementById('updateLaterBtn').onclick = function () {
+                m.remove();
+                document.body.style.overflow = '';
+                if (d) showUpdateToast(d);
+            };
+            document.getElementById('updateRestartBtn').onclick = function () {
+                var btn = this;
+                var msg = document.getElementById('updRestartMsg');
+                btn.disabled = true;
+                btn.textContent = __T('Restarting…');
+                csrfFetch('/settings/restart-app', {method: 'POST'})
+                    .then(function (r) { return r.json(); })
+                    .then(function (res) {
+                        if (res && res.manual) {
+                            msg.textContent = res.hint || __T('Restart run_server.py manually');
+                            btn.disabled = false;
+                            btn.textContent = __T('I restarted — reload');
+                            btn.onclick = function () {
+                                if (_updSeenKey) localStorage.removeItem(_updSeenKey);
+                                location.reload();
+                            };
+                            return;
+                        }
+                        // ждём, пока сервер поднимется с новой версией
+                        msg.textContent = __T('Waiting for restart…');
+                        var tries = 0;
+                        var target = _updTargetVersion(d);
+                        var timer = setInterval(function () {
+                            tries++;
+                            fetch('/api/version?since=' + encodeURIComponent(target))
+                                .then(function (r) { return r.json(); })
+                                .then(function (nd) {
+                                    if (nd && nd.version && nd.version !== window.APP_VERSION) {
+                                        clearInterval(timer);
+                                        if (_updSeenKey) localStorage.removeItem(_updSeenKey);
+                                        location.reload();
+                                    } else if (tries > 20) {
+                                        clearInterval(timer);
+                                        msg.textContent = __T('Restart run_server.py manually');
+                                        btn.disabled = false;
+                                        btn.textContent = __T('I restarted — reload');
+                                        btn.onclick = function () {
+                                            if (_updSeenKey) localStorage.removeItem(_updSeenKey);
+                                            location.reload();
+                                        };
+                                    }
+                                })
+                                .catch(function () {
+                                    // сервер ещё падает/поднимается — это нормально
+                                    if (tries > 25) {
+                                        clearInterval(timer);
+                                        msg.textContent = __T('Restart run_server.py manually');
+                                        btn.disabled = false;
+                                        btn.textContent = __T('I restarted — reload');
+                                        btn.onclick = function () {
+                                            if (_updSeenKey) localStorage.removeItem(_updSeenKey);
+                                            location.reload();
+                                        };
+                                    }
+                                });
+                        }, 700);
+                    })
+                    .catch(function () {
+                        msg.textContent = __T('Restart run_server.py manually');
+                        btn.disabled = false;
+                        btn.textContent = __T('I restarted — reload');
+                        btn.onclick = function () {
+                            if (_updSeenKey) localStorage.removeItem(_updSeenKey);
+                            location.reload();
+                        };
+                    });
+            };
         }
         checkAppUpdate();
         setInterval(checkAppUpdate, 600000);

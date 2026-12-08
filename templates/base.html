@@ -373,6 +373,7 @@
 window.__BOOT = {
     APP_VERSION: {{ APP_VERSION|tojson }},
     USER_ID: {{ current_user.id if current_user.is_authenticated else 'null' }},
+    IS_ADMIN: {{ 'true' if current_user.is_authenticated and current_user.has_role('admin') else 'false' }},
     T: {
         "After install open CRM from the icon": {{ _("After install open CRM from the icon")|tojson }},
         "Allow notifications in the browser settings": {{ _("Allow notifications in the browser settings")|tojson }},
@@ -392,18 +393,27 @@ window.__BOOT = {
         "OK": {{ _("OK")|tojson }},
         "Open": {{ _("Open")|tojson }},
         "Open the site in": {{ _("Open the site in")|tojson }},
-        "Restart now": {{ _("Restart now")|tojson }},
         "The app will open from the icon like a normal app": {{ _("The app will open from the icon like a normal app")|tojson }},
         "The program will be restarted": {{ _("The program will be restarted")|tojson }},
         "Update": {{ _("Update")|tojson }},
         "Update available": {{ _("Update available")|tojson }},
+        "Update ready": {{ _("Update ready")|tojson }},
+        "Update failed": {{ _("Update failed")|tojson }},
+        "Updated": {{ _("Updated")|tojson }},
+        "Installing update…": {{ _("Installing update…")|tojson }},
+        "Waiting for restart…": {{ _("Waiting for restart…")|tojson }},
+        "Restarting…": {{ _("Restarting…")|tojson }},
+        "Restart now": {{ _("Restart now")|tojson }},
+        "Restart run_server.py manually": {{ _("Restart run_server.py manually")|tojson }},
+        "I restarted — reload": {{ _("I restarted — reload")|tojson }},
+        "Ask the administrator to install the update": {{ _("Ask the administrator to install the update")|tojson }},
         "Updates take effect after restarting the app": {{ _("Updates take effect after restarting the app")|tojson }},
         "View all results": {{ _("View all results")|tojson }},
         "View as this user?": {{ _("View as this user?")|tojson }}
     }
 };
 </script>
-<script src="/static/js/base-app.js?v=13"></script>
+<script src="/static/js/base-app.js?v=14"></script>
     <script src="/static/js/offline-queue.js"></script>
     <script src="/static/js/photo-viewer.js"></script>
     
