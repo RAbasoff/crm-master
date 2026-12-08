@@ -1,0 +1,179 @@
+{% extends "base.html" %}
+{% block title %}{{ _('Edit Cylinder Failure') if failure else _('New Cylinder Failure') }} — CRM{% endblock %}
+{% block content %}
+<div class="page-header">
+    <h1>{{ _('Edit Cylinder Failure') if failure else _('New Cylinder Failure') }}</h1>
+</div>
+<div class="card">
+    <form method="POST" enctype="multipart/form-data">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+        <div class="form-group">
+            <label>{{ _('Cylinder Number') }} *</label>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:6px">
+                <label style="font-weight:normal;display:flex;align-items:center;gap:4px">
+                    <input type="radio" name="cyl_mode" value="list" checked onchange="setCylMode('list')"> {{ _('From list') }}
+                </label>
+                <label style="font-weight:normal;display:flex;align-items:center;gap:4px">
+                    <input type="radio" name="cyl_mode" value="manual" onchange="setCylMode('manual')"> {{ _('Manual') }}
+                </label>
+                <label style="font-weight:normal;display:flex;align-items:center;gap:4px">
+                    <input type="radio" name="cyl_mode" value="scan" onchange="setCylMode('scan')"> {{ _('Scan') }}
+                </label>
+            </div>
+
+            <div id="cylListWrap">
+                <select id="cylSelect" onchange="document.getElementById('cylinder_number').value=this.value">
+                    <option value="">— {{ _('Select cylinder') }} —</option>
+                    {% for c in cylinders %}
+                    <option value="{{ c.cylinder_number }}" {% if failure and failure.cylinder_number==c.cylinder_number %}selected{% endif %}>
+                        {{ c.cylinder_number }} ({{ 'N₂' if c.gas_type=='nitrogen' else ('CO₂' if c.gas_type=='co2' else c.gas_type) }} · {{ c.status }})
+                    </option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <div id="cylScanWrap" style="display:none;margin-top:8px">
+                <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+                    <button type="button" class="btn btn-sm" style="background:#3498db;color:#fff" onclick="startCylScan()">📷 {{ _('Start scanner') }}</button>
+                    <button type="button" class="btn btn-sm" style="background:#eee" onclick="stopCylScan()">{{ _('Stop') }}</button>
+                    <span id="scanStatus" style="font-size:12px;color:#888"></span>
+                </div>
+                <div id="cylReader" style="width:280px;max-width:100%;margin-top:8px"></div>
+            </div>
+
+            <input type="text" id="cylinder_number" name="cylinder_number"
+                   value="{{ failure.cylinder_number if failure else '' }}" required
+                   placeholder="{{ _('e.g. 58562820') }}" style="margin-top:8px;max-width:320px">
+            <div class="form-group" style="margin-top:8px;max-width:200px">
+                <label>{{ _('Gas Type') }}</label>
+                <select name="gas_type">
+                    <option value="">{{ _('Auto') }}</option>
+                    <option value="nitrogen" {% if failure and failure.gas_type=='nitrogen' %}selected{% endif %}>N₂</option>
+                    <option value="co2" {% if failure and failure.gas_type=='co2' %}selected{% endif %}>CO₂</option>
+                    <option value="mixed" {% if failure and failure.gas_type=='mixed' %}selected{% endif %}>Mixed</option>
+                </select>
+            </div>
+        </div>
+
+        <div class="form-group">
+            <label>{{ _('What exactly failed') }} *</label>
+            <textarea name="fault_description" rows="3" required
+                      placeholder="{{ _('Describe what broke on the cylinder...') }}">{{ failure.fault_description if failure else '' }}</textarea>
+        </div>
+
+        <div class="form-row">
+            <div class="form-group">
+                <label>{{ _('Date when it happened') }} *</label>
+                <input type="datetime-local" name="date_broken" required
+                       value="{{ failure.date_broken.strftime('%Y-%m-%dT%H:%M') if failure and failure.date_broken else now.strftime('%Y-%m-%dT%H:%M') }}">
+            </div>
+            <div class="form-group">
+                <label>{{ _('Status') }}</label>
+                <select name="status">
+                    {% for k, v in status_labels.items() %}
+                    <option value="{{ k }}" {% if failure and failure.status==k %}selected{% endif %}>{{ _(v) }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+        </div>
+
+        <div class="form-group">
+            <label>{{ _('Remediation decisions') }}</label>
+            <textarea name="remediation" rows="3"
+                      placeholder="{{ _('What was done to fix it...') }}">{{ failure.remediation if failure else '' }}</textarea>
+        </div>
+
+        <div class="form-row">
+            <div class="form-group">
+                <label>{{ _('Photos') }}</label>
+                <input type="file" name="photos" multiple accept="image/*" capture="environment">
+                <small style="color:#888">{{ _('You can select several photos') }}</small>
+            </div>
+            <div class="form-group">
+                <label>{{ _('Videos') }}</label>
+                <input type="file" name="videos" multiple accept="video/*" capture="environment">
+                <small style="color:#888">{{ _('mp4 / mov / webm') }}</small>
+            </div>
+        </div>
+
+        {% if failure and (failure.photos or failure.videos) %}
+        <div class="form-group">
+            <label>{{ _('Current media') }}</label>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+                {% for ph in failure.photos %}
+                <div style="position:relative">
+                    <img src="/static/uploads/{{ ph.filename }}" style="width:100px;height:100px;object-fit:cover;border-radius:6px;border:1px solid #ddd">
+                    <button type="submit" formaction="/repairs/cylinder-failures/{{ failure.id }}/photo/{{ ph.id }}/delete"
+                            formmethod="post" class="btn btn-sm btn-danger"
+                            style="position:absolute;top:2px;right:2px;padding:2px 6px"
+                            onclick="return confirm('{{ _('Delete photo?') }}')">✕</button>
+                </div>
+                {% endfor %}
+                {% for v in failure.videos %}
+                <div style="position:relative">
+                    <video src="/static/uploads/{{ v.filename }}" style="width:120px;height:90px;border-radius:6px;border:1px solid #ddd" controls></video>
+                    <button type="submit" formaction="/repairs/cylinder-failures/{{ failure.id }}/video/{{ v.id }}/delete"
+                            formmethod="post" class="btn btn-sm btn-danger"
+                            style="position:absolute;top:2px;right:2px;padding:2px 6px"
+                            onclick="return confirm('{{ _('Delete video?') }}')">✕</button>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+        {% endif %}
+
+        <div class="form-group">
+            <label>{{ _('Notes') }}</label>
+            <textarea name="notes" rows="2">{{ failure.notes if failure else '' }}</textarea>
+        </div>
+
+        <div style="display:flex;gap:8px">
+            <button type="submit" class="btn btn-primary">{{ _('Save') }}</button>
+            <a href="{{ '/repairs/cylinder-failures/' ~ failure.id if failure else '/repairs/cylinder-failures' }}"
+               class="btn" style="background:#eee">{{ _('Cancel') }}</a>
+        </div>
+    </form>
+</div>
+
+<script src="/static/js/html5-qrcode.min.js"></script>
+<script>
+function setCylMode(m) {
+    document.getElementById('cylListWrap').style.display = (m === 'list') ? '' : 'none';
+    document.getElementById('cylScanWrap').style.display = (m === 'scan') ? '' : 'none';
+    if (m === 'manual') {
+        document.getElementById('cylinder_number').focus();
+        document.getElementById('cylinder_number').select();
+    }
+    if (m !== 'scan') stopCylScan();
+}
+let cylScanner = null;
+function startCylScan() {
+    if (cylScanner) return;
+    if (typeof Html5Qrcode === 'undefined') {
+        document.getElementById('scanStatus').textContent = '{{ _("Scanner not available") }}';
+        return;
+    }
+    cylScanner = new Html5Qrcode('cylReader');
+    cylScanner.start({ facingMode: 'environment' },
+        { fps: 10, qrbox: { width: 250, height: 120 } },
+        (decodedText) => {
+            const code = String(decodedText || '').trim();
+            if (!code) return;
+            document.getElementById('cylinder_number').value = code;
+            document.getElementById('scanStatus').textContent = '✓ ' + code;
+            stopCylScan();
+        },
+        () => {}
+    ).catch((e) => {
+        document.getElementById('scanStatus').textContent = String(e);
+        cylScanner = null;
+    });
+}
+function stopCylScan() {
+    if (!cylScanner) return;
+    try { cylScanner.stop().then(() => cylScanner.clear()); } catch (e) {}
+    cylScanner = null;
+}
+</script>
+{% endblock %}

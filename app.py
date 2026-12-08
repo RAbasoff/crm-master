@@ -176,6 +176,8 @@ from blueprints.mobile import bp as mobile_bp
 app.register_blueprint(mobile_bp)
 from blueprints.repairs import bp as repairs_bp
 app.register_blueprint(repairs_bp)
+from blueprints.cylinder_failures import bp as cylinder_failures_bp
+app.register_blueprint(cylinder_failures_bp)
 from blueprints.work_report import bp as work_report_bp
 app.register_blueprint(work_report_bp)
 from blueprints.purchase import bp as purchase_bp

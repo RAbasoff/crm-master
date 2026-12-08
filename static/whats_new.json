@@ -1,4 +1,21 @@
 {
+  "2.20.4.08": {
+    "ru": [
+      "Неисправности баллонов: номер из списка / вручную / сканированием",
+      "Что вышло из строя, дата, фото/видео, принятые решения",
+      "Итоговый PDF-документ CF-NNNN с фото и печатью"
+    ],
+    "nl": [
+      "Balfouten: nummer uit lijst / handmatig / scannen",
+      "Wat is stuk, datum, foto/video, genomen maatregelen",
+      "Einddocument PDF CF-NNNN met foto's en afdrukken"
+    ],
+    "en": [
+      "Cylinder failures: number from list / manual / scan",
+      "What failed, date, photo/video, remediation actions",
+      "Final PDF document CF-NNNN with photos and print"
+    ]
+  },
   "2.20.4.07": {
     "ru": [
       "Номера заявок: единые, по порядку, без пропусков",

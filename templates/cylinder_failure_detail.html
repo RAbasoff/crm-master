@@ -1,0 +1,108 @@
+{% extends "base.html" %}
+{% block title %}CF-{{ '%04d'|format(failure.id) }} — {{ _('Cylinder Failure') }}{% endblock %}
+{% block content %}
+<div class="page-header">
+    <h1>🧨 CF-{{ '%04d'|format(failure.id) }} — {{ failure.cylinder_number }}</h1>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <a href="/repairs/cylinder-failures/{{ failure.id }}/print" class="btn" style="background:#1a1a2e;color:#fff">🖨 {{ _('Print document') }}</a>
+        <a href="/repairs/cylinder-failures/{{ failure.id }}/pdf" class="btn" style="background:#e74c3c;color:#fff">📄 PDF</a>
+        {% if current_user.has_role('admin', 'technician') %}
+        <a href="/repairs/cylinder-failures/{{ failure.id }}/edit" class="btn btn-primary">✏️ {{ _('Edit') }}</a>
+        {% endif %}
+        <a href="/repairs/cylinder-failures" class="btn" style="background:#eee">{{ _('Back') }}</a>
+    </div>
+</div>
+
+<div class="card">
+    <div style="display:flex;gap:24px;flex-wrap:wrap">
+        <div style="flex:1;min-width:280px">
+            <h3 style="margin-bottom:12px;border-bottom:1px solid #eee;padding-bottom:6px">{{ _('Cylinder') }}</h3>
+            <p><strong>{{ _('Cylinder Number') }}:</strong> {{ failure.cylinder_number }}</p>
+            <p><strong>{{ _('Gas Type') }}:</strong> {{ gas_labels.get(failure.gas_type or '', failure.gas_type or '—') }}</p>
+            {% if failure.cylinder %}
+            <p><strong>{{ _('Status in stock') }}:</strong> {{ failure.cylinder.status }}</p>
+            {% endif %}
+            <p>
+                <strong>{{ _('Status') }}:</strong>
+                <span class="badge" style="background:{{ status_colors.get(failure.status, '#999') }}22;color:{{ status_colors.get(failure.status, '#999') }}">
+                    {{ _(status_labels.get(failure.status, failure.status)) }}
+                </span>
+            </p>
+        </div>
+        <div style="flex:1;min-width:280px">
+            <h3 style="margin-bottom:12px;border-bottom:1px solid #eee;padding-bottom:6px">{{ _('Failure') }}</h3>
+            <p><strong>{{ _('Date when it happened') }}:</strong> {{ failure.date_broken.strftime('%d-%m-%Y %H:%M') if failure.date_broken else '—' }}</p>
+            <p><strong>{{ _('What exactly failed') }}:</strong></p>
+            <div class="box" style="white-space:pre-wrap;background:#fafafa;border:1px solid #ddd;border-radius:6px;padding:10px">{{ failure.fault_description }}</div>
+        </div>
+    </div>
+
+    <div style="margin-top:18px">
+        <h3 style="margin-bottom:8px;border-bottom:1px solid #eee;padding-bottom:6px">{{ _('Remediation decisions') }}</h3>
+        <div class="box" style="white-space:pre-wrap;background:#fafafa;border:1px solid #ddd;border-radius:6px;padding:10px">{{ failure.remediation or '—' }}</div>
+        {% if failure.date_resolved %}
+        <p style="margin-top:8px"><strong>{{ _('Resolved') }}:</strong> {{ failure.date_resolved.strftime('%d-%m-%Y %H:%M') }}</p>
+        {% endif %}
+    </div>
+
+    {% if failure.notes %}
+    <div style="margin-top:18px">
+        <h3 style="margin-bottom:8px;border-bottom:1px solid #eee;padding-bottom:6px">{{ _('Notes') }}</h3>
+        <div class="box" style="white-space:pre-wrap">{{ failure.notes }}</div>
+    </div>
+    {% endif %}
+
+    {% if failure.photos %}
+    <div style="margin-top:18px">
+        <h3 style="margin-bottom:8px;border-bottom:1px solid #eee;padding-bottom:6px">{{ _('Photos') }} ({{ failure.photos|length }})</h3>
+        <div style="display:flex;gap:10px;flex-wrap:wrap">
+            {% for ph in failure.photos %}
+            <a href="/static/uploads/{{ ph.filename }}" target="_blank">
+                <img src="/static/uploads/{{ ph.filename }}" style="width:140px;height:140px;object-fit:cover;border-radius:8px;border:1px solid #ddd">
+            </a>
+            {% endfor %}
+        </div>
+    </div>
+    {% endif %}
+
+    {% if failure.videos %}
+    <div style="margin-top:18px">
+        <h3 style="margin-bottom:8px;border-bottom:1px solid #eee;padding-bottom:6px">{{ _('Videos') }} ({{ failure.videos|length }})</h3>
+        <div style="display:flex;gap:10px;flex-wrap:wrap">
+            {% for v in failure.videos %}
+            <video src="/static/uploads/{{ v.filename }}" controls style="width:260px;max-height:180px;border-radius:8px;border:1px solid #ddd"></video>
+            {% endfor %}
+        </div>
+    </div>
+    {% endif %}
+
+    <div style="margin-top:18px;font-size:12px;color:#888">
+        {{ _('Created') }}: {{ failure.created_at.strftime('%d-%m-%Y %H:%M') if failure.created_at else '—' }}
+        {% if failure.creator %} · {{ failure.creator.display_name or failure.creator.username }}{% endif %}
+    </div>
+</div>
+
+{% if current_user.has_role('admin', 'technician') %}
+<div class="card" style="margin-top:12px">
+    <h3 style="margin-bottom:10px">{{ _('Quick status change') }}</h3>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+        {% for k, v in status_labels.items() %}
+        {% if k != failure.status %}
+        <form method="POST" action="/repairs/cylinder-failures/{{ failure.id }}/status" style="display:inline">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="status" value="{{ k }}">
+            <button type="submit" class="btn btn-sm" style="background:{{ status_colors.get(k, '#999') }}22;color:{{ status_colors.get(k, '#999') }}">{{ _(v) }}</button>
+        </form>
+        {% endif %}
+        {% endfor %}
+    </div>
+    {% if current_user.has_role('admin') %}
+    <form method="POST" action="/repairs/cylinder-failures/{{ failure.id }}/delete" style="margin-top:14px"
+          onsubmit="return confirm('{{ _('Delete this record?') }}')">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="btn btn-danger">🗑 {{ _('Delete') }}</button>
+    </form>
+    {% endif %}
+</div>
+{% endif %}
+{% endblock %}

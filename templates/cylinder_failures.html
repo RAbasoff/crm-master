@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% block title %}{{ _('Cylinder Failures') }} — CRM{% endblock %}
+{% block content %}
+<div class="page-header">
+    <h1>🧨 {{ _('Cylinder Failures') }}</h1>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+        {% if current_user.has_role('admin', 'technician') %}
+        <a href="/repairs/cylinder-failures/new" class="btn btn-primary">+ {{ _('New Record') }}</a>
+        {% endif %}
+        <a href="/repairs" class="btn btn-sm" style="background:#eee">🔧 {{ _('Equipment Repairs') }}</a>
+    </div>
+</div>
+
+<div class="filters">
+    <form method="get" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <input type="text" name="q" value="{{ q }}" placeholder="{{ _('Search number / fault...') }}" style="min-width:200px">
+        <select name="gas">
+            <option value="">{{ _('All gases') }}</option>
+            <option value="nitrogen" {% if gas_filter=='nitrogen' %}selected{% endif %}>N₂</option>
+            <option value="co2" {% if gas_filter=='co2' %}selected{% endif %}>CO₂</option>
+        </select>
+        <select name="status">
+            <option value="">{{ _('All statuses') }}</option>
+            {% for k, v in status_labels.items() %}
+            <option value="{{ k }}" {% if status_filter==k %}selected{% endif %}>{{ _(v) }}</option>
+            {% endfor %}
+        </select>
+        <button type="submit" class="btn btn-sm" style="background:#3498db;color:#fff">{{ _('Filter') }}</button>
+    </form>
+</div>
+
+{% if failures %}
+<div class="card" style="padding:0">
+    <div class="table-wrap"><table>
+        <tr>
+            <th>#</th>
+            <th>{{ _('Cylinder Number') }}</th>
+            <th>{{ _('Gas') }}</th>
+            <th>{{ _('Fault') }}</th>
+            <th>{{ _('Date Broken') }}</th>
+            <th>{{ _('Remediation') }}</th>
+            <th>{{ _('Status') }}</th>
+            <th></th>
+        </tr>
+        {% for f in failures %}
+        <tr>
+            <td>CF-{{ '%04d'|format(f.id) }}</td>
+            <td><strong>{{ f.cylinder_number }}</strong></td>
+            <td>{{ gas_labels.get(f.gas_type or '', f.gas_type or '—') }}</td>
+            <td style="max-width:220px">{{ f.fault_description[:70] }}{% if f.fault_description|length > 70 %}...{% endif %}</td>
+            <td>{{ f.date_broken.strftime('%d-%m-%Y %H:%M') if f.date_broken else '—' }}</td>
+            <td style="max-width:180px">{{ (f.remediation or '—')[:50] }}</td>
+            <td>
+                <span class="badge" style="background:{{ status_colors.get(f.status, '#999') }}22;color:{{ status_colors.get(f.status, '#999') }}">
+                    {{ _(status_labels.get(f.status, f.status)) }}
+                </span>
+            </td>
+            <td>
+                <div style="display:flex;gap:4px">
+                    <a href="/repairs/cylinder-failures/{{ f.id }}" class="btn btn-sm" style="background:#eee;padding:4px 8px" title="{{ _('View') }}">👁</a>
+                    <a href="/repairs/cylinder-failures/{{ f.id }}/print" class="btn btn-sm" style="background:#eee;padding:4px 8px" title="{{ _('Print document') }}">🖨</a>
+                    <a href="/repairs/cylinder-failures/{{ f.id }}/pdf" class="btn btn-sm" style="background:#e74c3c;color:#fff;padding:4px 8px" title="PDF">📄</a>
+                    {% if current_user.has_role('admin', 'technician') %}
+                    <a href="/repairs/cylinder-failures/{{ f.id }}/edit" class="btn btn-sm" style="background:#eee;padding:4px 8px" title="{{ _('Edit') }}">✏️</a>
+                    {% endif %}
+                </div>
+            </td>
+        </tr>
+        {% endfor %}
+    </table></div>
+</div>
+{% else %}
+<div class="card">
+    <div style="text-align:center;padding:50px 20px;color:#999">
+        <div style="font-size:56px;margin-bottom:16px">🧨</div>
+        <h3 style="color:#666">{{ _('No cylinder failure records') }}</h3>
+        {% if current_user.has_role('admin', 'technician') %}
+        <a href="/repairs/cylinder-failures/new" class="btn btn-primary" style="margin-top:16px">+ {{ _('New Record') }}</a>
+        {% endif %}
+    </div>
+</div>
+{% endif %}
+{% endblock %}

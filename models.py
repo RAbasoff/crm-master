@@ -1007,6 +1007,46 @@ class EquipmentRepair(db.Model):
     created_at = db.Column(db.DateTime, default=now_local)
     creator = db.relationship('User', foreign_keys=[created_by])
 
+class CylinderFailure(db.Model):
+    """Неисправности баллонов — что вышло из строя, когда и как устраняли."""
+    __tablename__ = 'cylinder_failure'
+    id = db.Column(db.Integer, primary_key=True)
+    cylinder_id = db.Column(db.Integer, db.ForeignKey('gas_cylinder.id'), nullable=True)
+    cylinder_number = db.Column(db.String(50), nullable=False)
+    gas_type = db.Column(db.String(20))
+    fault_description = db.Column(db.Text, nullable=False)
+    date_broken = db.Column(db.DateTime, nullable=False)
+    remediation = db.Column(db.Text)  # принятые решения по устранению
+    status = db.Column(db.String(20), default='open')  # open, in_progress, resolved, written_off
+    date_resolved = db.Column(db.DateTime)
+    notes = db.Column(db.Text)
+    created_by = db.Column(db.Integer, db.ForeignKey('user.id'))
+    created_at = db.Column(db.DateTime, default=now_local)
+    cylinder = db.relationship('GasCylinder', backref=db.backref('failures', lazy=True))
+    creator = db.relationship('User', foreign_keys=[created_by])
+    photos = db.relationship('CylinderFailurePhoto', backref='failure', lazy=True,
+                             cascade='all, delete-orphan')
+    videos = db.relationship('CylinderFailureVideo', backref='failure', lazy=True,
+                             cascade='all, delete-orphan')
+
+
+class CylinderFailurePhoto(db.Model):
+    __tablename__ = 'cylinder_failure_photo'
+    id = db.Column(db.Integer, primary_key=True)
+    failure_id = db.Column(db.Integer, db.ForeignKey('cylinder_failure.id'), nullable=False)
+    filename = db.Column(db.String(300), nullable=False)
+    description = db.Column(db.String(300))
+    uploaded_at = db.Column(db.DateTime, default=now_local)
+
+
+class CylinderFailureVideo(db.Model):
+    __tablename__ = 'cylinder_failure_video'
+    id = db.Column(db.Integer, primary_key=True)
+    failure_id = db.Column(db.Integer, db.ForeignKey('cylinder_failure.id'), nullable=False)
+    filename = db.Column(db.String(300), nullable=False)
+    description = db.Column(db.String(300))
+    uploaded_at = db.Column(db.DateTime, default=now_local)
+
 class CylinderLog(db.Model):
     __tablename__ = 'cylinder_log'
     id = db.Column(db.Integer, primary_key=True)

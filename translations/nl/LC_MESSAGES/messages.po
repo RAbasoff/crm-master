@@ -8160,3 +8160,72 @@ msgstr "Bewaar lege flessen voor de volgende levering, of sluit de bestelling."
 
 msgid "Stock check"
 msgstr "Voorraadcontrole"
+
+msgid "Cylinder Failures"
+msgstr "Balfouten"
+
+msgid "From list"
+msgstr "Uit lijst"
+
+msgid "Select cylinder"
+msgstr "Selecteer ballon"
+
+msgid "What exactly failed"
+msgstr "Wat is precies stuk"
+
+msgid "Date when it happened"
+msgstr "Datum van het defect"
+
+msgid "Remediation decisions"
+msgstr "Genomen maatregelen"
+
+msgid "Cylinder failure record created"
+msgstr "Balfout-registratie aangemaakt"
+
+msgid "Cylinder failure record updated"
+msgstr "Balfout-registratie bijgewerkt"
+
+msgid "Cylinder Failure Report"
+msgstr "Rapport ballonstoring"
+
+msgid "Print document"
+msgstr "Document afdrukken"
+
+msgid "Print / Save as PDF"
+msgstr "Afdrukken / Opslaan als PDF"
+
+msgid "No cylinder failure records"
+msgstr "Geen balfout-registraties"
+
+msgid "New Cylinder Failure"
+msgstr "Nieuwe balfout"
+
+msgid "Edit Cylinder Failure"
+msgstr "Balfout bewerken"
+
+msgid "Cylinder Failure"
+msgstr "Balfout"
+
+msgid "Search number / fault..."
+msgstr "Zoek nummer / defect..."
+
+msgid "Quick status change"
+msgstr "Snelle statuswijziging"
+
+msgid "Current media"
+msgstr "Huidige media"
+
+msgid "Start scanner"
+msgstr "Scanner starten"
+
+msgid "What was done to fix it..."
+msgstr "Wat is er gedaan om het op te lossen..."
+
+msgid "Describe what broke on the cylinder..."
+msgstr "Beschrijf wat er kapot is aan de ballon..."
+
+msgid "Reported by"
+msgstr "Gemeld door"
+
+msgid "Resolved by"
+msgstr "Opgelost door"

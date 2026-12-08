@@ -290,6 +290,34 @@ def ensure_schema():
             created_by INTEGER REFERENCES user(id),
             created_at DATETIME
         )"""),
+        ("cylinder_failure", """CREATE TABLE IF NOT EXISTS cylinder_failure (
+            id INTEGER PRIMARY KEY,
+            cylinder_id INTEGER REFERENCES gas_cylinder(id),
+            cylinder_number VARCHAR(50) NOT NULL,
+            gas_type VARCHAR(20),
+            fault_description TEXT NOT NULL,
+            date_broken DATETIME NOT NULL,
+            remediation TEXT,
+            status VARCHAR(20) DEFAULT 'open',
+            date_resolved DATETIME,
+            notes TEXT,
+            created_by INTEGER REFERENCES user(id),
+            created_at DATETIME
+        )"""),
+        ("cylinder_failure_photo", """CREATE TABLE IF NOT EXISTS cylinder_failure_photo (
+            id INTEGER PRIMARY KEY,
+            failure_id INTEGER NOT NULL REFERENCES cylinder_failure(id),
+            filename VARCHAR(300) NOT NULL,
+            description VARCHAR(300),
+            uploaded_at DATETIME
+        )"""),
+        ("cylinder_failure_video", """CREATE TABLE IF NOT EXISTS cylinder_failure_video (
+            id INTEGER PRIMARY KEY,
+            failure_id INTEGER NOT NULL REFERENCES cylinder_failure(id),
+            filename VARCHAR(300) NOT NULL,
+            description VARCHAR(300),
+            uploaded_at DATETIME
+        )"""),
         ("warehouse_item.supplier_part_number", "ALTER TABLE warehouse_item ADD COLUMN supplier_part_number VARCHAR(100)"),
         ("warehouse_item.contractor_id", "ALTER TABLE warehouse_item ADD COLUMN contractor_id INTEGER REFERENCES contractor(id)"),
         ("warehouse_item.consumable_type", "ALTER TABLE warehouse_item ADD COLUMN consumable_type VARCHAR(50)"),

@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>CF-{{ '%04d'|format(failure.id) }} — {{ failure.cylinder_number }}</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: Arial, sans-serif; font-size: 12px; color: #333; padding: 20px; }
+        .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 3px solid #1a1a2e; padding-bottom: 12px; margin-bottom: 16px; }
+        .header h1 { font-size: 18px; color: #1a1a2e; }
+        .header .meta { text-align: right; font-size: 11px; }
+        .section { margin-bottom: 14px; }
+        .section h2 { font-size: 13px; color: #1a1a2e; border-bottom: 1px solid #ddd; padding-bottom: 4px; margin-bottom: 8px; }
+        .row { display: flex; gap: 20px; margin-bottom: 6px; }
+        .row .col { flex: 1; }
+        .label { font-weight: 600; color: #555; font-size: 11px; }
+        .value { margin-top: 2px; }
+        .box { border: 1px solid #ddd; border-radius: 6px; padding: 10px; min-height: 50px; background: #fafafa; white-space: pre-wrap; }
+        .photos { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+        .photos img { width: 110px; height: 110px; object-fit: cover; border-radius: 6px; border: 1px solid #ddd; }
+        .videos video { width: 220px; max-height: 150px; border-radius: 6px; border: 1px solid #ddd; }
+        .signatures { display: flex; gap: 40px; margin-top: 30px; }
+        .sig-box { flex: 1; text-align: center; }
+        .sig-line { border-bottom: 1px solid #333; height: 40px; margin-bottom: 4px; }
+        .sig-label { font-size: 10px; color: #888; }
+        .badge { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 10px; font-weight: 600; }
+        @media print {
+            body { padding: 10px; }
+            .no-print { display: none; }
+        }
+    </style>
+</head>
+<body>
+    <div class="no-print" style="text-align:center;margin-bottom:16px">
+        <button onclick="window.print()" style="padding:10px 24px;font-size:14px;cursor:pointer;background:#3498db;color:white;border:none;border-radius:8px">🖨️ {{ _('Print / Save as PDF') }}</button>
+        <button onclick="window.close()" style="padding:10px 24px;font-size:14px;cursor:pointer;background:#eee;border:none;border-radius:8px;margin-left:8px">{{ _('Close') }}</button>
+    </div>
+
+    <div class="header">
+        <div style="display:flex;align-items:center;gap:12px">
+            <img src="/static/logo.jpeg" alt="ProMaster" style="width:50px;height:50px;object-fit:contain">
+            <div>
+                <h1>{{ _('Cylinder Failure Report') }}</h1>
+                <div style="color:#888;margin-top:4px">{{ _('Rapport balloonstoring') }} · CF-{{ '%04d'|format(failure.id) }}</div>
+            </div>
+        </div>
+        <div class="meta">
+            <div><span class="badge" style="background:#e74c3c22;color:#e74c3c">{{ _(status_labels.get(failure.status, failure.status)) }}</span></div>
+            <div style="margin-top:6px"><strong>{{ _('Created') }}:</strong> {{ failure.created_at.strftime('%d-%m-%Y %H:%M') if failure.created_at else '' }}</div>
+        </div>
+    </div>
+
+    <div class="section">
+        <h2>{{ _('Cylinder') }}</h2>
+        <div class="row">
+            <div class="col"><span class="label">{{ _('Cylinder Number') }}</span><div class="value"><strong>{{ failure.cylinder_number }}</strong></div></div>
+            <div class="col"><span class="label">{{ _('Gas Type') }}</span><div class="value">{{ gas_labels.get(failure.gas_type or '', failure.gas_type or '—') }}</div></div>
+            <div class="col"><span class="label">{{ _('Status') }}</span><div class="value">{{ _(status_labels.get(failure.status, failure.status)) }}</div></div>
+        </div>
+    </div>
+
+    <div class="section">
+        <h2>{{ _('What exactly failed') }}</h2>
+        <div class="row">
+            <div class="col"><span class="label">{{ _('Date when it happened') }}</span>
+                <div class="value">{{ failure.date_broken.strftime('%d-%m-%Y %H:%M') if failure.date_broken else '—' }}</div>
+            </div>
+        </div>
+        <div class="box" style="margin-top:8px">{{ failure.fault_description }}</div>
+    </div>
+
+    <div class="section">
+        <h2>{{ _('Remediation decisions') }}</h2>
+        <div class="box">{{ failure.remediation or '—' }}</div>
+        {% if failure.date_resolved %}
+        <div style="margin-top:6px"><span class="label">{{ _('Resolved') }}:</span> {{ failure.date_resolved.strftime('%d-%m-%Y %H:%M') }}</div>
+        {% endif %}
+    </div>
+
+    {% if failure.notes %}
+    <div class="section">
+        <h2>{{ _('Notes') }}</h2>
+        <div class="box">{{ failure.notes }}</div>
+    </div>
+    {% endif %}
+
+    {% if failure.photos %}
+    <div class="section">
+        <h2>{{ _('Photos') }} ({{ failure.photos|length }})</h2>
+        <div class="photos">
+            {% for ph in failure.photos %}
+            <img src="/static/uploads/{{ ph.filename }}" alt="">
+            {% endfor %}
+        </div>
+    </div>
+    {% endif %}
+
+    {% if failure.videos %}
+    <div class="section">
+        <h2>{{ _('Videos') }} ({{ failure.videos|length }})</h2>
+        <div class="videos" style="display:flex;gap:8px;flex-wrap:wrap">
+            {% for v in failure.videos %}
+            <div>
+                <video src="/static/uploads/{{ v.filename }}" controls></video>
+                <div style="font-size:9px;color:#888;max-width:220px;word-break:break-all">{{ v.filename }}</div>
+            </div>
+            {% endfor %}
+        </div>
+        <div style="margin-top:6px;font-size:10px;color:#888">{{ _('Video files are stored in the system record') }}</div>
+    </div>
+    {% endif %}
+
+    <div class="signatures">
+        <div class="sig-box"><div class="sig-line"></div><div class="sig-label">{{ _('Reported by') }}</div></div>
+        <div class="sig-box"><div class="sig-line"></div><div class="sig-label">{{ _('Resolved by') }}</div></div>
+        <div class="sig-box"><div class="sig-line"></div><div class="sig-label">{{ _('Date') }}</div></div>
+    </div>
+
+    <div style="margin-top:24px;font-size:9px;color:#999;text-align:center">
+        ProMaster CRM · {{ _('Cylinder Failure Report') }} · CF-{{ '%04d'|format(failure.id) }}
+    </div>
+</body>
+</html>
