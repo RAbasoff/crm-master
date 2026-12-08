@@ -331,7 +331,6 @@ function __T(k) { return (window.__BOOT && window.__BOOT.T && window.__BOOT.T[k]
                 .then(function (d) {
                     if (!d || !d.updates || !d.updates.length) return;
                     // Сервер уже на последней версии — просто перегружаем страницу
-                    // (старый HTML с window.APP_VERSION не крутит окно обновления).
                     var target = d.updates[d.updates.length - 1].version;
                     if (d.version && target && d.version >= target) {
                         if (window.APP_VERSION !== d.version) {
@@ -341,11 +340,8 @@ function __T(k) { return (window.__BOOT && window.__BOOT.T && window.__BOOT.T[k]
                     }
                     var key = 'updSeen_' + window.APP_VERSION + '_' + d.updates.map(function (u) { return u.version; }).join('+');
                     _updSeenKey = key;
-                    // уже показали и пользователь отложил/рестарт не удался — не блокируем заново
-                    if (localStorage.getItem(key)) {
-                        showUpdateToast(d);
-                        return;
-                    }
+                    // «Later» = показали один раз и больше не мешаем
+                    if (localStorage.getItem(key) || localStorage.getItem(key + '_off')) return;
                     localStorage.setItem(key, '1');
                     openUpdateModal(d);
                 })
@@ -367,7 +363,10 @@ function __T(k) { return (window.__BOOT && window.__BOOT.T && window.__BOOT.T[k]
                 + '</div>';
             document.body.appendChild(t);
             document.getElementById('updToastBtn').onclick = function () { t.remove(); openUpdateModal(d); };
-            document.getElementById('updToastClose').onclick = function () { t.remove(); };
+            document.getElementById('updToastClose').onclick = function () {
+                if (_updSeenKey) localStorage.setItem(_updSeenKey + '_off', '1');
+                t.remove();
+            };
         }
         function openUpdateModal(d) {
             if (document.getElementById('updateModal')) return;
@@ -397,10 +396,9 @@ function __T(k) { return (window.__BOOT && window.__BOOT.T && window.__BOOT.T[k]
             document.body.style.overflow = 'hidden';
             document.getElementById('updateDoBtn').onclick = function () {
                 if (!isAdmin) {
-                    if (_updSeenKey) localStorage.removeItem(_updSeenKey);
+                    if (_updSeenKey) localStorage.setItem(_updSeenKey + '_off', '1');
                     m.remove();
                     document.body.style.overflow = '';
-                    showUpdateToast(d);
                     return;
                 }
                 startInstallUpdate(m, d);
@@ -439,9 +437,9 @@ function __T(k) { return (window.__BOOT && window.__BOOT.T && window.__BOOT.T[k]
                 + '<button id="updateLaterBtn" style="width:100%;background:#eee;color:#333;border:none;padding:12px;border-radius:10px;font-size:14px;cursor:pointer;margin-top:8px">' + esc(__T('Later')) + '</button>'
                 + '</div>';
             document.getElementById('updateLaterBtn').onclick = function () {
+                if (_updSeenKey) localStorage.setItem(_updSeenKey + '_off', '1');
                 m.remove();
                 document.body.style.overflow = '';
-                if (d) showUpdateToast(d);
             };
             document.getElementById('updateRestartBtn').onclick = function () {
                 var btn = this;
