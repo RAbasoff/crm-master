@@ -1064,6 +1064,17 @@ _SKIP_LOG_PATHS = (
 
 
 @app.after_request
+def no_cache_html(response):
+    """HTML не кешировать — иначе после обновления браузер показывает старую
+    версию и окно обновления зацикливается."""
+    ct = response.headers.get('Content-Type') or ''
+    if 'text/html' in ct:
+        response.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, max-age=0'
+        response.headers['Pragma'] = 'no-cache'
+    return response
+
+
+@app.after_request
 def log_request_activity(response):
     """Пишем переходы и действия пользователей (без служебного шума)."""
     try:

@@ -329,18 +329,25 @@ function __T(k) { return (window.__BOOT && window.__BOOT.T && window.__BOOT.T[k]
             fetch('/api/version?since=' + encodeURIComponent(window.APP_VERSION))
                 .then(function (r) { return r.json(); })
                 .then(function (d) {
-                    if (!d || !d.updates || !d.updates.length) return;
-                    // Сервер уже на последней версии — просто перегружаем страницу
+                    if (!d || !d.updates || !d.updates.length) {
+                        sessionStorage.removeItem('updReloading');
+                        return;
+                    }
                     var target = d.updates[d.updates.length - 1].version;
+                    // Сервер уже на последней версии — страница браузера устарела.
+                    // Перезагружаем ОДИН раз с обходом кеша, без окна обновления.
                     if (d.version && target && d.version >= target) {
-                        if (window.APP_VERSION !== d.version) {
-                            location.reload();
+                        if (window.APP_VERSION !== d.version && !sessionStorage.getItem('updReloading')) {
+                            sessionStorage.setItem('updReloading', '1');
+                            var u = new URL(location.href);
+                            u.searchParams.set('_u', Date.now());
+                            location.replace(u.toString());
                         }
                         return;
                     }
+                    sessionStorage.removeItem('updReloading');
                     var key = 'updSeen_' + window.APP_VERSION + '_' + d.updates.map(function (u) { return u.version; }).join('+');
                     _updSeenKey = key;
-                    // «Later» = показали один раз и больше не мешаем
                     if (localStorage.getItem(key) || localStorage.getItem(key + '_off')) return;
                     localStorage.setItem(key, '1');
                     openUpdateModal(d);
@@ -411,8 +418,12 @@ function __T(k) { return (window.__BOOT && window.__BOOT.T && window.__BOOT.T[k]
                 document.body.style.overflow = '';
             };
             document.getElementById('updateRestartBtn').onclick = function () {
-                if (_updSeenKey) localStorage.removeItem(_updSeenKey);
-                location.reload();
+                // НЕ удаляем seen-key: иначе после reload окно вернётся.
+                // Грузим страницу с обходом кеша.
+                sessionStorage.setItem('updReloading', '1');
+                var u = new URL(location.href);
+                u.searchParams.set('_u', Date.now());
+                location.replace(u.toString());
             };
         }
         checkAppUpdate();
