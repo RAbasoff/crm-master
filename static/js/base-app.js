@@ -330,6 +330,15 @@ function __T(k) { return (window.__BOOT && window.__BOOT.T && window.__BOOT.T[k]
                 .then(function (r) { return r.json(); })
                 .then(function (d) {
                     if (!d || !d.updates || !d.updates.length) return;
+                    // Сервер уже на последней версии — просто перегружаем страницу
+                    // (старый HTML с window.APP_VERSION не крутит окно обновления).
+                    var target = d.updates[d.updates.length - 1].version;
+                    if (d.version && target && d.version >= target) {
+                        if (window.APP_VERSION !== d.version) {
+                            location.reload();
+                        }
+                        return;
+                    }
                     var key = 'updSeen_' + window.APP_VERSION + '_' + d.updates.map(function (u) { return u.version; }).join('+');
                     _updSeenKey = key;
                     // уже показали и пользователь отложил/рестарт не удался — не блокируем заново
