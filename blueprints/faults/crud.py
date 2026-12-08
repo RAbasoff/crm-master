@@ -330,8 +330,9 @@ def fault_new():
 @login_required
 def fault_detail(fault_id):
     f = FaultReport.query.get_or_404(fault_id)
-    # Цеховой пользователь — только свои заявки
-    if not current_user.has_role('admin', 'director', 'technician'):
+    # Цеховой пользователь — только свои заявки.
+    # Планер (Lukas) — полная картина заявок (правило владельца).
+    if not current_user.has_role('admin', 'director', 'technician', 'planner'):
         uid = resolve_user_id()
         if uid is None:
             person_id = getattr(current_user, 'person_id', None)
