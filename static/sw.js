@@ -4,7 +4,7 @@
  *  - HTML pages: network-first, fallback to cache, fallback to offline.html
  *  - API / POST: always network (never cache mutations)
  */
-const CACHE = 'promaster-v12';
+const CACHE = 'promaster-v13';
 const OFFLINE_URL = '/static/offline.html';
 
 const PRECACHE = [
@@ -69,8 +69,22 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
   if (isNoCache(url)) return;
 
-  // Static: cache-first
+  // Static: network-first for JS/CSS (обновления должны доходить),
+  // cache-first только для картинок/шрифтов
   if (isStatic(url)) {
+    const isCode = /\.(js|css)$/.test(url.pathname);
+    if (isCode) {
+      event.respondWith(
+        fetch(req).then((res) => {
+          if (res && res.status === 200 && res.type === 'basic') {
+            const clone = res.clone();
+            caches.open(CACHE).then((c) => c.put(req, clone));
+          }
+          return res;
+        }).catch(() => caches.match(req))
+      );
+      return;
+    }
     event.respondWith(
       caches.match(req).then((hit) => hit || fetch(req).then((res) => {
         if (res && res.status === 200 && res.type === 'basic') {

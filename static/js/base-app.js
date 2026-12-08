@@ -393,34 +393,15 @@ function __T(k) { return (window.__BOOT && window.__BOOT.T && window.__BOOT.T[k]
             };
         }
         function startInstallUpdate(m, d) {
-            m.innerHTML = '<div style="background:#fff;border-radius:16px;max-width:420px;width:100%;padding:24px;text-align:center">'
-                + '<div style="font-size:38px;margin-bottom:8px">⏳</div>'
-                + '<h3 style="margin:0 0 8px">' + esc(__T('Installing update…')) + '</h3>'
-                + '<p id="updProgress" style="color:#888;font-size:13px;margin:0 0 18px">…</p>'
-                + '</div>';
-            var progress = document.getElementById('updProgress');
-            csrfFetch('/settings/run-update', {method: 'POST'})
-                .then(function (r) { return r.json(); })
-                .then(function (res) {
-                    if (!res || res.ok === false) {
-                        progress.textContent = '⛔ ' + (res && (res.error || res.message) || __T('Update failed'));
-                        setTimeout(function () { showRestartWarning(m, d); }, 1200);
-                        return;
-                    }
-                    progress.textContent = '✓ ' + (res.message || __T('Updated'));
-                    setTimeout(function () { showRestartWarning(m, d); }, 700);
-                })
-                .catch(function () {
-                    progress.textContent = '⚠ ' + __T('Update failed') + ' — ' + __T('Restart now');
-                    setTimeout(function () { showRestartWarning(m, d); }, 1200);
-                });
+            // Как раньше: «Bijwerken» → экран рестарта → перезагрузка страницы.
+            // На РА код уже обновлён (git pull), достаточно reload.
+            showRestartWarning(m, d);
         }
         function showRestartWarning(m, d) {
             m.innerHTML = '<div style="background:#fff;border-radius:16px;max-width:420px;width:100%;padding:24px;text-align:center">'
                 + '<div style="font-size:38px;margin-bottom:8px">🔄</div>'
                 + '<h3 style="margin:0 0 8px">' + esc(__T('The program will be restarted')) + '</h3>'
                 + '<p style="color:#888;font-size:13px;margin:0 0 18px">' + esc(__T('Updates take effect after restarting the app')) + '</p>'
-                + '<div id="updRestartMsg" style="color:#c0392b;font-size:12px;margin:0 0 10px"></div>'
                 + '<button id="updateRestartBtn" style="width:100%;background:#2c3e50;color:#fff;border:none;padding:14px;border-radius:10px;font-size:16px;font-weight:700;cursor:pointer">' + esc(__T('Restart now')) + '</button>'
                 + '<button id="updateLaterBtn" style="width:100%;background:#eee;color:#333;border:none;padding:12px;border-radius:10px;font-size:14px;cursor:pointer;margin-top:8px">' + esc(__T('Later')) + '</button>'
                 + '</div>';
@@ -430,71 +411,8 @@ function __T(k) { return (window.__BOOT && window.__BOOT.T && window.__BOOT.T[k]
                 document.body.style.overflow = '';
             };
             document.getElementById('updateRestartBtn').onclick = function () {
-                var btn = this;
-                var msg = document.getElementById('updRestartMsg');
-                btn.disabled = true;
-                btn.textContent = __T('Restarting…');
-                csrfFetch('/settings/restart-app', {method: 'POST'})
-                    .then(function (r) { return r.json(); })
-                    .then(function (res) {
-                        if (res && res.manual) {
-                            msg.textContent = res.hint || __T('Restart run_server.py manually');
-                            btn.disabled = false;
-                            btn.textContent = __T('I restarted — reload');
-                            btn.onclick = function () {
-                                if (_updSeenKey) localStorage.removeItem(_updSeenKey);
-                                location.reload();
-                            };
-                            return;
-                        }
-                        // ждём, пока сервер поднимется с новой версией
-                        msg.textContent = __T('Waiting for restart…');
-                        var tries = 0;
-                        var target = _updTargetVersion(d);
-                        var timer = setInterval(function () {
-                            tries++;
-                            fetch('/api/version?since=' + encodeURIComponent(target))
-                                .then(function (r) { return r.json(); })
-                                .then(function (nd) {
-                                    if (nd && nd.version && nd.version !== window.APP_VERSION) {
-                                        clearInterval(timer);
-                                        if (_updSeenKey) localStorage.removeItem(_updSeenKey);
-                                        location.reload();
-                                    } else if (tries > 20) {
-                                        clearInterval(timer);
-                                        msg.textContent = __T('Restart run_server.py manually');
-                                        btn.disabled = false;
-                                        btn.textContent = __T('I restarted — reload');
-                                        btn.onclick = function () {
-                                            if (_updSeenKey) localStorage.removeItem(_updSeenKey);
-                                            location.reload();
-                                        };
-                                    }
-                                })
-                                .catch(function () {
-                                    // сервер ещё падает/поднимается — это нормально
-                                    if (tries > 25) {
-                                        clearInterval(timer);
-                                        msg.textContent = __T('Restart run_server.py manually');
-                                        btn.disabled = false;
-                                        btn.textContent = __T('I restarted — reload');
-                                        btn.onclick = function () {
-                                            if (_updSeenKey) localStorage.removeItem(_updSeenKey);
-                                            location.reload();
-                                        };
-                                    }
-                                });
-                        }, 700);
-                    })
-                    .catch(function () {
-                        msg.textContent = __T('Restart run_server.py manually');
-                        btn.disabled = false;
-                        btn.textContent = __T('I restarted — reload');
-                        btn.onclick = function () {
-                            if (_updSeenKey) localStorage.removeItem(_updSeenKey);
-                            location.reload();
-                        };
-                    });
+                if (_updSeenKey) localStorage.removeItem(_updSeenKey);
+                location.reload();
             };
         }
         checkAppUpdate();
@@ -513,7 +431,7 @@ function __T(k) { return (window.__BOOT && window.__BOOT.T && window.__BOOT.T[k]
         // Register Service Worker for PWA + Web Push (вибрация/звук на телефоне)
         if ('serviceWorker' in navigator) {
             window.addEventListener('load', () => {
-                navigator.serviceWorker.register('/static/sw.js?v=12').then(function(reg){ try { reg.update(); } catch(e){} if (navigator.serviceWorker.controller) { navigator.serviceWorker.controller.postMessage({type:'SKIP_WAITING'}); } return reg; })
+                navigator.serviceWorker.register('/static/sw.js?v=13').then(function(reg){ try { reg.update(); } catch(e){} if (navigator.serviceWorker.controller) { navigator.serviceWorker.controller.postMessage({type:'SKIP_WAITING'}); } return reg; })
                     .then(reg => {
                         console.log('SW registered:', reg.scope);
                         initWebPush(reg);
@@ -776,7 +694,7 @@ function __T(k) { return (window.__BOOT && window.__BOOT.T && window.__BOOT.T[k]
                 var primary = (window.__pushSubscribe ? window.__pushSubscribe() : Promise.reject(new Error('no-helper')));
                 return primary.catch(function (err) {
                     console.log('enablePush: primary subscribe failed, fallback', err && err.message || err);
-                    return navigator.serviceWorker.register('/static/sw.js?v=12').then(function (reg) {
+                    return navigator.serviceWorker.register('/static/sw.js?v=13').then(function (reg) {
                         return saveExisting(reg).catch(function () {
                             // вообще нет подписки — пробуем создать
                             return fetch('/api/push/vapid-public-key').then(function (r) { return r.json(); }).then(function (d) {
