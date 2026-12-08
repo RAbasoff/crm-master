@@ -38,8 +38,10 @@ def api_version():
     except Exception:
         data = {}
     updates = []
+    cur = vkey(APP_VERSION)
     for ver, notes in (data or {}).items():
-        if vkey(ver) > vkey(since):
+        # показываем только то, что НОВЕЕ и версии клиента, и текущей версии сервера
+        if vkey(ver) > vkey(since) and vkey(ver) > cur:
             updates.append({'version': ver, 'notes': notes.get(lang) or notes.get('nl') or notes.get('en') or []})
     updates.sort(key=lambda u: vkey(u['version']))
     return jsonify({'version': APP_VERSION, 'updates': updates})
