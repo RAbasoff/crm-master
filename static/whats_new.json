@@ -438,5 +438,16 @@
       "Ballonnen: altijd 1 van 2 aangesloten (links+rechts) in gebruik — data hersteld",
       "Ballonnen: waarschuwing bij te weinig lege flessen + voorraadcontrole"
     ]
+  },
+  "2.20.5.02": {
+    "ru": [
+      "Тест release.py: проверка релиз-конвейера (версия, деплой РА, verify)"
+    ],
+    "nl": [
+      "Тест release.py: проверка релиз-конвейера (версия, деплой РА, verify)"
+    ],
+    "en": [
+      "Тест release.py: проверка релиз-конвейера (версия, деплой РА, verify)"
+    ]
   }
 }
