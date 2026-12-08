@@ -374,7 +374,6 @@ function __T(k) { return (window.__BOOT && window.__BOOT.T && window.__BOOT.T[k]
             m.id = 'updateModal';
             m.style.cssText = 'display:flex;position:fixed;inset:0;z-index:10001;background:rgba(0,0,0,.72);align-items:center;justify-content:center;padding:16px';
             var newVer = _updTargetVersion(d);
-            var isAdmin = !!(window.__BOOT && window.__BOOT.IS_ADMIN);
             var html = '<div style="background:#fff;border-radius:16px;max-width:460px;width:100%;padding:22px;text-align:left">'
                 + '<h3 style="margin:0 0 10px">⬆️ ' + esc(__T('New version')) + ' ' + esc(newVer) + '</h3>'
                 + '<div style="max-height:52vh;overflow:auto">';
@@ -383,24 +382,13 @@ function __T(k) { return (window.__BOOT && window.__BOOT.T && window.__BOOT.T[k]
                 (u.notes || []).forEach(function (n) { html += '<li style="margin:4px 0">' + esc(n) + '</li>'; });
                 html += '</ul></div>';
             });
-            html += '</div>';
-            if (isAdmin) {
-                html += '<button id="updateDoBtn" style="width:100%;background:#27ae60;color:#fff;border:none;padding:14px;border-radius:10px;font-size:16px;font-weight:700;cursor:pointer;margin-top:8px">' + esc(__T('Update')) + '</button>';
-            } else {
-                html += '<p style="color:#888;font-size:13px;margin:12px 0 0">' + esc(__T('Ask the administrator to install the update')) + '</p>'
-                    + '<button id="updateDoBtn" style="width:100%;background:#eee;color:#333;border:none;padding:14px;border-radius:10px;font-size:16px;font-weight:700;cursor:pointer;margin-top:8px">' + esc(__T('Later')) + '</button>';
-            }
-            html += '</div>';
+            html += '</div>'
+                + '<button id="updateDoBtn" style="width:100%;background:#27ae60;color:#fff;border:none;padding:14px;border-radius:10px;font-size:16px;font-weight:700;cursor:pointer;margin-top:8px">' + esc(__T('Update')) + '</button>'
+                + '</div>';
             m.innerHTML = html;
             document.body.appendChild(m);
             document.body.style.overflow = 'hidden';
             document.getElementById('updateDoBtn').onclick = function () {
-                if (!isAdmin) {
-                    if (_updSeenKey) localStorage.setItem(_updSeenKey + '_off', '1');
-                    m.remove();
-                    document.body.style.overflow = '';
-                    return;
-                }
                 startInstallUpdate(m, d);
             };
         }
