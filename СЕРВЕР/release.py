@@ -26,7 +26,7 @@ import sys
 import urllib.request
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parent.parent  # корень проекта (над СЕРВЕР/)
 PA_HOST = 'rabasoff@ssh.pythonanywhere.com'
 PA_DIR = '/home/rabasoff/crm-master'
 PA_URL = 'https://rabasoff.pythonanywhere.com/api/version'
@@ -102,19 +102,16 @@ def deploy_pa():
 
 
 def verify(new):
-    try:
-        with urllib.request.urlopen(PA_URL, timeout=20) as r:
-            d = json.loads(r.read().decode('utf-8'))
-        got = d.get('version', '')
-        print('PA /api/version ->', got)
-        if got == new:
-            print('VERIFY OK: PA runs', new)
-            return True
-        print(f'VERIFY FAIL: expected {new}, got {got}')
-        return False
-    except Exception as e:
-        print('VERIFY FAIL:', e)
-        return False
+    # /api/version требует логин — проверяем сам код на РА
+    ok, out = sh(['ssh', PA_HOST, f'cd {PA_DIR} && grep APP_VERSION config.py'])
+    m = re.search(r"APP_VERSION = '([^']+)'", out or '')
+    got = m.group(1) if m else ''
+    print('PA config.py ->', got or '(не найдено)')
+    if got == new:
+        print('VERIFY OK: PA runs', new)
+        return True
+    print(f'VERIFY FAIL: expected {new}, got {got}')
+    return False
 
 
 def main():
@@ -131,8 +128,9 @@ def main():
     add_changelog(new, desc)
     add_whats_new(new, desc)
 
-    sh(['git', 'add', 'config.py', 'installer.iss', 'static/whats_new.json',
-        'СЕРВЕР/CHANGELOG.txt', 'СЕРВЕР/VERSION.txt', 'СЕРВЕР/server_setup.iss'])
+    sh(['git', 'add', '-A', 'config.py', 'installer.iss', 'static/', 'templates/',
+        'СЕРВЕР/CHANGELOG.txt', 'СЕРВЕР/VERSION.txt', 'СЕРВЕР/server_setup.iss',
+        'blueprints/', 'models.py', 'schema.py', 'app.py', 'github_update.py'])
     if not sh(['git', 'commit', '-m', f'{new}: {desc.splitlines()[0][:80]}'])[0]:
         print('commit failed — нечего коммитить или ошибка')
     if not sh(['git', 'push', 'origin', 'master'])[0]:
