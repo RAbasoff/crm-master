@@ -546,13 +546,16 @@
   },
   "2.20.9.01": {
     "ru": [
-      "Magazijn: categorieën beheren (hernoemen, samenvoegen, verwijderen) en artikelen verplaatsen tussen categorieën (enkel +"
+      "Склад: управление категориями — переименовать, объединить, удалить",
+      "Склад: перенос товара между категориями (один / выбранные)"
     ],
     "nl": [
-      "Magazijn: categorieën beheren (hernoemen, samenvoegen, verwijderen) en artikelen verplaatsen tussen categorieën (enkel +"
+      "Magazijn: categorieën beheren — hernoemen, samenvoegen, verwijderen",
+      "Magazijn: artikelen verplaatsen tussen categorieën (enkel / selectie)"
     ],
     "en": [
-      "Magazijn: categorieën beheren (hernoemen, samenvoegen, verwijderen) en artikelen verplaatsen tussen categorieën (enkel +"
+      "Warehouse: manage categories — rename, merge, delete",
+      "Warehouse: move items between categories (single / selection)"
     ]
   }
 }

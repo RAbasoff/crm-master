@@ -1,0 +1,142 @@
+================================================================================
+СЕССИЯ 2026-12-10 — CRM «Мастерская» / Werkplaats
+Ветка: master → github.com/RAbasoff/crm-master → PythonAnywhere
+Версии за сессию: 2.20.7.01 → 2.20.8.01
+================================================================================
+
+ЗАДАЧИ СЕССИИ
+1. Urenregistratie: паузы (start/stop), итоги брутто / пауза / нетто
+2. Отчёт по часам: период от–до, смена, пронумерованные паузы
+3. Анонс обновлений: только нидерландский (русский — только admin)
+
+================================================================================
+1. ПАУЗЫ В URENREGISTRATIE (2.20.8.01)
+================================================================================
+Таблица: time_break (time_entry_id, seq, start_at, end_at, notes)
+Модель: models.TimeBreak → TimeEntry.breaks (каскад delete-orphan)
+
+Кнопки на /time-tracking:
+  - Pauze starten  → POST /time-tracking/break-start
+  - Pauze beëindigen → POST /time-tracking/break-end
+  - Clock Out закрывает открытую паузу автоматически
+
+Итоги (_entry_totals):
+  bruto  = clock_out − clock_in
+  pauze  = сумма интервалов time_break (открытая — до сейчас)
+  netto  = bruto − pauze  → hours_worked
+  overuren = max(0, netto − 8)
+
+Ручной ввод (admin): поле «Pauzes» формат 10:00-10:15, 12:30-13:00
+(пронумерованные интервалы). Старое break_minutes — fallback-одна пауза.
+
+Сегодня: список пауз с номерами, Pauzetijd / Netto uren / Bruto.
+
+================================================================================
+2. ОТЧЁТ /time-report/hours (2.20.8.01)
+================================================================================
+Период: from / to (произвольный диапазон) + фильтр по работнику.
+Колонки:
+  Werknemer · Datum · Dienst (Vroege/Dagdienst/Late) · Start · Einde
+  Pauze start (1) 09:00 … · Pauze einde (1) 09:15 …
+  Pauzetijd (min/u = сколько не работал) · Bruto · Netto
+
+Смена — utils.get_effective_shift(user_id, date): отметка WeekendShift
+> ротация WorkSchedule > пусто. Имена из shift_definition
+(переводятся как Early/Day/Late Shift).
+
+CSV-экспорт: /time-report/hours/export?from=&to=&user_id=
+
+Ссылка «Urenoverzicht» на странице Time Tracking.
+
+================================================================================
+3. АНОНС ОБНОВЛЕНИЙ — ТОЛЬКО NL (2.20.8.01)
+================================================================================
+Правило владельца:
+  «в анонсе обновлений должен быть только нидерландский язык!
+   русский возможен только для админа. остальные получают анонс
+   только на нидерландском»
+
+app.py _announce_job:
+  - не-admin / admin без preferred_language=ru → «Programma-update» + nl
+  - admin + preferred_language=ru → «Обновление программы» + ru
+  - НЕТ фолбэка nl→ru для остальных
+
+blueprints/api.py /api/version (окно «Nieuwe versie»):
+  - все → notes['nl']
+  - только admin+ru → notes['ru']
+  - без notes.get(lang) для остальных
+
+UI язык не трогали (остаётся только NL).
+
+================================================================================
+ТЕХНИЧЕСКИЕ ФАЙЛЫ СЕССИИ
+================================================================================
+models.py                 — TimeBreak, TimeEntry.breaks
+schema.py                 — CREATE TABLE time_break
+blueprints/timekeeping.py — break-start/end, _entry_totals, hours_report(+CSV),
+                            manual breaks, clock_out auto-close pause
+templates/time_tracking.html — кнопки пауз, сегодняшние паузы, итоги
+templates/hours_report.html   — новый отчёт с выбором периода
+app.py                    — _announce_job NL/RU rule
+blueprints/api.py         — /api/version NL/RU rule
+translations/nl/…/messages.{po,mo} — Pauze/Urenoverzicht/…
+
+ТЕСТЫ:
+  work/_test_pauze_logic.py   — пересчёт 45 min / 8.25 net / open-break
+  work/_smoke_pauze_http.py   — 200 на /time-tracking, /time-report/hours, CSV
+  work/_smoke_announce_lang.py — без кириллицы в анонсе для не-ru
+
+================================================================================
+ВЕРСИИ
+================================================================================
+РА: 2.20.8.01  ·  локально: 2.20.8.01
+Релиз: release.py --major (Y — фича, видна старым апдейтерам)
+
+================================================================================
+КАК ПРОВЕРИТЬ
+================================================================================
+1. Time Tracking → кнопки Pauze starten / Pauze beëindigen работают,
+   сегодня: номера пауз, Pauzetijd и Netto меняются.
+2. Urenoverzicht (/time-report/hours): выбрать период, увидеть
+   Werknemer / Dienst / Pauze start (1)… / Pauzetijd / Netto.
+3. CSV-кнопка скачивает файл за выбранный период.
+4. Анонс: колокольчик «Programma-update …» на голландском;
+   у admin с preferred_language=ru — «Обновление программы».
+
+================================================================================
+КОММИТЫ СЕССИИ
+================================================================================
+(см. git log — release.py 2.20.8.01)
+
+================================================================================
+
+================================================================================
+ДОПОЛНЕНИЕ (та же сессия): СКЛАД — КАТЕГОРИИ (2.20.9.01)
+================================================================================
+ЗАДАЧА: редактировать категорию + переносить товар между категориями.
+
+Категория = VoorraadItem.categorie (фильтр «Category» на /warehouse).
+
+Новое:
+  /warehouse/categories — список: кол-во, переименовать, объединить (merge),
+                          удалить (снять категорию с позиций)
+  /warehouse/categories/rename|merge|delete
+  /warehouse/<id>/category — быстрый перенос одной позиции (select в таблице)
+  /warehouse/categories/bulk-move — перенос выбранных (checkbox) в категорию
+
+UI:
+  - кнопка «Categorieën» на складе
+  - в таблице Category = выпадающий список (смена = сохранение)
+  - над таблицей: выбрать категорию + «Verplaatsen» для отмеченных
+
+Тест: work/_smoke_wh_categories.py (move / rename / merge — OK)
+
+ВЕРСИИ: РА 2.20.9.01 · локально 2.20.9.01
+КОММИТЫ: dcf128b (2.20.8.01), ac813d6 (2.20.9.01)
+
+КАК ПРОВЕРИТЬ (склад):
+  1. /warehouse → кнопка «Categorieën»
+  2. Переименовать категорию — у всех позиций имя меняется
+  3. Выбрать позиции → категория + Verplaatsen
+  4. В строке товара: выпадающий список Category — смена сразу сохраняется
+
