@@ -557,5 +557,16 @@
       "Warehouse: manage categories — rename, merge, delete",
       "Warehouse: move items between categories (single / selection)"
     ]
+  },
+  "2.20.9.02": {
+    "ru": [
+      "Auto-reload van verouderde browserversie; sessielog 2026-12-10."
+    ],
+    "nl": [
+      "Auto-reload van verouderde browserversie; sessielog 2026-12-10."
+    ],
+    "en": [
+      "Auto-reload van verouderde browserversie; sessielog 2026-12-10."
+    ]
   }
 }

@@ -329,13 +329,25 @@ function __T(k) { return (window.__BOOT && window.__BOOT.T && window.__BOOT.T[k]
             fetch('/api/version?since=' + encodeURIComponent(window.APP_VERSION))
                 .then(function (r) { return r.json(); })
                 .then(function (d) {
+                    // Страница браузера старее сервера — тихо перезагружаем
+                    // (даже если updates[] пуст: все версии уже «на сервере»).
+                    if (d && d.version && window.APP_VERSION && d.version !== window.APP_VERSION) {
+                        if (!sessionStorage.getItem('updReloading')) {
+                            sessionStorage.setItem('updReloading', '1');
+                            var u0 = new URL(location.href);
+                            u0.searchParams.set('_u', Date.now());
+                            location.replace(u0.toString());
+                        } else {
+                            sessionStorage.removeItem('updReloading');
+                        }
+                        return;
+                    }
                     if (!d || !d.updates || !d.updates.length) {
                         sessionStorage.removeItem('updReloading');
                         return;
                     }
                     var target = d.updates[d.updates.length - 1].version;
-                    // Сервер уже на последней версии — страница браузера устарела.
-                    // Перезагружаем ОДИН раз с обходом кеша, без окна обновления.
+                    // Сервер уже на последней версии — окно обновления не показываем.
                     if (d.version && target && d.version >= target) {
                         if (window.APP_VERSION !== d.version && !sessionStorage.getItem('updReloading')) {
                             sessionStorage.setItem('updReloading', '1');
