@@ -65,6 +65,9 @@
         <button class="btn btn-sm" onclick="addMachineAt()" style="background:#27ae60;color:#fff">➕ {{ _('Machine') }}</button>
         <button class="btn btn-sm" onclick="copyMachine()" style="background:#3498db;color:#fff">&#128203; {{ _('Copy') }}</button>
         <button class="btn btn-sm" onclick="pasteMachine()" style="background:#8e44ad;color:#fff">&#128203; {{ _('Paste') }}</button>
+        {% if (map_mode or 'air') == 'moeskroen' %}
+        <button class="btn btn-sm" onclick="autoPlaceBySection()" style="background:#00897b;color:#fff">&#129513; {{ _('Auto-arrange by workshop') }}</button>
+        {% endif %}
         <button class="btn btn-sm" id="tool-valve" onclick="setTool('valve')" style="background:#e74c3c;color:#fff">&#128704; {{ _('Valve') }}</button>
     </div>
     <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:8px;font-size:12px">
@@ -295,9 +298,8 @@
     // ── Модели станков (стилизованные) ──
     const MACH_SCALE = 0.5; // глобальный масштаб моделей станков
     function machineModel(d) {
-        // подробные модели из статической библиотеки (machine_models.js);
-        // стили filler/wrapper/compressor/ishida/conveyor/ypsilon/incline
-        // остаются ниже как встроенный резерв
+        // подробные модели — static/js/machine_models.js (все 30 стилей);
+        // ниже — только резервный шкаф, если библиотека не загрузилась
         if (window.MachineModels && window.MachineModels.build) {
             const lib = window.MachineModels.build(d);
             if (lib) {
@@ -312,311 +314,16 @@
         const dark = new THREE.MeshStandardMaterial({ color: 0x455a64, metalness: 0.4, roughness: 0.5 });
         const accent = new THREE.MeshStandardMaterial({ color: 0x27ae60, roughness: 0.5 });
         const glassM = new THREE.MeshStandardMaterial({ color: 0x81d4fa, transparent: true, opacity: 0.35, roughness: 0.2 });
-        if (d.style === 'filler') {
-            // VEMAG HP30E (Vulbus): конус-воронка, наклонная крыша, панель с экраном
-            // в зелёной рамке, выпуск с фланцем слева, манометр, вентиль, лоток с перфорацией
-            const green = new THREE.MeshStandardMaterial({ color: 0x2e7d32, roughness: 0.45, metalness: 0.2 });
-            const white = new THREE.MeshStandardMaterial({ color: 0xeceff1, roughness: 0.6 });
-            const legsP = [[-0.95, -0.7], [0.95, -0.7], [-0.95, 0.7], [0.95, 0.7]];
-            legsP.forEach(function (p) {
-                const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 0.38, 10), dark);
-                leg.position.set(p[0], 0.19, p[1]); g.add(leg);
-            });
-            const body = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.55, 1.7), steel);
-            body.position.y = 1.15; g.add(body);
-            const slope = new THREE.Mesh(new THREE.BoxGeometry(2.12, 0.18, 1.3), steel);
-            slope.position.set(0, 2.0, 0.12);
-            slope.rotation.x = -0.32; g.add(slope);
-            const hopper = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 0.32, 1.25, 26), steel);
-            hopper.position.set(0, 2.9, -0.15); g.add(hopper);
-            const rim = new THREE.Mesh(new THREE.TorusGeometry(1.1, 0.055, 8, 26), steel);
-            rim.position.set(0, 3.52, -0.15); rim.rotation.x = Math.PI / 2; g.add(rim);
-            const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.35, 0.5, 16), dark);
-            neck.position.set(0, 2.1, -0.15); g.add(neck);
-            const panel = new THREE.Mesh(new THREE.BoxGeometry(1.02, 0.8, 0.09), green);
-            panel.position.set(-0.42, 1.45, 0.9); g.add(panel);
-            const screen = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.52, 0.03), dark);
-            screen.position.set(-0.6, 1.45, 0.96); g.add(screen);
-            const glow = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.44, 0.015),
-                new THREE.MeshStandardMaterial({ color: 0x143d1c, emissive: 0x1f6b33, emissiveIntensity: 0.4 }));
-            glow.position.set(-0.6, 1.45, 0.975); g.add(glow);
-            for (let rx = 0; rx < 3; rx++) for (let ry = 0; ry < 3; ry++) {
-                const key = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.085, 0.03), dark);
-                key.position.set(-0.12 + rx * 0.125, 1.66 - ry * 0.125, 0.96);
-                g.add(key);
-            }
-            const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.05, 10), dark);
-            stick.rotation.x = Math.PI / 2;
-            stick.position.set(-0.12, 1.22, 0.96); g.add(stick);
-            const gauge = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.09, 16), dark);
-            gauge.rotation.x = Math.PI / 2;
-            gauge.position.set(0.32, 1.78, 0.92); g.add(gauge);
-            const face = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.02, 16), white);
-            face.rotation.x = Math.PI / 2;
-            face.position.set(0.32, 1.78, 0.975); g.add(face);
-            const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 1.35, 14), steel);
-            tube.rotation.z = Math.PI / 2;
-            tube.position.set(-1.75, 1.62, 0.15); g.add(tube);
-            const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.16, 16), dark);
-            collar.rotation.z = Math.PI / 2;
-            collar.position.set(-1.25, 1.62, 0.15); g.add(collar);
-            const flare = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.2, 0.32, 18), steel);
-            flare.rotation.z = Math.PI / 2;
-            flare.position.set(-2.5, 1.62, 0.15); g.add(flare);
-            const lip = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.06, 8, 20), steel);
-            lip.position.set(-2.68, 1.62, 0.15); lip.rotation.y = Math.PI / 2; g.add(lip);
-            const lever = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.42, 0.1), white);
-            lever.position.set(-2.45, 1.18, 0.15); g.add(lever);
-            const valve = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.22, 12), green);
-            valve.position.set(0.85, 2.1, 0.45); g.add(valve);
-            const valveKnob = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.09, 0.09), green);
-            valveKnob.position.set(0.85, 2.26, 0.45); g.add(valveKnob);
-            const handle = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.2, 0.18), white);
-            handle.position.set(-0.75, 0.95, 0.92); g.add(handle);
-            const tray = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.07, 0.8), steel);
-            tray.position.set(0.95, 0.62, 0.72); g.add(tray);
-            const trayLip = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.16, 0.06), steel);
-            trayLip.position.set(0.95, 0.72, 1.1); g.add(trayLip);
-            for (let hx = 0; hx < 5; hx++) for (let hz = 0; hz < 3; hz++) {
-                const hole = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.02, 8), dark);
-                hole.position.set(0.52 + hx * 0.21, 0.665, 0.48 + hz * 0.22);
-                g.add(hole);
-            }
-            const badge = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.24, 0.03), white);
-            badge.position.set(0.62, 1.35, 0.87); g.add(badge);
-        } else if (d.style === 'wrapper') {
-            const body = new THREE.Mesh(new THREE.BoxGeometry(4.2, 1.5, 1.7), steel);
-            body.position.y = 1.55; g.add(body);
-            const belt = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.16, 0.9), dark);
-            belt.position.set(0, 1.35, 1.15); g.add(belt);
-            const leg1 = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.3, 0.16), dark);
-            leg1.position.set(1.4, 0.65, 1.15); g.add(leg1);
-            const leg2 = leg1.clone(); leg2.position.x = -1.4; g.add(leg2);
-            const reel = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, 1.4, 20), accent);
-            reel.rotation.x = Math.PI / 2;
-            reel.position.set(0, 2.85, -0.2); g.add(reel);
-            const hood = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.7, 1.6), glassM);
-            hood.position.set(0.4, 2.2, 0.2); g.add(hood);
-        } else if (d.style === 'compressor') {
-            // Компрессор: синий металлический шкаф — источник всех труб на фабрике
-            const blue = new THREE.MeshStandardMaterial({ color: 0x2b5f9e, metalness: 0.55, roughness: 0.45 });
-            const blueDark = new THREE.MeshStandardMaterial({ color: 0x1d4170, metalness: 0.5, roughness: 0.5 });
-            [[-0.95, -0.5], [0.95, -0.5], [-0.95, 0.5], [0.95, 0.5]].forEach(function (p2) {
-                const leg = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.3, 0.15), blueDark);
-                leg.position.set(p2[0], 0.15, p2[1]); g.add(leg);
-            });
-            const body = new THREE.Mesh(new THREE.BoxGeometry(2.2, 2.3, 1.3), blue);
-            body.position.y = 1.35; g.add(body);
-            const top = new THREE.Mesh(new THREE.BoxGeometry(2.26, 0.16, 1.36), blueDark);
-            top.position.y = 2.55; g.add(top);
-            for (let i = 0; i < 5; i++) {
-                const slat = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.12, 0.06), blueDark);
-                slat.position.set(0, 1.0 + i * 0.28, 0.68); g.add(slat);
-            }
-            const fan = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 0.12, 18), blueDark);
-            fan.position.set(0, 2.66, 0); g.add(fan);
-            const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.16, 10), steel);
-            hub.position.set(0, 2.72, 0); g.add(hub);
-            const stub = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.9, 12), steel);
-            stub.rotation.z = Math.PI / 2;
-            stub.position.set(1.5, 1.9, 0); g.add(stub);
-            const cpanel = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.4, 0.08), dark);
-            cpanel.position.set(-0.7, 1.9, 0.68); g.add(cpanel);
-            const cscreen = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.24, 0.03), glassM);
-            cscreen.position.set(-0.7, 1.9, 0.73); g.add(cscreen);
-        } else if (d.style === 'ishida') {
-            // ISHIDA — мультиголовочный весовой дозатор: основание, конус,
-            // два яруса дозаторов по кругу, центральная колонна
-            const whiteM = new THREE.MeshStandardMaterial({ color: 0xeceff1, roughness: 0.6 });
-            const base = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.5, 2.6), steel);
-            base.position.y = 0.85; g.add(base);
-            const plinth = new THREE.Mesh(new THREE.BoxGeometry(2.75, 0.18, 2.75), dark);
-            plinth.position.y = 0.12; g.add(plinth);
-            const badge = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.34, 0.04), whiteM);
-            badge.position.set(0, 0.95, 1.32); g.add(badge);
-            [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(function (p) {
-                const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.75, 8), dark);
-                leg.position.set(p[0], 1.95, p[1]); g.add(leg);
-            });
-            const cone = new THREE.Mesh(new THREE.CylinderGeometry(1.35, 0.5, 1.15, 22), steel);
-            cone.position.y = 2.75; g.add(cone);
-            const rim = new THREE.Mesh(new THREE.TorusGeometry(1.35, 0.06, 8, 24), dark);
-            rim.position.y = 3.32; rim.rotation.x = Math.PI / 2; g.add(rim);
-            const column = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 1.6, 12), dark);
-            column.position.y = 4.0; g.add(column);
-            for (let tier = 0; tier < 2; tier++) {
-                const count = 12, rad = 1.75 - tier * 0.12, yy = 3.75 + tier * 0.62;
-                for (let i = 0; i < count; i++) {
-                    const a = (i / count) * Math.PI * 2 + tier * 0.26;
-                    const head = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.5, 0.34), tier ? steel : dark);
-                    head.position.set(Math.cos(a) * rad, yy, Math.sin(a) * rad);
-                    head.lookAt(0, yy, 0);
-                    g.add(head);
-                    const flap = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.1, 0.3), dark);
-                    flap.position.set(Math.cos(a) * (rad + 0.24), yy - 0.28, Math.sin(a) * (rad + 0.24));
-                    flap.rotation.x = 0.5;
-                    g.add(flap);
-                }
-            }
-            const topCap = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 0.22, 14), dark);
-            topCap.position.y = 4.9; g.add(topCap);
-        } else if (d.style === 'conveyor') {
-            // Транспортёр (transportband): лента с направляющими на ножках
-            const frame = new THREE.Mesh(new THREE.BoxGeometry(5.7, 0.16, 1.25), steel);
-            frame.position.y = 0.92; g.add(frame);
-            const belt = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.12, 1.1), dark);
-            belt.position.y = 1.05; g.add(belt);
-            [-0.58, 0.58].forEach(function (zz) {
-                const rail = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.22, 0.06), steel);
-                rail.position.set(0, 1.22, zz); g.add(rail);
-            });
-            for (let i = -2; i <= 2; i++) {
-                const leg = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.0, 0.12), dark);
-                leg.position.set(i * 1.35, 0.5, -0.5); g.add(leg);
-                const leg2 = leg.clone(); leg2.position.z = 0.5; g.add(leg2);
-            }
-            const roller1 = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 1.16, 12), steel);
-            roller1.rotation.x = Math.PI / 2;
-            roller1.position.set(-2.82, 1.05, 0); g.add(roller1);
-            const roller2 = roller1.clone(); roller2.position.x = 2.82; g.add(roller2);
-        } else if (d.style === 'ypsilon') {
-            // CAVECO Ypsilon — вакуумный клиппер: нерж. корпус на колёсах,
-            // подающая лента слева, синий кожух клиппера, пульт с экраном справа
-            const inox = new THREE.MeshStandardMaterial({ color: 0xd7dde3, metalness: 0.72, roughness: 0.32 });
-            const inoxDark = new THREE.MeshStandardMaterial({ color: 0xaeb7bf, metalness: 0.68, roughness: 0.4 });
-            const blueGlass = new THREE.MeshStandardMaterial({ color: 0x2f7fd0, metalness: 0.15, roughness: 0.18, transparent: true, opacity: 0.42, side: THREE.DoubleSide });
-            const rubber = new THREE.MeshStandardMaterial({ color: 0x2b2f36, metalness: 0.25, roughness: 0.75 });
-            const yellow = new THREE.MeshStandardMaterial({ color: 0xf2c31d, roughness: 0.5, metalness: 0.15 });
-            const redBtn = new THREE.MeshStandardMaterial({ color: 0xc62828, roughness: 0.45 });
-            // корпус
-            const body = new THREE.Mesh(new THREE.BoxGeometry(3.4, 1.9, 1.9), inox);
-            body.position.set(0, 1.25, 0); g.add(body);
-            const base = new THREE.Mesh(new THREE.BoxGeometry(3.5, 0.16, 2.0), inoxDark);
-            base.position.y = 0.32; g.add(base);
-            // колёса
-            [[-1.45, -0.72], [1.45, -0.72], [-1.45, 0.72], [1.45, 0.72]].forEach(function (w) {
-                const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.12, 12), rubber);
-                wheel.rotation.z = Math.PI / 2;
-                wheel.position.set(w[0], 0.17, w[1]); g.add(wheel);
-            });
-            // подающая лента слева
-            const inBelt = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.12, 1.1), rubber);
-            inBelt.position.set(-4.4, 1.06, 0); g.add(inBelt);
-            const inFrame = new THREE.Mesh(new THREE.BoxGeometry(3.7, 0.14, 1.2), inoxDark);
-            inFrame.position.set(-4.4, 0.94, 0); g.add(inFrame);
-            [-0.5, 0.5].forEach(function (zz) {
-                const rail = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.18, 0.06), inox);
-                rail.position.set(-4.4, 1.22, zz); g.add(rail);
-            });
-            for (let i = 0; i < 3; i++) {
-                const leg = new THREE.Mesh(new THREE.BoxGeometry(0.1, 1.0, 0.1), inoxDark);
-                leg.position.set(-5.7 + i * 1.35, 0.5, -0.5); g.add(leg);
-                const leg2 = leg.clone(); leg2.position.z = 0.5; g.add(leg2);
-            }
-            // синий прозрачный кожух клиппера (центр-право)
-            const hood = new THREE.Mesh(new THREE.BoxGeometry(1.7, 1.25, 1.75), blueGlass);
-            hood.position.set(0.55, 2.6, 0); g.add(hood);
-            const hoodTop = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.1, 1.83), inoxDark);
-            hoodTop.position.set(0.55, 3.26, 0); g.add(hoodTop);
-            // клиппер-голова внутри кожуха
-            const clipHead = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 1.0, 14), steel);
-            clipHead.position.set(0.55, 2.6, 0); g.add(clipHead);
-            // пульт с экраном и аварийной кнопкой (справа сверху)
-            const panel = new THREE.Mesh(new THREE.BoxGeometry(1.35, 1.15, 1.35), inox);
-            panel.position.set(3.0, 3.05, 0); g.add(panel);
-            const panelBase = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.1, 1.2), inoxDark);
-            panelBase.position.set(3.0, 1.95, 0); g.add(panelBase);
-            const screen = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.55, 0.05), dark);
-            screen.position.set(3.0, 3.15, 0.7); g.add(screen);
-            const screenGlow = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.42, 0.02), glassM);
-            screenGlow.position.set(3.0, 3.15, 0.73); g.add(screenGlow);
-            const estop = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.12, 12), yellow);
-            estop.rotation.x = Math.PI / 2;
-            estop.position.set(3.45, 2.75, 0.72); g.add(estop);
-            const estopBtn = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.1, 12), redBtn);
-            estopBtn.rotation.x = Math.PI / 2;
-            estopBtn.position.set(3.45, 2.75, 0.8); g.add(estopBtn);
-            // выпускная лента справа
-            const outBelt = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.12, 1.1), rubber);
-            outBelt.position.set(5.0, 1.06, 0); g.add(outBelt);
-            const outFrame = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.14, 1.2), inoxDark);
-            outFrame.position.set(5.0, 0.94, 0); g.add(outFrame);
-            [-0.5, 0.5].forEach(function (zz) {
-                const rail = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.18, 0.06), inox);
-                rail.position.set(5.0, 1.22, zz); g.add(rail);
-            });
-            const outLeg1 = new THREE.Mesh(new THREE.BoxGeometry(0.1, 1.0, 0.1), inoxDark);
-            outLeg1.position.set(5.6, 0.5, -0.5); g.add(outLeg1);
-            const outLeg2 = outLeg1.clone(); outLeg2.position.z = 0.5; g.add(outLeg2);
-        } else if (d.style === 'incline') {
-            // Наклонный ленточный транспортёр: синяя лента с перегородками,
-            // мотор сверху, пульт с аварийной кнопкой, рама на колёсах
-            const steelW = new THREE.MeshStandardMaterial({ color: 0xe8ecef, metalness: 0.6, roughness: 0.35 });
-            const steelD = new THREE.MeshStandardMaterial({ color: 0xb8c0c8, metalness: 0.55, roughness: 0.45 });
-            const beltBlue = new THREE.MeshStandardMaterial({ color: 0x2a4fd0, metalness: 0.1, roughness: 0.6 });
-            const cleatTeal = new THREE.MeshStandardMaterial({ color: 0x1d9c8c, metalness: 0.1, roughness: 0.6 });
-            const yellowBtn = new THREE.MeshStandardMaterial({ color: 0xf2c31d, roughness: 0.5 });
-            const redBtn2 = new THREE.MeshStandardMaterial({ color: 0xc62828, roughness: 0.45 });
-            const ANG = Math.PI / 6.2;
-            const LEN = 6.2;
-            const belt = new THREE.Mesh(new THREE.BoxGeometry(LEN, 0.1, 1.25), beltBlue);
-            belt.rotation.z = ANG;
-            belt.position.set(0, 2.2, 0); g.add(belt);
-            for (let i = -2; i <= 2; i++) {
-                const cleat = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.28, 1.25), cleatTeal);
-                const t = i * 1.15;
-                cleat.position.set(t * Math.cos(ANG), 2.2 + t * Math.sin(ANG) + 0.18, 0);
-                cleat.rotation.z = ANG; g.add(cleat);
-            }
-            [-0.72, 0.72].forEach(function (zz) {
-                const rail = new THREE.Mesh(new THREE.BoxGeometry(LEN, 0.22, 0.07), steelW);
-                rail.rotation.z = ANG;
-                rail.position.set(0, 2.32, zz); g.add(rail);
-            });
-            const base = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.14, 1.7), steelD);
-            base.position.set(-1.6, 0.85, 0); g.add(base);
-            const upright = new THREE.Mesh(new THREE.BoxGeometry(0.18, 2.2, 0.18), steelD);
-            upright.position.set(-1.6, 1.85, -0.7); g.add(upright);
-            const upright2 = upright.clone(); upright2.position.z = 0.7; g.add(upright2);
-            [[-2.7, -0.65], [-2.7, 0.65], [-0.5, -0.65], [-0.5, 0.65]].forEach(function (w) {
-                const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.12, 12), steelD);
-                wheel.rotation.z = Math.PI / 2;
-                wheel.position.set(w[0], 0.22, w[1]); g.add(wheel);
-            });
-            const motor = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 1.1, 14), steelW);
-            motor.rotation.x = Math.PI / 2;
-            motor.position.set(2.55, 3.95, -0.85); g.add(motor);
-            const gearbox = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.75, 0.7), steelD);
-            gearbox.position.set(2.55, 3.95, -0.15); g.add(gearbox);
-            const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 1.35, 14), steelD);
-            drum.rotation.x = Math.PI / 2;
-            drum.position.set(3.05, 3.95, 0); g.add(drum);
-            const panel = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.7, 0.28), steelW);
-            panel.position.set(1.6, 3.35, -0.85); g.add(panel);
-            const screen = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.22, 0.03), dark);
-            screen.position.set(1.6, 3.55, -0.71); g.add(screen);
-            const ebtn = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.1, 12), redBtn2);
-            ebtn.rotation.x = Math.PI / 2;
-            ebtn.position.set(1.6, 3.15, -0.68); g.add(ebtn);
-            const ebase = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.06, 12), yellowBtn);
-            ebase.rotation.x = Math.PI / 2;
-            ebase.position.set(1.6, 3.15, -0.72); g.add(ebase);
-            const hopper = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.9, 1.5), steelW);
-            hopper.position.set(-3.4, 1.0, 0); g.add(hopper);
-            const hopperT = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.1, 1.7), steelD);
-            hopperT.position.set(-3.4, 1.5, 0); g.add(hopperT);
-        } else {
-            const body = new THREE.Mesh(new THREE.BoxGeometry(2.6, 2.2, 1.8), steel);
-            body.position.y = 1.45; g.add(body);
-            const top = new THREE.Mesh(new THREE.BoxGeometry(2.7, 0.25, 1.9), dark);
-            top.position.y = 2.62; g.add(top);
-            const panel = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.8, 0.1), dark);
-            panel.position.set(0, 1.8, 0.95); g.add(panel);
-            const screen = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.5, 0.04), glassM);
-            screen.position.set(0, 1.8, 1.02); g.add(screen);
-            const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.62, 0.18, 1.82), accent);
-            stripe.position.y = 0.55; g.add(stripe);
-        }
+        const body = new THREE.Mesh(new THREE.BoxGeometry(2.6, 2.2, 1.8), steel);
+        body.position.y = 1.45; g.add(body);
+        const top = new THREE.Mesh(new THREE.BoxGeometry(2.7, 0.25, 1.9), dark);
+        top.position.y = 2.62; g.add(top);
+        const panel = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.8, 0.1), dark);
+        panel.position.set(0, 1.8, 0.95); g.add(panel);
+        const screen = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.5, 0.04), glassM);
+        screen.position.set(0, 1.8, 1.02); g.add(screen);
+        const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.62, 0.18, 1.82), accent);
+        stripe.position.y = 0.55; g.add(stripe);
         g.scale.setScalar((d.s || 1) * MACH_SCALE);
         g.position.set(d.x || 0, 0, d.z || 0);
         g.rotation.y = d.rot || 0;
@@ -926,6 +633,58 @@
             x: controls.target.x, z: controls.target.z,
             rot: 0, s: 1, off: false,
             style: (opt && opt.dataset.style) || 'cabinet'
+        });
+        rebuildDesign();
+    };
+    // ── Autorangschikken per afdeling: станки из каталога рядами по цехам ──
+    window.autoPlaceBySection = function () {
+        if (!MACH_CATALOG.length) { alert('{{ _("Machine list is not loaded yet") }}'); return; }
+        const placed = design.machines.filter(function (m) { return m.db_id; });
+        if (placed.length && !confirm('{{ _("Replace machines placed from the catalog") }} (' + placed.length + ')?')) return;
+        design.machines = design.machines.filter(function (m) { return !m.db_id; });
+        const list = MACH_CATALOG.filter(function (m) {
+            const st = (m.status || '').toLowerCase();
+            const nm = m.name || '';
+            return st !== 'offline' && nm !== 'Test Machine' && nm.indexOf('NIET MEER GEBRUIKT') < 0;
+        });
+        list.sort(function (a, b) {
+            const sa = (a.section_id == null ? 9999 : a.section_id);
+            const sb = (b.section_id == null ? 9999 : b.section_id);
+            return sa - sb || (a.name || '').localeCompare(b.name || '');
+        });
+        const sections = [];
+        list.forEach(function (m) {
+            const k = (m.section_id == null ? 9999 : m.section_id);
+            if (!sections.length || sections[sections.length - 1].k !== k) sections.push({ k: k, items: [] });
+            sections[sections.length - 1].items.push(m);
+        });
+        // рабочая область внутри здания (W=76.5, D=60): полоса на цех, ряды в полосе
+        const X0 = -34, X1 = 34, Z0 = -26, Z1 = 26;
+        const bandH = (Z1 - Z0) / Math.max(1, sections.length);
+        let minId = -1;
+        design.machines.forEach(function (m) { if (m.id < minId) minId = m.id; });
+        sections.forEach(function (sec, si) {
+            let cx = X0, rowZ = Z0 + si * bandH + 1.5, rowH = 0;
+            sec.items.forEach(function (src) {
+                const style = (window.MachineModels && window.MachineModels.styleFor)
+                    ? window.MachineModels.styleFor(src) : 'cabinet';
+                const fp = (window.MachineModels && window.MachineModels.footprint)
+                    ? window.MachineModels.footprint(style) : { w: 2.2, d: 1.8, h: 1.8 };
+                const cw = Math.max(fp.w, 2.5) + 1.5;
+                const ch = Math.max(fp.d, 2.0) + 2.0;
+                if (cx + cw > X1) { cx = X0; rowZ += rowH + 1.0; rowH = 0; }
+                design.machines.push({
+                    id: minId - 1, db_id: src.id,
+                    name: src.name,
+                    mfr: src.manufacturer, type: src.type, sn: src.serial,
+                    x: cx + cw / 2, z: rowZ + ch / 2,
+                    rot: 0, s: 1, off: false,
+                    style: style
+                });
+                minId -= 1;
+                cx += cw;
+                if (ch > rowH) rowH = ch;
+            });
         });
         rebuildDesign();
     };

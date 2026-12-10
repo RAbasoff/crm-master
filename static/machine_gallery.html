@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>3D-модели станков — галерея</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+    html, body { margin: 0; height: 100%; background: #eef1f5; font-family: Arial, sans-serif; }
+    #bar {
+        position: fixed; top: 0; left: 0; right: 0; z-index: 5;
+        background: #2c3e50; color: #fff; padding: 10px 16px;
+        display: flex; gap: 14px; align-items: center; flex-wrap: wrap;
+    }
+    #bar strong { font-size: 15px; }
+    #bar .hint { font-size: 12px; opacity: .8; }
+    #bar button {
+        border: 0; border-radius: 6px; padding: 6px 12px; cursor: pointer;
+        background: #3498db; color: #fff; font-size: 13px;
+    }
+    #bar button.grey { background: #7f8c8d; }
+    #scene { position: absolute; inset: 0; top: 48px; }
+    #tag {
+        position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%);
+        background: rgba(44,62,80,.92); color: #fff; padding: 8px 18px;
+        border-radius: 8px; font-size: 14px; z-index: 5; display: none;
+    }
+</style>
+</head>
+<body>
+<div id="bar">
+    <strong>3D-модели станков (machine_models.js)</strong>
+    <span class="hint">клик по модели — крупный план · колесо — зум · перетаскивание — вращение</span>
+    <button onclick="showAll()">Все модели</button>
+    <button class="grey" onclick="prevModel()">◀</button>
+    <button class="grey" onclick="nextModel()">▶</button>
+    <button class="grey" id="rotBtn" onclick="toggleSpin()">⏸ вращение</button>
+</div>
+<div id="scene"></div>
+<div id="tag"></div>
+
+<script src="js/three.min.js"></script>
+<script src="js/OrbitControls.js"></script>
+<script src="js/machine_models.js"></script>
+<script>
+(function () {
+    'use strict';
+    // 1 unit = 0.5 m (as on the factory map: MACH_SCALE = 0.5)
+    var MACH_SCALE = 0.5;
+
+    // human-readable names (style id -> label shown under the model)
+    var NAMES = {
+        former:      'Формовочный (гамбургеры) · VEMAG FM250',
+        sausage:     'Сосочный аппарат · VEMAG VS227',
+        cutoff:      'Гильотина · VEMAG TM 203',
+        clipper:     'Клиппер · Poly-clip',
+        dicer:       'Куборез · TREIF Argon',
+        slicer:      'Слайсер · MHS PCE70 / Nock MBC',
+        saw:         'Ленточная пила · STEEN ST700',
+        grinder:     'Волчок (мясорубка) · Boldt',
+        tumbler:     'Тумблер (маринатор) · Günther',
+        mixer:       'Миксер · Rühle MPR',
+        lift:        'Подъёмник · Lift Gunter',
+        vacuum:      'Вакуум-упаковщик · Henkelman / Cretel',
+        trayseal:    'Трейлсилер · ProSeal GT',
+        vffs:        'Вертикальный фасовщик · ILPRA PentaVac',
+        labeler:     'Этикетировщик · VWS Octopus',
+        detector:    'Металлодетектор · LOMA MD304 / IQ4',
+        oven:        'Пароконвектомат · RATIONAL iCombi',
+        freezer:     'Туннельный морозильник · CES IQF',
+        door:        'Быстродвижущаяся дверь · DYNACO D-313',
+        injector:    'Инъектор (шприц) · Verbufa VSP-1',
+        ovenbak:     'Пекарская печь',
+        cabinet:     'Универсальный шкаф (заглушка)',
+        bander:      'Бандерольщик · Bandall BA32',
+        filler:      'Филлер (Vulbus) · VEMAG HP30E',
+        wrapper:     'Упаковочный автомат',
+        compressor:  'Компрессор',
+        ishida:      'Мультиголовочный весовой дозатор · Ishida',
+        conveyor:    'Транспортёр (лента)',
+        ypsilon:     'Вакуумный клиппер · CAVECO Ypsilon',
+        incline:     'Наклонный транспортёр'
+    };
+
+    var scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xeef1f5);
+
+    var camera = new THREE.PerspectiveCamera(42, 1, 0.1, 400);
+    var renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    document.getElementById('scene').appendChild(renderer.domElement);
+
+    var hemi = new THREE.HemisphereLight(0xffffff, 0x90a4ae, 0.95);
+    scene.add(hemi);
+    var sun = new THREE.DirectionalLight(0xffffff, 0.75);
+    sun.position.set(28, 46, 30);
+    scene.add(sun);
+    var fill = new THREE.DirectionalLight(0xffffff, 0.3);
+    fill.position.set(-30, 20, -18);
+    scene.add(fill);
+
+    // soft ground grid
+    var grid = new THREE.GridHelper(120, 60, 0xc5cdd6, 0xdde3e9);
+    grid.position.y = -0.02;
+    scene.add(grid);
+
+    var controls = new THREE.OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+
+    // ---- build a grid of all styles ------------------------------------
+    var styles = window.MachineModels ? window.MachineModels.styles() : [];
+    var items = [];           // {id, group, cellX, cellZ}
+    var COLS = 6, CELL = 8.2;
+
+    function makeLabel(text) {
+        var cv = document.createElement('canvas');
+        var c = cv.getContext('2d');
+        var f = 'bold 42px Arial';
+        c.font = f;
+        var tw = c.measureText(text).width;
+        cv.width = Math.ceil(tw) + 26; cv.height = 64;
+        c = cv.getContext('2d');
+        c.font = f;
+        c.fillStyle = 'rgba(44,62,80,0.85)';
+        c.fillRect(0, 0, cv.width, cv.height);
+        c.fillStyle = '#fff';
+        c.textBaseline = 'middle';
+        c.fillText(text, 13, 32);
+        var tex = new THREE.CanvasTexture(cv);
+        var spr = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
+        spr.scale.set(cv.width / 64, 1, 1);   // ~1 unit tall in the scene
+        return spr;
+    }
+
+    var labels = [];
+    styles.forEach(function (id, i) {
+        var row = Math.floor(i / COLS), col = i % COLS;
+        var cx = (col - (COLS - 1) / 2) * CELL;
+        var cz = (row - 1.5) * CELL;
+
+        var outer = new THREE.Group();
+        outer.position.set(cx, 0, cz);
+        scene.add(outer);
+
+        var model = window.MachineModels.build({ style: id, s: 1 });
+        if (model) {
+            model.scale.setScalar(MACH_SCALE);
+            outer.add(model);
+        }
+
+        var label = makeLabel(id);
+        label.position.set(0, 3.2, 0);
+        outer.add(label);
+        labels.push(label);
+
+        items.push({ id: id, group: outer, x: cx, z: cz });
+    });
+
+    // ---- view modes ----------------------------------------------------
+    var spin = true, focusIdx = -1;
+    var tag = document.getElementById('tag');
+
+    function homeCamera() {
+        camera.position.set(14, 34, 58);
+        controls.target.set(0, 2, 0);
+        controls.update();
+    }
+    function fitCamera() {
+        var w = window.innerWidth, h = window.innerHeight - 48;
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+        renderer.setSize(w, h);
+    }
+    function focus(i) {
+        if (!items.length) return;
+        focusIdx = ((i % items.length) + items.length) % items.length;
+        var it = items[focusIdx];
+        labels.forEach(function (l) { l.visible = false; });
+        var fp = window.MachineModels.footprint(it.id) || { w: 2, d: 2, h: 2 };
+        var dist = Math.max(fp.w, fp.d, fp.h) * 1.7 + 3.2;
+        controls.target.set(it.x, Math.max(1, fp.h * 0.45), it.z);
+        camera.position.set(it.x + dist * 0.62, Math.max(2.2, fp.h * 0.9), it.z + dist);
+        controls.update();
+        tag.style.display = 'block';
+        tag.textContent = it.id + ' — ' + (NAMES[it.id] || '');
+    }
+    window.showAll = function () {
+        focusIdx = -1;
+        labels.forEach(function (l) { l.visible = true; });
+        tag.style.display = 'none';
+        homeCamera();
+    };
+    window.nextModel = function () { focus(focusIdx + 1); };
+    window.prevModel = function () { focus(focusIdx - 1); };
+    window.toggleSpin = function () {
+        spin = !spin;
+        document.getElementById('rotBtn').textContent = spin ? '⏸ вращение' : '▶ вращение';
+    };
+
+    // click on a model -> focus it
+    var ray = new THREE.Raycaster(), mouse = new THREE.Vector2();
+    renderer.domElement.addEventListener('dblclick', function (e) {
+        var r = renderer.domElement.getBoundingClientRect();
+        mouse.x = ((e.clientX - r.left) / r.width) * 2 - 1;
+        mouse.y = -((e.clientY - r.top) / r.height) * 2 + 1;
+        ray.setFromCamera(mouse, camera);
+        var hits = ray.intersectObjects(scene.children, true);
+        for (var h = 0; h < hits.length; h++) {
+            var o = hits[h].object;
+            while (o && o.parent && o.parent !== scene) o = o.parent;
+            for (var i = 0; i < items.length; i++) {
+                if (items[i].group === o) { focus(i); return; }
+            }
+        }
+    });
+
+    window.addEventListener('resize', fitCamera);
+    fitCamera();
+    homeCamera();
+
+    // QA hooks for headless screenshots
+    window.__gallery = {
+        styles: items.map(function (it) { return it.id; }),
+        focus: focus,
+        showAll: window.showAll,
+        count: items.length
+    };
+
+    (function animate() {
+        requestAnimationFrame(animate);
+        if (spin && focusIdx < 0) {
+            items.forEach(function (it) { it.group.rotation.y += 0.004; });
+        } else if (spin && focusIdx >= 0) {
+            items[focusIdx].group.rotation.y += 0.006;
+        }
+        controls.update();
+        renderer.render(scene, camera);
+    })();
+})();
+</script>
+</body>
+</html>

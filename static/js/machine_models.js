@@ -572,6 +572,318 @@
         cyl(g, 0.07, 0.05, 0.62, 0.96, 0.46, MAT.red, 'z');
     }, { w: 1.2, d: 0.9, h: 2.3 });
 
+    // ============ ported from map_3d.html inline fallback ==================
+    // filler / wrapper / compressor / ishida / conveyor / ypsilon / incline.
+    // Raw THREE numbers stay in model units (2 per metre) exactly as they
+    // were inline, so the rendered size is unchanged (MACH_SCALE = 0.5).
+
+    // VEMAG HP30E (Vulbus): конус-воронка, наклонная крыша, панель с экраном
+    // в зелёной рамке, выпуск с фланцем слева, манометр, вентиль, лоток
+    reg('filler', function (g) {
+        var steel = MAT.steel, dark = MAT.dark;
+        var green = MAT.green, white = MAT.white;
+        [[-0.95, -0.7], [0.95, -0.7], [-0.95, 0.7], [0.95, 0.7]].forEach(function (p) {
+            var leg = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 0.38, 10), dark);
+            leg.position.set(p[0], 0.19, p[1]); g.add(leg);
+        });
+        var body = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.55, 1.7), steel);
+        body.position.y = 1.15; g.add(body);
+        var slope = new THREE.Mesh(new THREE.BoxGeometry(2.12, 0.18, 1.3), steel);
+        slope.position.set(0, 2.0, 0.12);
+        slope.rotation.x = -0.32; g.add(slope);
+        var hop = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 0.32, 1.25, 26), steel);
+        hop.position.set(0, 2.9, -0.15); g.add(hop);
+        var rim = new THREE.Mesh(new THREE.TorusGeometry(1.1, 0.055, 8, 26), steel);
+        rim.position.set(0, 3.52, -0.15); rim.rotation.x = Math.PI / 2; g.add(rim);
+        var neck = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.35, 0.5, 16), dark);
+        neck.position.set(0, 2.1, -0.15); g.add(neck);
+        var pan = new THREE.Mesh(new THREE.BoxGeometry(1.02, 0.8, 0.09), green);
+        pan.position.set(-0.42, 1.45, 0.9); g.add(pan);
+        var scr = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.52, 0.03), dark);
+        scr.position.set(-0.6, 1.45, 0.96); g.add(scr);
+        var glow = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.44, 0.015), MAT.screen);
+        glow.position.set(-0.6, 1.45, 0.975); g.add(glow);
+        for (var rx = 0; rx < 3; rx++) for (var ry = 0; ry < 3; ry++) {
+            var key = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.085, 0.03), dark);
+            key.position.set(-0.12 + rx * 0.125, 1.66 - ry * 0.125, 0.96);
+            g.add(key);
+        }
+        var stick = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.05, 10), dark);
+        stick.rotation.x = Math.PI / 2;
+        stick.position.set(-0.12, 1.22, 0.96); g.add(stick);
+        var gauge = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.09, 16), dark);
+        gauge.rotation.x = Math.PI / 2;
+        gauge.position.set(0.32, 1.78, 0.92); g.add(gauge);
+        var face = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.02, 16), white);
+        face.rotation.x = Math.PI / 2;
+        face.position.set(0.32, 1.78, 0.975); g.add(face);
+        var tube = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 1.35, 14), steel);
+        tube.rotation.z = Math.PI / 2;
+        tube.position.set(-1.75, 1.62, 0.15); g.add(tube);
+        var collar = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.16, 16), dark);
+        collar.rotation.z = Math.PI / 2;
+        collar.position.set(-1.25, 1.62, 0.15); g.add(collar);
+        var flare = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.2, 0.32, 18), steel);
+        flare.rotation.z = Math.PI / 2;
+        flare.position.set(-2.5, 1.62, 0.15); g.add(flare);
+        var lip = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.06, 8, 20), steel);
+        lip.position.set(-2.68, 1.62, 0.15); lip.rotation.y = Math.PI / 2; g.add(lip);
+        var lever = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.42, 0.1), white);
+        lever.position.set(-2.45, 1.18, 0.15); g.add(lever);
+        var valve = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.22, 12), green);
+        valve.position.set(0.85, 2.1, 0.45); g.add(valve);
+        var valveKnob = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.09, 0.09), green);
+        valveKnob.position.set(0.85, 2.26, 0.45); g.add(valveKnob);
+        var handle = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.2, 0.18), white);
+        handle.position.set(-0.75, 0.95, 0.92); g.add(handle);
+        var tray = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.07, 0.8), steel);
+        tray.position.set(0.95, 0.62, 0.72); g.add(tray);
+        var trayLip = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.16, 0.06), steel);
+        trayLip.position.set(0.95, 0.72, 1.1); g.add(trayLip);
+        for (var hx = 0; hx < 5; hx++) for (var hz = 0; hz < 3; hz++) {
+            var hole = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.02, 8), dark);
+            hole.position.set(0.52 + hx * 0.21, 0.665, 0.48 + hz * 0.22);
+            g.add(hole);
+        }
+        var badge = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.24, 0.03), white);
+        badge.position.set(0.62, 1.35, 0.87); g.add(badge);
+    }, { w: 2.4, d: 1.1, h: 1.8 });
+
+    // Упаковочный автомат (wrapper): корпус, подающая лента, рулон плёнки
+    reg('wrapper', function (g) {
+        var steel = MAT.steel, dark = MAT.dark;
+        var body = new THREE.Mesh(new THREE.BoxGeometry(4.2, 1.5, 1.7), steel);
+        body.position.y = 1.55; g.add(body);
+        var belt = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.16, 0.9), dark);
+        belt.position.set(0, 1.35, 1.15); g.add(belt);
+        var leg1 = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.3, 0.16), dark);
+        leg1.position.set(1.4, 0.65, 1.15); g.add(leg1);
+        var leg2 = leg1.clone(); leg2.position.x = -1.4; g.add(leg2);
+        var reel = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, 1.4, 20), MAT.accent);
+        reel.rotation.x = Math.PI / 2;
+        reel.position.set(0, 2.85, -0.2); g.add(reel);
+        var hood = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.7, 1.6), MAT.glass);
+        hood.position.set(0.4, 2.2, 0.2); g.add(hood);
+    }, { w: 2.1, d: 1.3, h: 1.8 });
+
+    // Компрессор: синий металлический шкаф — источник всех труб на фабрике
+    reg('compressor', function (g) {
+        var steel = MAT.steel, dark = MAT.dark;
+        var blue = mk(0x2b5f9e, { metalness: 0.55, roughness: 0.45 });
+        var blueDark = mk(0x1d4170, { metalness: 0.5, roughness: 0.5 });
+        [[-0.95, -0.5], [0.95, -0.5], [-0.95, 0.5], [0.95, 0.5]].forEach(function (p2) {
+            var leg = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.3, 0.15), blueDark);
+            leg.position.set(p2[0], 0.15, p2[1]); g.add(leg);
+        });
+        var body = new THREE.Mesh(new THREE.BoxGeometry(2.2, 2.3, 1.3), blue);
+        body.position.y = 1.35; g.add(body);
+        var top = new THREE.Mesh(new THREE.BoxGeometry(2.26, 0.16, 1.36), blueDark);
+        top.position.y = 2.55; g.add(top);
+        for (var i = 0; i < 5; i++) {
+            var slat = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.12, 0.06), blueDark);
+            slat.position.set(0, 1.0 + i * 0.28, 0.68); g.add(slat);
+        }
+        var fan = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 0.12, 18), blueDark);
+        fan.position.set(0, 2.66, 0); g.add(fan);
+        var hub = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.16, 10), steel);
+        hub.position.set(0, 2.72, 0); g.add(hub);
+        var stub = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.9, 12), steel);
+        stub.rotation.z = Math.PI / 2;
+        stub.position.set(1.5, 1.9, 0); g.add(stub);
+        var cpanel = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.4, 0.08), dark);
+        cpanel.position.set(-0.7, 1.9, 0.68); g.add(cpanel);
+        var cscreen = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.24, 0.03), MAT.glass);
+        cscreen.position.set(-0.7, 1.9, 0.73); g.add(cscreen);
+    }, { w: 1.6, d: 0.8, h: 1.5 });
+
+    // ISHIDA — мультиголовочный весовой дозатор: основание, конус,
+    // два яруса дозаторов по кругу, центральная колонна
+    reg('ishida', function (g) {
+        var steel = MAT.steel, dark = MAT.dark;
+        var base = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.5, 2.6), steel);
+        base.position.y = 0.85; g.add(base);
+        var plinth = new THREE.Mesh(new THREE.BoxGeometry(2.75, 0.18, 2.75), dark);
+        plinth.position.y = 0.12; g.add(plinth);
+        var badge = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.34, 0.04), MAT.white);
+        badge.position.set(0, 0.95, 1.32); g.add(badge);
+        [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(function (p) {
+            var leg = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.75, 8), dark);
+            leg.position.set(p[0], 1.95, p[1]); g.add(leg);
+        });
+        var cone = new THREE.Mesh(new THREE.CylinderGeometry(1.35, 0.5, 1.15, 22), steel);
+        cone.position.y = 2.75; g.add(cone);
+        var rim = new THREE.Mesh(new THREE.TorusGeometry(1.35, 0.06, 8, 24), dark);
+        rim.position.y = 3.32; rim.rotation.x = Math.PI / 2; g.add(rim);
+        var column = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 1.6, 12), dark);
+        column.position.y = 4.0; g.add(column);
+        for (var tier = 0; tier < 2; tier++) {
+            var count = 12, rad = 1.75 - tier * 0.12, yy = 3.75 + tier * 0.62;
+            for (var i = 0; i < count; i++) {
+                var a = (i / count) * Math.PI * 2 + tier * 0.26;
+                var head = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.5, 0.34), tier ? steel : dark);
+                head.position.set(Math.cos(a) * rad, yy, Math.sin(a) * rad);
+                head.lookAt(0, yy, 0);
+                g.add(head);
+                var flap = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.1, 0.3), dark);
+                flap.position.set(Math.cos(a) * (rad + 0.24), yy - 0.28, Math.sin(a) * (rad + 0.24));
+                flap.rotation.x = 0.5;
+                g.add(flap);
+            }
+        }
+        var topCap = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 0.22, 14), dark);
+        topCap.position.y = 4.9; g.add(topCap);
+    }, { w: 2.0, d: 2.0, h: 2.5 });
+
+    // Транспортёр (transportband): лента с направляющими на ножках
+    reg('conveyor', function (g) {
+        var steel = MAT.steel, dark = MAT.dark;
+        var frame = new THREE.Mesh(new THREE.BoxGeometry(5.7, 0.16, 1.25), steel);
+        frame.position.y = 0.92; g.add(frame);
+        var belt = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.12, 1.1), dark);
+        belt.position.y = 1.05; g.add(belt);
+        [-0.58, 0.58].forEach(function (zz) {
+            var rail = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.22, 0.06), steel);
+            rail.position.set(0, 1.22, zz); g.add(rail);
+        });
+        for (var i = -2; i <= 2; i++) {
+            var leg = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.0, 0.12), dark);
+            leg.position.set(i * 1.35, 0.5, -0.5); g.add(leg);
+            var leg2 = leg.clone(); leg2.position.z = 0.5; g.add(leg2);
+        }
+        var roller1 = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 1.16, 12), steel);
+        roller1.rotation.x = Math.PI / 2;
+        roller1.position.set(-2.82, 1.05, 0); g.add(roller1);
+        var roller2 = roller1.clone(); roller2.position.x = 2.82; g.add(roller2);
+    }, { w: 3.0, d: 0.7, h: 0.8 });
+
+    // CAVECO Ypsilon — вакуумный клиппер: нерж. корпус на колёсах,
+    // подающая лента слева, синий кожух клиппера, пульт с экраном справа
+    reg('ypsilon', function (g) {
+        var steel = MAT.steel, dark = MAT.dark;
+        var inox = MAT.inox, inoxDark = MAT.inoxDark;
+        var blueGlass = MAT.glassBlue, rubber = MAT.rubber;
+        var yellow = MAT.yellow, redBtn = MAT.red;
+        // корпус
+        var body = new THREE.Mesh(new THREE.BoxGeometry(3.4, 1.9, 1.9), inox);
+        body.position.set(0, 1.25, 0); g.add(body);
+        var base = new THREE.Mesh(new THREE.BoxGeometry(3.5, 0.16, 2.0), inoxDark);
+        base.position.y = 0.32; g.add(base);
+        // колёса
+        [[-1.45, -0.72], [1.45, -0.72], [-1.45, 0.72], [1.45, 0.72]].forEach(function (w) {
+            var wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.12, 12), rubber);
+            wheel.rotation.z = Math.PI / 2;
+            wheel.position.set(w[0], 0.17, w[1]); g.add(wheel);
+        });
+        // подающая лента слева
+        var inBelt = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.12, 1.1), rubber);
+        inBelt.position.set(-4.4, 1.06, 0); g.add(inBelt);
+        var inFrame = new THREE.Mesh(new THREE.BoxGeometry(3.7, 0.14, 1.2), inoxDark);
+        inFrame.position.set(-4.4, 0.94, 0); g.add(inFrame);
+        [-0.5, 0.5].forEach(function (zz) {
+            var rail = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.18, 0.06), inox);
+            rail.position.set(-4.4, 1.22, zz); g.add(rail);
+        });
+        for (var i = 0; i < 3; i++) {
+            var leg = new THREE.Mesh(new THREE.BoxGeometry(0.1, 1.0, 0.1), inoxDark);
+            leg.position.set(-5.7 + i * 1.35, 0.5, -0.5); g.add(leg);
+            var leg2 = leg.clone(); leg2.position.z = 0.5; g.add(leg2);
+        }
+        // синий прозрачный кожух клиппера (центр-право)
+        var hood = new THREE.Mesh(new THREE.BoxGeometry(1.7, 1.25, 1.75), blueGlass);
+        hood.position.set(0.55, 2.6, 0); g.add(hood);
+        var hoodTop = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.1, 1.83), inoxDark);
+        hoodTop.position.set(0.55, 3.26, 0); g.add(hoodTop);
+        // клиппер-голова внутри кожуха
+        var clipHead = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 1.0, 14), steel);
+        clipHead.position.set(0.55, 2.6, 0); g.add(clipHead);
+        // пульт с экраном и аварийной кнопкой (справа сверху)
+        var panel = new THREE.Mesh(new THREE.BoxGeometry(1.35, 1.15, 1.35), inox);
+        panel.position.set(3.0, 3.05, 0); g.add(panel);
+        var panelBase = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.1, 1.2), inoxDark);
+        panelBase.position.set(3.0, 1.95, 0); g.add(panelBase);
+        var screen = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.55, 0.05), dark);
+        screen.position.set(3.0, 3.15, 0.7); g.add(screen);
+        var screenGlow = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.42, 0.02), MAT.glass);
+        screenGlow.position.set(3.0, 3.15, 0.73); g.add(screenGlow);
+        var estop = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.12, 12), yellow);
+        estop.rotation.x = Math.PI / 2;
+        estop.position.set(3.45, 2.75, 0.72); g.add(estop);
+        var estopBtn = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.1, 12), redBtn);
+        estopBtn.rotation.x = Math.PI / 2;
+        estopBtn.position.set(3.45, 2.75, 0.8); g.add(estopBtn);
+        // выпускная лента справа
+        var outBelt = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.12, 1.1), rubber);
+        outBelt.position.set(5.0, 1.06, 0); g.add(outBelt);
+        var outFrame = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.14, 1.2), inoxDark);
+        outFrame.position.set(5.0, 0.94, 0); g.add(outFrame);
+        [-0.5, 0.5].forEach(function (zz) {
+            var rail = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.18, 0.06), inox);
+            rail.position.set(5.0, 1.22, zz); g.add(rail);
+        });
+        var outLeg1 = new THREE.Mesh(new THREE.BoxGeometry(0.1, 1.0, 0.1), inoxDark);
+        outLeg1.position.set(5.6, 0.5, -0.5); g.add(outLeg1);
+        var outLeg2 = outLeg1.clone(); outLeg2.position.z = 0.5; g.add(outLeg2);
+    }, { w: 6.2, d: 1.1, h: 1.8 });
+
+    // Наклонный ленточный транспортёр: синяя лента с перегородками,
+    // мотор сверху, пульт с аварийной кнопкой, рама на колёсах
+    reg('incline', function (g) {
+        var dark = MAT.dark;
+        var steelW = MAT.pale;
+        var steelD = mk(0xb8c0c8, { metalness: 0.55, roughness: 0.45 });
+        var beltBlue = MAT.blueBelt;
+        var cleatTeal = mk(0x1d9c8c, { metalness: 0.1, roughness: 0.6 });
+        var yellowBtn = MAT.yellow, redBtn2 = MAT.red;
+        var ANG = Math.PI / 6.2;
+        var LEN = 6.2;
+        var belt = new THREE.Mesh(new THREE.BoxGeometry(LEN, 0.1, 1.25), beltBlue);
+        belt.rotation.z = ANG;
+        belt.position.set(0, 2.2, 0); g.add(belt);
+        for (var i = -2; i <= 2; i++) {
+            var cleat = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.28, 1.25), cleatTeal);
+            var t = i * 1.15;
+            cleat.position.set(t * Math.cos(ANG), 2.2 + t * Math.sin(ANG) + 0.18, 0);
+            cleat.rotation.z = ANG; g.add(cleat);
+        }
+        [-0.72, 0.72].forEach(function (zz) {
+            var rail = new THREE.Mesh(new THREE.BoxGeometry(LEN, 0.22, 0.07), steelW);
+            rail.rotation.z = ANG;
+            rail.position.set(0, 2.32, zz); g.add(rail);
+        });
+        var base = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.14, 1.7), steelD);
+        base.position.set(-1.6, 0.85, 0); g.add(base);
+        var upright = new THREE.Mesh(new THREE.BoxGeometry(0.18, 2.2, 0.18), steelD);
+        upright.position.set(-1.6, 1.85, -0.7); g.add(upright);
+        var upright2 = upright.clone(); upright2.position.z = 0.7; g.add(upright2);
+        [[-2.7, -0.65], [-2.7, 0.65], [-0.5, -0.65], [-0.5, 0.65]].forEach(function (w) {
+            var wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.12, 12), steelD);
+            wheel.rotation.z = Math.PI / 2;
+            wheel.position.set(w[0], 0.22, w[1]); g.add(wheel);
+        });
+        var motor = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 1.1, 14), steelW);
+        motor.rotation.x = Math.PI / 2;
+        motor.position.set(2.55, 3.95, -0.85); g.add(motor);
+        var gearbox = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.75, 0.7), steelD);
+        gearbox.position.set(2.55, 3.95, -0.15); g.add(gearbox);
+        var drum = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 1.35, 14), steelD);
+        drum.rotation.x = Math.PI / 2;
+        drum.position.set(3.05, 3.95, 0); g.add(drum);
+        var panel = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.7, 0.28), steelW);
+        panel.position.set(1.6, 3.35, -0.85); g.add(panel);
+        var screen = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.22, 0.03), dark);
+        screen.position.set(1.6, 3.55, -0.71); g.add(screen);
+        var ebtn = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.1, 12), redBtn2);
+        ebtn.rotation.x = Math.PI / 2;
+        ebtn.position.set(1.6, 3.15, -0.68); g.add(ebtn);
+        var ebase = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.06, 12), yellowBtn);
+        ebase.rotation.x = Math.PI / 2;
+        ebase.position.set(1.6, 3.15, -0.72); g.add(ebase);
+        var hop = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.9, 1.5), steelW);
+        hop.position.set(-3.4, 1.0, 0); g.add(hop);
+        var hopperT = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.1, 1.7), steelD);
+        hopperT.position.set(-3.4, 1.5, 0); g.add(hopperT);
+    }, { w: 4.2, d: 0.9, h: 2.1 });
+
     // ---- style resolution + air demand ------------------------------------
     // Researched per-model figures (docs/СПРАВОЧНИК_ПОТРЕБЛЕНИЯ_СТАНКОВ.md).
     // Only the consumers are listed; everything else is 0.

@@ -8460,3 +8460,12 @@ msgstr "Categorie verwijderd"
 
 msgid "Items moved"
 msgstr "Artikelen verplaatst"
+
+msgid "Auto-arrange by workshop"
+msgstr "Autorangschikken per afdeling"
+
+msgid "Machine list is not loaded yet"
+msgstr "Machinelijst is nog niet geladen"
+
+msgid "Replace machines placed from the catalog"
+msgstr "Machines uit de catalogus vervangen"
