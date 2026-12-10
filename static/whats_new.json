@@ -529,13 +529,30 @@
   },
   "2.20.8.01": {
     "ru": [
-      "Urenregistratie: pauzes (start/stop), bruto/pauze/netto. Urenoverzicht-rapport met periodekeuze, genummerde pauzes, dien"
+      "Urenregistratie: паузы (старт/стоп), брутто / пауза / нетто-время",
+      "Отчёт Urenoverzicht: период от-до, смена, пронумерованные паузы, CSV",
+      "Анонс обновлений: только нидерландский (русский — только admin)"
     ],
     "nl": [
-      "Urenregistratie: pauzes (start/stop), bruto/pauze/netto. Urenoverzicht-rapport met periodekeuze, genummerde pauzes, dien"
+      "Urenregistratie: pauzes (start/stop), bruto / pauze / nettotijd",
+      "Urenoverzicht: periode van-tot, dienst, genummerde pauzes, CSV",
+      "Update-aankondiging: alleen Nederlands (Russisch alleen admin)"
     ],
     "en": [
-      "Urenregistratie: pauzes (start/stop), bruto/pauze/netto. Urenoverzicht-rapport met periodekeuze, genummerde pauzes, dien"
+      "Time tracking: start/stop breaks, gross / pause / net time",
+      "Hours report: custom period, shift, numbered pauses, CSV",
+      "Update announcement: Dutch only (Russian for admin only)"
+    ]
+  },
+  "2.20.9.01": {
+    "ru": [
+      "Magazijn: categorieën beheren (hernoemen, samenvoegen, verwijderen) en artikelen verplaatsen tussen categorieën (enkel +"
+    ],
+    "nl": [
+      "Magazijn: categorieën beheren (hernoemen, samenvoegen, verwijderen) en artikelen verplaatsen tussen categorieën (enkel +"
+    ],
+    "en": [
+      "Magazijn: categorieën beheren (hernoemen, samenvoegen, verwijderen) en artikelen verplaatsen tussen categorieën (enkel +"
     ]
   }
 }

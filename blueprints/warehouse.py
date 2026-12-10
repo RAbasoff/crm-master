@@ -145,6 +145,142 @@ def warehouse_groups_auto():
     return redirect(url_for('warehouse.warehouse_groups'))
 
 
+# ── CATEGORIES (VoorraadItem.categorie) ─────────────────────
+# Правило 2026-12-10: категорию можно переименовать целиком и
+# переносить товары между категориями без открытия карточки.
+
+def _category_counts():
+    """[(categorie, count)] — только непустые категории."""
+    from sqlalchemy import func
+    rows = (db.session.query(VoorraadItem.categorie, func.count(VoorraadItem.id))
+            .filter(VoorraadItem.categorie.isnot(None), VoorraadItem.categorie != '')
+            .group_by(VoorraadItem.categorie)
+            .order_by(VoorraadItem.categorie)
+            .all())
+    return rows
+
+
+@bp.route('/categories')
+@login_required
+@role_required('admin', 'director', 'technician')
+def warehouse_categories():
+    cats = _category_counts()
+    items_no_cat = _filter_items(VoorraadItem.query).filter(
+        (VoorraadItem.categorie.is_(None)) | (VoorraadItem.categorie == '')
+    ).count()
+    return render_template('warehouse_categories.html', cats=cats,
+                           items_no_cat=items_no_cat, all_cats=[c for c, _ in cats])
+
+
+@bp.route('/categories/rename', methods=['POST'])
+@login_required
+@role_required('admin', 'technician')
+@director_only()
+def warehouse_category_rename():
+    old = (request.form.get('old') or '').strip()
+    new = (request.form.get('new') or '').strip()
+    if not old or not new:
+        flash(_('Invalid category name'), 'error')
+        return redirect(url_for('warehouse.warehouse_categories'))
+    if old == new:
+        flash(_('Category updated'), 'success')
+        return redirect(url_for('warehouse.warehouse_categories'))
+    n = (VoorraadItem.query.filter_by(categorie=old)
+         .update({'categorie': new}, synchronize_session=False))
+    if not safe_commit():
+        flash(_('Save failed. Please try again.'), 'error')
+        return redirect(url_for('warehouse.warehouse_categories'))
+    log_audit('warehouse_category_rename', 'category', None,
+              details=f'{old} -> {new} ({n} items)')
+    flash(_('Category updated') + f': {old} → {new} ({n})', 'success')
+    return redirect(url_for('warehouse.warehouse_categories'))
+
+
+@bp.route('/categories/merge', methods=['POST'])
+@login_required
+@role_required('admin', 'technician')
+@director_only()
+def warehouse_category_merge():
+    source = (request.form.get('source') or '').strip()
+    target = (request.form.get('target') or '').strip()
+    if not source or not target or source == target:
+        flash(_('Invalid category name'), 'error')
+        return redirect(url_for('warehouse.warehouse_categories'))
+    n = (VoorraadItem.query.filter_by(categorie=source)
+         .update({'categorie': target}, synchronize_session=False))
+    if not safe_commit():
+        flash(_('Save failed. Please try again.'), 'error')
+        return redirect(url_for('warehouse.warehouse_categories'))
+    log_audit('warehouse_category_merge', 'category', None,
+              details=f'{source} -> {target} ({n} items)')
+    flash(_('Items moved') + f': {source} → {target} ({n})', 'success')
+    return redirect(url_for('warehouse.warehouse_categories'))
+
+
+@bp.route('/categories/delete', methods=['POST'])
+@login_required
+@role_required('admin')
+def warehouse_category_delete():
+    name = (request.form.get('name') or '').strip()
+    if not name:
+        flash(_('Invalid category name'), 'error')
+        return redirect(url_for('warehouse.warehouse_categories'))
+    n = (VoorraadItem.query.filter_by(categorie=name)
+         .update({'categorie': ''}, synchronize_session=False))
+    if not safe_commit():
+        flash(_('Save failed. Please try again.'), 'error')
+        return redirect(url_for('warehouse.warehouse_categories'))
+    log_audit('warehouse_category_delete', 'category', None,
+              details=f'{name} ({n} items cleared)')
+    flash(_('Category deleted') + f': {name} ({n})', 'success')
+    return redirect(url_for('warehouse.warehouse_categories'))
+
+
+@bp.route('/<int:item_id>/category', methods=['POST'])
+@login_required
+@role_required('admin', 'director', 'technician')
+def warehouse_item_category(item_id):
+    """Перенос одной позиции в другую категорию (или очистка)."""
+    item = VoorraadItem.query.get_or_404(item_id)
+    new_cat = (request.form.get('categorie') or '').strip()
+    old = item.categorie or ''
+    item.categorie = new_cat
+    if not safe_commit():
+        flash(_('Save failed. Please try again.'), 'error')
+        return redirect(url_for('warehouse.warehouse_list'))
+    log_audit('warehouse_item_category', 'warehouse_item', item.id,
+              details=f'{item.naam}: {old!r} -> {new_cat!r}')
+    flash(_('Category updated') + f': {item.naam} → {new_cat or "—"}', 'success')
+    return redirect(url_for('warehouse.warehouse_list'))
+
+
+@bp.route('/categories/bulk-move', methods=['POST'])
+@login_required
+@role_required('admin', 'director', 'technician')
+@director_only()
+def warehouse_category_bulk_move():
+    """Перенос выбранных позиций в одну категорию."""
+    ids_raw = (request.form.get('ids') or '').strip()
+    cat = (request.form.get('categorie') or '').strip()
+    ids = []
+    for part in ids_raw.split(','):
+        part = part.strip()
+        if part.isdigit():
+            ids.append(int(part))
+    if not ids:
+        flash(_('Select items first'), 'error')
+        return redirect(url_for('warehouse.warehouse_list'))
+    n = (VoorraadItem.query.filter(VoorraadItem.id.in_(ids))
+         .update({'categorie': cat}, synchronize_session=False))
+    if not safe_commit():
+        flash(_('Save failed. Please try again.'), 'error')
+        return redirect(url_for('warehouse.warehouse_list'))
+    log_audit('warehouse_category_bulk_move', 'warehouse_item', None,
+              details=f'{n} items -> {cat!r}')
+    flash(_('Items moved') + f': {n} → {cat or "—"}', 'success')
+    return redirect(url_for('warehouse.warehouse_list'))
+
+
 # ── ITEMS ───────────────────────────────────────────────────
 
 def _addr_sort_key(a):

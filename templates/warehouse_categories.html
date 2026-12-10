@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% block title %}{{ _('Categories') }} — {{ _('Warehouse') }} — CRM{% endblock %}
+{% block content %}
+<div class="page-header">
+    <h1>🗂️ {{ _('Categories') }}</h1>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <a href="/warehouse" class="btn btn-sm" style="background:#eee">{{ _('Back to warehouse') }}</a>
+    </div>
+</div>
+
+<div class="card" style="background:#f0f7ff">
+    <p style="margin:0;font-size:13px;color:#555">
+        {{ _('Rename a category to update all its items. Merge moves items into another category. Move items with the select on the warehouse page.') }}
+    </p>
+</div>
+
+<div class="card">
+    <h2>{{ _('All categories') }} ({{ cats|length }})</h2>
+    <div class="table-wrap"><table>
+        <tr>
+            <th>{{ _('Category') }}</th>
+            <th>{{ _('Items') }}</th>
+            <th style="min-width:220px">{{ _('Rename') }}</th>
+            <th style="min-width:220px">{{ _('Move') }} / {{ _('Merge') }}</th>
+            <th></th>
+        </tr>
+        {% for name, cnt in cats %}
+        <tr>
+            <td>
+                <strong><a href="/warehouse?categorie={{ name|urlencode }}" style="color:#3498db">{{ name }}</a></strong>
+            </td>
+            <td>{{ cnt }}</td>
+            <td>
+                <form method="POST" action="/warehouse/categories/rename" style="display:flex;gap:6px;flex-wrap:wrap">
+                    <input type="hidden" name="old" value="{{ name }}">
+                    <input type="text" name="new" value="{{ name }}" required style="flex:1;min-width:120px;padding:6px 8px;border:1px solid #ddd;border-radius:6px">
+                    <button type="submit" class="btn btn-sm btn-primary">{{ _('Save') }}</button>
+                </form>
+            </td>
+            <td>
+                <form method="POST" action="/warehouse/categories/merge" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+                    <input type="hidden" name="source" value="{{ name }}">
+                    <select name="target" required style="flex:1;min-width:120px;padding:6px 8px">
+                        <option value="">— {{ _('Category') }} —</option>
+                        {% for t, _ in cats if t != name %}
+                        <option value="{{ t }}">{{ t }}</option>
+                        {% endfor %}
+                    </select>
+                    <button type="submit" class="btn btn-sm" style="background:#e67e22;color:white"
+                            onclick="return confirm('{{ _('Move all items to the selected category?') }}')">{{ _('Move') }}</button>
+                </form>
+            </td>
+            <td style="white-space:nowrap">
+                <form method="POST" action="/warehouse/categories/delete" style="display:inline"
+                      onsubmit="return confirm('{{ _('Delete category') }} «{{ name }}»? {{ _('Items keep their data; category field is cleared.') }}')">
+                    <input type="hidden" name="name" value="{{ name }}">
+                    <button type="submit" class="btn btn-sm btn-danger" title="{{ _('Delete') }}">🗑</button>
+                </form>
+            </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="5" style="text-align:center;color:#888">{{ _('No categories yet') }}</td></tr>
+        {% endfor %}
+    </table></div>
+</div>
+
+{% if items_no_cat %}
+<div class="card" style="border-left:4px solid #f39c12">
+    <h2 style="margin:0 0 8px;font-size:16px">⚠ {{ _('Without category') }}: {{ items_no_cat }}</h2>
+    <p style="margin:0 0 10px;font-size:13px;color:#666">{{ _('Set a category for selected items on the warehouse page, or open each item.') }}</p>
+    <a href="/warehouse" class="btn btn-sm btn-primary">{{ _('Back to warehouse') }}</a>
+</div>
+{% endif %}
+{% endblock %}
