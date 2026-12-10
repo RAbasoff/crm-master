@@ -23,7 +23,17 @@ def api_version():
     """Версия системы и описание обновлений новее since= (для окна обновлений)."""
     from config import APP_VERSION
     since = request.args.get('since') or ''
-    lang = getattr(g, 'lang', None) or 'nl'
+    # Анонс/окно обновлений: ТОЛЬКО нидерландский. Русский — только admin.
+    lang = 'nl'
+    try:
+        if current_user.is_authenticated:
+            _uname = (getattr(current_user, 'username', '') or '').lower()
+            _role = getattr(current_user, 'role', '') or ''
+            _pref = (getattr(current_user, 'preferred_language', '') or '').lower()
+            if (_uname == 'admin' or _role == 'admin') and _pref == 'ru':
+                lang = 'ru'
+    except Exception:
+        lang = 'nl'
 
     def vkey(v):
         try:
@@ -42,7 +52,10 @@ def api_version():
     for ver, notes in (data or {}).items():
         # показываем только то, что НОВЕЕ и версии клиента, и текущей версии сервера
         if vkey(ver) > vkey(since) and vkey(ver) > cur:
-            updates.append({'version': ver, 'notes': notes.get(lang) or notes.get('nl') or notes.get('en') or []})
+            _nn = notes.get(lang) if lang == 'ru' else notes.get('nl')
+            if not _nn and lang != 'ru':
+                _nn = notes.get('nl') or []
+            updates.append({'version': ver, 'notes': _nn or []})
     updates.sort(key=lambda u: vkey(u['version']))
     return jsonify({'version': APP_VERSION, 'updates': updates})
 

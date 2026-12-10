@@ -1453,6 +1453,19 @@ class TimeEntry(db.Model):
     created_at = db.Column(db.DateTime, default=now_local)
     user = db.relationship('User', foreign_keys=[user_id], backref='time_entries')
     approver = db.relationship('User', foreign_keys=[approved_by])
+    breaks = db.relationship('TimeBreak', backref='entry', cascade='all, delete-orphan',
+                             order_by='TimeBreak.start_at', lazy=True)
+
+class TimeBreak(db.Model):
+    """Пауза внутри смены (Urenregistratie). Несколько на одну смену."""
+    __tablename__ = 'time_break'
+    id = db.Column(db.Integer, primary_key=True)
+    time_entry_id = db.Column(db.Integer, db.ForeignKey('time_entry.id'), nullable=False, index=True)
+    seq = db.Column(db.Integer, default=1)
+    start_at = db.Column(db.DateTime, nullable=False)
+    end_at = db.Column(db.DateTime)
+    notes = db.Column(db.String(200))
+    created_at = db.Column(db.DateTime, default=now_local)
 
 class WeekendShift(db.Model):
     __tablename__ = 'weekend_shift'

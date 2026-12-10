@@ -1,3 +1,6 @@
+2.20.8.01 | 2026-12-10 06:00
+Urenregistratie: pauzes (start/stop), bruto/pauze/netto. Urenoverzicht-rapport met periodekeuze, genummerde pauzes, diensttype + CSV. Update-aankondiging alleen Nederlands (Russisch alleen admin).
+
 2.20.7.01 | 2026-12-08 20:25
 Планер Лукас: полный календарь ТО на месяц (планы + оборудование без фильтра по своим станкам)
 

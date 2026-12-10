@@ -526,5 +526,16 @@
     "en": [
       "Планер Лукас: полный календарь ТО на месяц (планы + оборудование без фильтра по своим станкам)"
     ]
+  },
+  "2.20.8.01": {
+    "ru": [
+      "Urenregistratie: pauzes (start/stop), bruto/pauze/netto. Urenoverzicht-rapport met periodekeuze, genummerde pauzes, dien"
+    ],
+    "nl": [
+      "Urenregistratie: pauzes (start/stop), bruto/pauze/netto. Urenoverzicht-rapport met periodekeuze, genummerde pauzes, dien"
+    ],
+    "en": [
+      "Urenregistratie: pauzes (start/stop), bruto/pauze/netto. Urenoverzicht-rapport met periodekeuze, genummerde pauzes, dien"
+    ]
   }
 }

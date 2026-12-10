@@ -7,37 +7,88 @@
         <a href="/schedule" class="btn btn-sm" style="background:#9b59b6;color:white">📅 {{ _('Schedule') }}</a>
         <a href="/vacations" class="btn btn-sm" style="background:#f39c12;color:white">🏖 {{ _('Vacations') }}</a>
         {% if current_user.has_role('admin', 'director') %}
+        <a href="/time-report/hours" class="btn btn-sm" style="background:#16a085;color:white">⏱ {{ _('Hours Report') }}</a>
         <a href="/time-report/team" class="btn btn-sm" style="background:#27ae60;color:white">👥 {{ _('Team Hours Report') }}</a>
         <a href="/faults/status-history" class="btn btn-sm" style="background:#5b9cf6;color:white">📜 {{ _('Status history report') }}</a>
         {% endif %}
     </div>
 </div>
 
+{% set is_open = today_entry and today_entry.clock_in and not today_entry.clock_out %}
+{% set on_break = open_break is not none %}
+
 <!-- CLOCK IN/OUT -->
 <div class="card" style="text-align:center;padding:24px">
     <div style="font-size:48px;margin-bottom:8px" id="currentTime">--:--</div>
     <div style="font-size:14px;color:#888;margin-bottom:16px" id="currentDate"></div>
     <div style="display:flex;gap:12px;justify-content:center;flex-wrap:wrap">
+        {% if not today_entry or not today_entry.clock_in %}
         <form method="POST" action="/time-tracking/clock-in" style="display:inline">
             <button type="submit" class="btn btn-success" style="min-width:150px">🟢 {{ _('Clock In') }}</button>
         </form>
-        <form method="POST" action="/time-tracking/clock-out" style="display:inline">
-            <button type="submit" class="btn btn-danger" style="min-width:150px">🔴 {{ _('Clock Out') }}</button>
-        </form>
+        {% endif %}
+
+        {% if is_open %}
+            {% if on_break %}
+            <form method="POST" action="/time-tracking/break-end" style="display:inline">
+                <button type="submit" class="btn btn-warning" style="min-width:150px;background:#e67e22;color:#fff">
+                    ⏸ {{ _('End Break') }}
+                </button>
+            </form>
+            {% else %}
+            <form method="POST" action="/time-tracking/break-start" style="display:inline">
+                <button type="submit" class="btn btn-warning" style="min-width:150px;background:#f39c12;color:#fff">
+                    ☕ {{ _('Start Break') }}
+                </button>
+            </form>
+            {% endif %}
+            <form method="POST" action="/time-tracking/clock-out" style="display:inline">
+                <button type="submit" class="btn btn-danger" style="min-width:150px">🔴 {{ _('Clock Out') }}</button>
+            </form>
+        {% endif %}
     </div>
+    {% if on_break %}
+    <div style="margin-top:14px;color:#e67e22;font-weight:600">
+        {{ _('Break running since') }} {{ open_break.start_at.strftime('%H:%M') }}
+    </div>
+    {% endif %}
 </div>
 
 <!-- TODAY'S STATUS -->
-{% set today_entry = entries|selectattr('date', 'equalto', today)|first %}
 {% if today_entry %}
 <div class="card">
     <h2>{{ _('Today') }}</h2>
     <div class="stats">
         <div class="stat-card"><div class="number" style="font-size:20px">{{ today_entry.clock_in.strftime('%H:%M') if today_entry.clock_in else '—' }}</div><div class="label">{{ _('Clock In') }}</div></div>
         <div class="stat-card"><div class="number" style="font-size:20px">{{ today_entry.clock_out.strftime('%H:%M') if today_entry.clock_out else '—' }}</div><div class="label">{{ _('Clock Out') }}</div></div>
-        <div class="stat-card ok"><div class="number" style="font-size:20px">{{ today_entry.hours_worked }}</div><div class="label">{{ _('Hours') }}</div></div>
+        <div class="stat-card warn"><div class="number" style="font-size:20px">{{ today_entry.break_minutes or 0 }}</div><div class="label">{{ _('Break Time') }} (min)</div></div>
+        <div class="stat-card ok"><div class="number" style="font-size:20px">{{ today_entry.hours_worked }}</div><div class="label">{{ _('Net Hours') }}</div></div>
         <div class="stat-card {% if today_entry.overtime_hours > 0 %}warn{% endif %}"><div class="number" style="font-size:20px">{{ today_entry.overtime_hours }}</div><div class="label">{{ _('Overtime') }}</div></div>
     </div>
+
+    {% if today_breaks %}
+    <h3 style="margin-top:18px">{{ _('Breaks') }}</h3>
+    <div class="table-wrap"><table>
+        <tr>
+            <th>#</th>
+            <th>{{ _('Break start') }}</th>
+            <th>{{ _('Break end') }}</th>
+            <th>{{ _('Break Time') }}</th>
+            <th>{{ _('Notes') }}</th>
+        </tr>
+        {% for b in today_breaks %}
+        {% set b_end = b.end_at %}
+        {% set mins = ((b_end - b.start_at).total_seconds() / 60)|round|int if b_end else none %}
+        <tr>
+            <td><b>{{ b.seq }}</b></td>
+            <td>{{ b.start_at.strftime('%H:%M') }}</td>
+            <td>{% if b_end %}{{ b_end.strftime('%H:%M') }}{% else %}<span style="color:#e67e22">{{ _('open') }}</span>{% endif %}</td>
+            <td>{% if mins is not none %}{{ mins }} min{% else %}…{% endif %}</td>
+            <td>{{ b.notes or '—' }}</td>
+        </tr>
+        {% endfor %}
+    </table></div>
+    {% endif %}
 </div>
 {% endif %}
 
@@ -45,19 +96,29 @@
 <div class="card">
     <h2>{{ _('This Month') }}</h2>
     <div class="table-wrap"><table>
-        <tr><th>{{ _('Date') }}</th><th>{{ _('Employee') }}</th><th>{{ _('In') }}</th><th>{{ _('Out') }}</th><th>{{ _('Hours') }}</th><th>{{ _('Overtime') }}</th><th>{{ _('Status') }}</th></tr>
+        <tr>
+            <th>{{ _('Date') }}</th>
+            <th>{{ _('Employee') }}</th>
+            <th>{{ _('In') }}</th>
+            <th>{{ _('Out') }}</th>
+            <th>{{ _('Break Time') }}</th>
+            <th>{{ _('Net Hours') }}</th>
+            <th>{{ _('Overtime') }}</th>
+            <th>{{ _('Status') }}</th>
+        </tr>
         {% for e in entries %}
         <tr>
             <td>{{ e.date.strftime('%d-%m (%a)') }}</td>
             <td>{{ e.user.name }}</td>
             <td>{{ e.clock_in.strftime('%H:%M') if e.clock_in else '—' }}</td>
             <td>{{ e.clock_out.strftime('%H:%M') if e.clock_out else '—' }}</td>
+            <td>{{ e.break_minutes or 0 }} min</td>
             <td>{{ e.hours_worked }}</td>
             <td style="{% if e.overtime_hours > 0 %}color:#e74c3c;font-weight:bold{% endif %}">{{ e.overtime_hours }}</td>
             <td><span class="badge badge-{% if e.status == 'present' %}active{% elif e.status == 'sick' %}broken{% elif e.status == 'vacation' %}maintenance{% else %}offline{% endif %}">{{ e.status }}</span></td>
         </tr>
         {% else %}
-        <tr><td colspan="7" style="text-align:center;color:#888">{{ _('No entries') }}</td></tr>
+        <tr><td colspan="8" style="text-align:center;color:#888">{{ _('No entries') }}</td></tr>
         {% endfor %}
     </table></div>
 </div>
@@ -102,8 +163,9 @@
             <div class="form-group"><label>{{ _('Clock Out') }}</label><input type="time" name="clock_out" value="17:00"></div>
         </div>
         <div class="form-group">
-            <label>{{ _('Break') }} ({{ _('minutes') }})</label>
-            <input type="number" name="break_minutes" value="60" min="0">
+            <label>{{ _('Breaks') }} ({{ _('format') }}: 10:00-10:15, 12:30-13:00)</label>
+            <input type="text" name="breaks" placeholder="10:00-10:15, 12:30-13:00" style="width:100%;max-width:420px">
+            <small style="color:#888;font-size:11px">{{ _('Numbered pauses; total break and net time are calculated automatically.') }}</small>
         </div>
         <button type="submit" class="btn btn-primary">{{ _('Save') }}</button>
     </form>
@@ -113,8 +175,8 @@
 <script>
 function updateClock() {
     const now = new Date();
-    document.getElementById('currentTime').textContent = now.toLocaleTimeString('ru-RU', {hour: '2-digit', minute: '2-digit'});
-    document.getElementById('currentDate').textContent = now.toLocaleDateString('ru-RU', {weekday: 'long', year: 'numeric', month: 'long', day: 'numeric'});
+    document.getElementById('currentTime').textContent = now.toLocaleTimeString('nl-BE', {hour: '2-digit', minute: '2-digit'});
+    document.getElementById('currentDate').textContent = now.toLocaleDateString('nl-BE', {weekday: 'long', year: 'numeric', month: 'long', day: 'numeric'});
 }
 updateClock();
 setInterval(updateClock, 1000);

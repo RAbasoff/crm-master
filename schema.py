@@ -986,6 +986,15 @@ def ensure_schema():
         ("fault_report.equipment_id", "ALTER TABLE fault_report ADD COLUMN equipment_id INTEGER REFERENCES equipment(id)"),
         ("user.password_plain", "ALTER TABLE user ADD COLUMN password_plain VARCHAR(200)"),
     ("time_entry.user_date_unique", "CREATE UNIQUE INDEX IF NOT EXISTS time_entry_user_date_unique ON time_entry (user_id, date)"),
+    ("time_break", """CREATE TABLE IF NOT EXISTS time_break (
+        id INTEGER PRIMARY KEY,
+        time_entry_id INTEGER NOT NULL REFERENCES time_entry(id),
+        seq INTEGER DEFAULT 1,
+        start_at DATETIME NOT NULL,
+        end_at DATETIME,
+        notes VARCHAR(200),
+        created_at DATETIME
+    )"""),
         ("user.login_count", "ALTER TABLE user ADD COLUMN login_count INTEGER DEFAULT 0"),
         ("user.force_change_password", "ALTER TABLE user ADD COLUMN force_change_password BOOLEAN DEFAULT 0"),
         ("circuit_breaker.schematic_label", "ALTER TABLE circuit_breaker ADD COLUMN schematic_label VARCHAR(20)"),

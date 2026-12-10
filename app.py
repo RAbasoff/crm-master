@@ -685,10 +685,16 @@ with app.app_context():
                         pass
                     _notes = _wn.get(_ver, {})
                     rows = []
+                    # Анонс обновлений: ТОЛЬКО нидерландский. Русский — только admin.
                     for _u in User.query.filter(User.is_active_user == True).all():
-                        _lang = _user_language(_u.id)
-                        _nn = _notes.get('nl') or _notes.get('ru') or []
-                        _title = 'Programma-update ' + _ver
+                        _is_admin = (_u.username or '').lower() == 'admin' or (_u.role or '') == 'admin'
+                        _pref = (_u.preferred_language or '').lower()
+                        if _is_admin and _pref == 'ru' and _notes.get('ru'):
+                            _nn = _notes.get('ru')
+                            _title = 'Обновление программы ' + _ver
+                        else:
+                            _nn = _notes.get('nl') or []
+                            _title = 'Programma-update ' + _ver
                         _msg = ': ' + ' '.join(_nn)
                         rows.append({'user_id': _u.id, 'title': _title, 'message': _msg,
                                      'type': 'update', 'link': '/settings'})

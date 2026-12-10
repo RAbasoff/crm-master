@@ -1,0 +1,114 @@
+{% extends "base.html" %}
+{% block title %}{{ _('Hours Report') }} — CRM{% endblock %}
+{% block content %}
+<div class="page-header">
+    <h1>⏱ {{ _('Hours Report') }}</h1>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <a href="/time-tracking" class="btn btn-sm" style="background:#eee">{{ _('Time Tracking') }}</a>
+        <a href="/time-report/hours/export?from={{ date_from }}&to={{ date_to }}&user_id={{ user_filter }}"
+           class="btn btn-sm" style="background:#27ae60;color:white">⬇ CSV</a>
+        <a href="/time-report/team" class="btn btn-sm" style="background:#9b59b6;color:white">👥 {{ _('Team Hours Report') }}</a>
+    </div>
+</div>
+
+<!-- PERIOD -->
+<div class="card">
+    <form method="GET" action="/time-report/hours" style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end">
+        <div class="form-group" style="margin:0">
+            <label>{{ _('From') }}</label>
+            <input type="date" name="from" value="{{ date_from }}" required>
+        </div>
+        <div class="form-group" style="margin:0">
+            <label>{{ _('To') }}</label>
+            <input type="date" name="to" value="{{ date_to }}" required>
+        </div>
+        <div class="form-group" style="margin:0">
+            <label>{{ _('Worker') }}</label>
+            <select name="user_id">
+                <option value="">{{ _('All') }}</option>
+                {% for w in workers %}
+                <option value="{{ w.id }}" {% if user_filter == w.id|string %}selected{% endif %}>
+                    {{ w.display_name or w.username }}
+                </option>
+                {% endfor %}
+            </select>
+        </div>
+        <button type="submit" class="btn btn-primary">{{ _('Show') }}</button>
+        <a class="btn btn-sm" style="background:#eee"
+           href="/time-report/hours?from={{ date_from[:4] }}-{{ date_from[5:7] }}-01&to={{ date_to }}&user_id={{ user_filter }}">{{ _('This Month') }}</a>
+    </form>
+</div>
+
+<!-- TOTALS -->
+<div class="stats">
+    <div class="stat-card"><div class="number">{{ totals.days }}</div><div class="label">{{ _('Shifts') }}</div></div>
+    <div class="stat-card"><div class="number">{{ "%.1f"|format(totals.gross) }}</div><div class="label">{{ _('Total Time') }} (u)</div></div>
+    <div class="stat-card warn"><div class="number">{{ "%.1f"|format(totals.pause) }}</div><div class="label">{{ _('Break Time') }} (u)</div></div>
+    <div class="stat-card ok"><div class="number">{{ "%.1f"|format(totals.net) }}</div><div class="label">{{ _('Net Hours') }} (u)</div></div>
+</div>
+
+<!-- DETAILS -->
+<div class="card">
+    <h2>{{ _('Daily Details') }}</h2>
+    <div class="table-wrap">
+        <table>
+            <tr>
+                <th>{{ _('Worker') }}</th>
+                <th>{{ _('Date') }}</th>
+                <th>{{ _('Shift') }}</th>
+                <th>{{ _('Start') }}</th>
+                <th>{{ _('Clock Out') }}</th>
+                <th>{{ _('Break start') }}</th>
+                <th>{{ _('Break end') }}</th>
+                <th>{{ _('Break Time') }}</th>
+                <th>{{ _('Total Time') }}</th>
+                <th>{{ _('Net Hours') }}</th>
+            </tr>
+            {% for r in rows %}
+            <tr>
+                <td><strong>{{ r.user.name if r.user else r.entry.user_id }}</strong></td>
+                <td>{{ r.date.strftime('%d-%m-%Y') }}</td>
+                <td>
+                    {% if r.shift_name %}
+                    <span class="badge badge-active">{{ _(r.shift_name) }}</span>
+                    {% else %}—{% endif %}
+                </td>
+                <td>{% if r.clock_in %}{{ r.clock_in.strftime('%H:%M') }}{% else %}—{% endif %}</td>
+                <td>{% if r.clock_out %}{{ r.clock_out.strftime('%H:%M') }}{% else %}—{% endif %}</td>
+                <td>
+                    {% if r.breaks %}
+                        {% for b in r.breaks %}
+                        <div style="font-size:12px;white-space:nowrap">
+                            <b>{{ b.seq }})</b>
+                            {% if b.start %}{{ b.start.strftime('%H:%M') }}{% else %}?{% endif %}
+                            {% if b.open %}<span style="color:#e67e22">({{ _('open') }})</span>{% endif %}
+                        </div>
+                        {% endfor %}
+                    {% else %}—{% endif %}
+                </td>
+                <td>
+                    {% if r.breaks %}
+                        {% for b in r.breaks %}
+                        <div style="font-size:12px;white-space:nowrap">
+                            <b>{{ b.seq }})</b>
+                            {% if b.end %}{{ b.end.strftime('%H:%M') }}{% else %}…{% endif %}
+                        </div>
+                        {% endfor %}
+                    {% else %}—{% endif %}
+                </td>
+                <td>
+                    {% if r.pause_min %}
+                    <span style="color:#e67e22;font-weight:600">{{ r.pause_min }} min</span>
+                    <br><small style="color:#888">{{ "%.2f"|format(r.pause) }} u</small>
+                    {% else %}0{% endif %}
+                </td>
+                <td>{{ "%.2f"|format(r.gross) }} u</td>
+                <td><strong>{{ "%.2f"|format(r.net) }} u</strong></td>
+            </tr>
+            {% else %}
+            <tr><td colspan="10" style="text-align:center;color:#888">{{ _('No entries') }}</td></tr>
+            {% endfor %}
+        </table>
+    </div>
+</div>
+{% endblock %}

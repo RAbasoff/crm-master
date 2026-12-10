@@ -9,12 +9,62 @@ from flask_babel import gettext as _
 from werkzeug.utils import secure_filename
 import os, io, json
 
-from models import (db, TimeEntry, User, Vacation, now_local)
+from models import (db, TimeEntry, TimeBreak, User, Vacation, now_local)
 from utils import resolve_user_id
 from utils import create_notification, role_required, safe_commit, safe_int
 from security import director_only
 
 bp = Blueprint('timekeeping', __name__)
+
+
+def _entry_totals(entry, until=None):
+    """Пересчёт итогов смены из пауз: брутто / паузы / нетто / переработка.
+
+    until — точка отсчёта для незакрытых пауз (по умолчанию clock_out или сейчас).
+    """
+    if not entry or not entry.clock_in:
+        return 0.0, 0, 0.0, 0.0
+    end = entry.clock_out or until or now_local()
+    if end < entry.clock_in:
+        end = entry.clock_in
+    gross_h = (end - entry.clock_in).total_seconds() / 3600
+    pause_min = 0
+    for b in (entry.breaks or []):
+        b_end = b.end_at or end
+        if b.start_at and b_end > b.start_at:
+            pause_min += int(round((b_end - b.start_at).total_seconds() / 60))
+    net_h = max(0.0, gross_h - pause_min / 60)
+    entry.break_minutes = pause_min
+    entry.hours_worked = round(net_h, 2)
+    entry.overtime_hours = round(max(0.0, net_h - 8), 2) or 0
+    return round(gross_h, 2), pause_min, round(net_h, 2), entry.overtime_hours
+
+
+def _open_break(entry):
+    """Незакрытая пауза смены (или None)."""
+    if not entry:
+        return None
+    return (TimeBreak.query
+            .filter_by(time_entry_id=entry.id, end_at=None)
+            .order_by(TimeBreak.start_at.desc())
+            .first())
+
+
+def _today_entry(user_id=None):
+    uid = user_id if user_id is not None else resolve_user_id()
+    today = now_local().date()
+    return (TimeEntry.query
+            .filter_by(user_id=uid, date=today)
+            .order_by(TimeEntry.id.desc())
+            .first())
+
+
+def _next_break_seq(entry):
+    n = (TimeBreak.query
+         .filter_by(time_entry_id=entry.id)
+         .count())
+    return n + 1
+
 
 @bp.route('/time-tracking')
 @login_required
@@ -33,7 +83,20 @@ def time_tracking():
         TimeEntry.date <= today
     ).order_by(TimeEntry.date.desc()).all()
     
-    return render_template('time_tracking.html', users=users, entries=entries, today=today, month_start=month_start)
+    today_entry = _today_entry()
+    open_br = _open_break(today_entry) if today_entry else None
+    today_breaks = []
+    if today_entry:
+        today_breaks = (TimeBreak.query
+                        .filter_by(time_entry_id=today_entry.id)
+                        .order_by(TimeBreak.start_at)
+                        .all())
+        _entry_totals(today_entry)
+
+    return render_template('time_tracking.html', users=users, entries=entries,
+                           today=today, month_start=month_start,
+                           today_entry=today_entry, today_breaks=today_breaks,
+                           open_break=open_br)
 
 
 def _clock_redirect():
@@ -71,6 +134,58 @@ def clock_in():
     return _clock_redirect()
 
 
+@bp.route('/time-tracking/break-start', methods=['POST'])
+@login_required
+def break_start():
+    """Начать паузу. Одновременно — только одна открытая."""
+    entry = _today_entry()
+    if not entry or not entry.clock_in:
+        flash(_('Not clocked in today'), 'error')
+        return _clock_redirect()
+    if entry.clock_out:
+        flash(_('Already clocked out today'), 'error')
+        return _clock_redirect()
+    if _open_break(entry):
+        flash(_('Break already running'), 'error')
+        return _clock_redirect()
+
+    br = TimeBreak(
+        time_entry_id=entry.id,
+        seq=_next_break_seq(entry),
+        start_at=now_local(),
+        notes=(request.form.get('notes') or '').strip() or None,
+    )
+    db.session.add(br)
+    _entry_totals(entry)
+    if not safe_commit():
+        flash(_('Save failed'), 'error')
+        return _clock_redirect()
+    flash(_('Break started at') + ' ' + br.start_at.strftime('%H:%M'), 'success')
+    return _clock_redirect()
+
+
+@bp.route('/time-tracking/break-end', methods=['POST'])
+@login_required
+def break_end():
+    """Закрыть текущую паузу."""
+    entry = _today_entry()
+    br = _open_break(entry)
+    if not br:
+        flash(_('No open break'), 'error')
+        return _clock_redirect()
+    now = now_local()
+    if br.start_at and now < br.start_at:
+        now = br.start_at
+    br.end_at = now
+    _entry_totals(entry)
+    if not safe_commit():
+        flash(_('Save failed'), 'error')
+        return _clock_redirect()
+    mins = int(round((br.end_at - br.start_at).total_seconds() / 60))
+    flash(_('Break ended') + ' (' + str(mins) + ' ' + _('min') + ')', 'success')
+    return _clock_redirect()
+
+
 @bp.route('/time-tracking/clock-out', methods=['POST'])
 @login_required
 def clock_out():
@@ -84,12 +199,11 @@ def clock_out():
         return _clock_redirect()
 
     entry.clock_out = now_local()
-    delta = entry.clock_out - entry.clock_in
-    hours = delta.total_seconds() / 3600
-    entry.hours_worked = max(0, round(hours - (entry.break_minutes or 0) / 60, 2))
-
-    # Overtime (standard 8h) — always recalculate
-    entry.overtime_hours = round(max(0, entry.hours_worked - 8), 2) or 0
+    # Открытая пауза закрывается вместе со сменой
+    br = _open_break(entry)
+    if br and not br.end_at:
+        br.end_at = entry.clock_out
+    _entry_totals(entry)
 
     if not safe_commit():
         flash(_('Save failed'), 'error')
@@ -122,22 +236,57 @@ def time_tracking_manual():
     if status == 'present':
         try:
             entry.clock_in = datetime.combine(date, datetime.strptime(request.form['clock_in'], '%H:%M').time())
-            entry.clock_out = datetime.combine(date, datetime.strptime(request.form['clock_out'], '%H:%M').time())
+            out_s = (request.form.get('clock_out') or '').strip()
+            if out_s:
+                entry.clock_out = datetime.combine(date, datetime.strptime(out_s, '%H:%M').time())
+                # ночной выход за полночь
+                if entry.clock_out < entry.clock_in:
+                    entry.clock_out += timedelta(days=1)
+            else:
+                entry.clock_out = None
         except (ValueError, KeyError):
             flash(_('Invalid time format (use HH:MM)'), 'error')
             return redirect(url_for('timekeeping.time_tracking'))
-        delta = entry.clock_out - entry.clock_in
-        hours = delta.total_seconds() / 3600
-        entry.break_minutes = safe_int(request.form.get('break_minutes'), 60)
-        entry.hours_worked = round(hours - (entry.break_minutes / 60), 2)
-        if entry.hours_worked > 8:
-            entry.overtime_hours = round(entry.hours_worked - 8, 2)
+
+        # Паузы вручную: "HH:MM-HH:MM" через запятую/точку с запятой
+        raw = (request.form.get('breaks') or '').strip()
+        TimeBreak.query.filter_by(time_entry_id=entry.id).delete()
+        if raw:
+            seq = 0
+            for chunk in raw.replace(';', ',').split(','):
+                chunk = chunk.strip()
+                if not chunk or '-' not in chunk:
+                    continue
+                a, b = [x.strip() for x in chunk.split('-', 1)]
+                try:
+                    t1 = datetime.combine(date, datetime.strptime(a, '%H:%M').time())
+                    t2 = datetime.combine(date, datetime.strptime(b, '%H:%M').time())
+                except ValueError:
+                    continue
+                if t2 < t1:
+                    t2 += timedelta(days=1)
+                seq += 1
+                db.session.add(TimeBreak(time_entry_id=entry.id, seq=seq, start_at=t1, end_at=t2))
+        else:
+            # старое поле break_minutes — одна общая пауза посередине (если указана)
+            bm = safe_int(request.form.get('break_minutes'), 0)
+            if bm and entry.clock_in and entry.clock_out:
+                mid = entry.clock_in + (entry.clock_out - entry.clock_in) / 2
+                db.session.add(TimeBreak(time_entry_id=entry.id, seq=1,
+                                         start_at=mid, end_at=mid + timedelta(minutes=bm)))
+        db.session.flush()
+        _entry_totals(entry)
+    else:
+        entry.break_minutes = 0
+        entry.hours_worked = 0
+        entry.overtime_hours = 0
     
     if not safe_commit():
         flash(_('Save failed'), 'error')
         return redirect(url_for('timekeeping.time_tracking'))
     flash(_('Time entry saved'), 'success')
     return redirect(url_for('timekeeping.time_tracking'))
+
 
 
 @bp.route('/vacations')
@@ -344,4 +493,184 @@ def team_hours_export():
         mimetype='text/csv',
         as_attachment=True,
         download_name=f'team-hours-{month}.csv'
+    )
+
+
+@bp.route('/time-report/hours')
+@login_required
+@role_required('admin', 'director')
+def hours_report():
+    """Детальный отчёт: смены, паузы, нетто-время. Период — произвольный."""
+    today = now_local().date()
+    default_from = today.replace(day=1)
+    date_from = request.args.get('from') or default_from.strftime('%Y-%m-%d')
+    date_to = request.args.get('to') or today.strftime('%Y-%m-%d')
+    user_filter = request.args.get('user_id', '')
+    try:
+        d_from = datetime.strptime(date_from, '%Y-%m-%d').date()
+        d_to = datetime.strptime(date_to, '%Y-%m-%d').date()
+    except ValueError:
+        d_from, d_to = default_from, today
+        date_from, date_to = d_from.strftime('%Y-%m-%d'), d_to.strftime('%Y-%m-%d')
+    if d_to < d_from:
+        d_from, d_to = d_to, d_from
+        date_from, date_to = d_from.strftime('%Y-%m-%d'), d_to.strftime('%Y-%m-%d')
+
+    from utils import get_effective_shift, get_shift_definition
+
+    q = TimeEntry.query.filter(TimeEntry.date >= d_from, TimeEntry.date <= d_to)
+    if user_filter:
+        try:
+            q = q.filter(TimeEntry.user_id == int(user_filter))
+        except ValueError:
+            pass
+    entries = q.order_by(TimeEntry.date, TimeEntry.user_id).all()
+
+    workers = User.query.filter(User.is_active_user == True,
+                                User.role.in_(['technician', 'user', 'planner', 'admin', 'director'])
+                                ).order_by(User.display_name).all()
+
+    rows = []
+    tot_gross = tot_pause = tot_net = 0.0
+    for e in entries:
+        breaks = (TimeBreak.query
+                   .filter_by(time_entry_id=e.id)
+                   .order_by(TimeBreak.start_at)
+                   .all())
+        _entry_totals(e)
+        gross = 0.0
+        if e.clock_in:
+            end = e.clock_out or now_local()
+            if end >= e.clock_in:
+                gross = (end - e.clock_in).total_seconds() / 3600
+        pause_h = (e.break_minutes or 0) / 60
+        net_h = e.hours_worked or 0
+
+        eff = get_effective_shift(e.user_id, e.date)
+        if eff:
+            shift_name = eff.get('name') or eff.get('code') or ''
+            shift_code = eff.get('code') or ''
+        else:
+            shift_name, shift_code = '', ''
+
+        brs = []
+        for i, b in enumerate(breaks, 1):
+            b_end = b.end_at
+            b_mins = 0
+            if b.start_at:
+                ref = b_end or (e.clock_out or now_local())
+                if ref >= b.start_at:
+                    b_mins = int(round((ref - b.start_at).total_seconds() / 60))
+            brs.append({
+                'seq': b.seq or i,
+                'start': b.start_at,
+                'end': b_end,
+                'mins': b_mins,
+                'open': b.end_at is None,
+            })
+
+        rows.append({
+            'entry': e,
+            'user': e.user,
+            'date': e.date,
+            'shift_name': shift_name,
+            'shift_code': shift_code,
+            'clock_in': e.clock_in,
+            'clock_out': e.clock_out,
+            'breaks': brs,
+            'gross': round(gross, 2),
+            'pause': round(pause_h, 2),
+            'net': round(net_h, 2),
+            'pause_min': e.break_minutes or 0,
+            'overtime': e.overtime_hours or 0,
+            'status': e.status,
+        })
+        tot_gross += gross
+        tot_pause += pause_h
+        tot_net += net_h
+
+    # паузы для админского ввода (все смены за период — подсказка формата)
+    return render_template(
+        'hours_report.html',
+        rows=rows,
+        date_from=date_from,
+        date_to=date_to,
+        user_filter=user_filter,
+        workers=workers,
+        totals={
+            'gross': round(tot_gross, 2),
+            'pause': round(tot_pause, 2),
+            'net': round(tot_net, 2),
+            'pause_min': int(round(tot_pause * 60)),
+            'days': len(rows),
+        },
+    )
+
+
+@bp.route('/time-report/hours/export')
+@login_required
+@role_required('admin', 'director')
+@director_only()
+def hours_report_export():
+    """CSV-выгрузка детального отчёта по часам и паузам."""
+    import csv, io
+    from utils import get_effective_shift
+
+    date_from = request.args.get('from') or now_local().replace(day=1).strftime('%Y-%m-%d')
+    date_to = request.args.get('to') or now_local().strftime('%Y-%m-%d')
+    user_filter = request.args.get('user_id', '')
+    try:
+        d_from = datetime.strptime(date_from, '%Y-%m-%d').date()
+        d_to = datetime.strptime(date_to, '%Y-%m-%d').date()
+    except ValueError:
+        d_from = d_to = now_local().date()
+
+    q = TimeEntry.query.filter(TimeEntry.date >= d_from, TimeEntry.date <= d_to)
+    if user_filter:
+        try:
+            q = q.filter(TimeEntry.user_id == int(user_filter))
+        except ValueError:
+            pass
+    entries = q.order_by(TimeEntry.date, TimeEntry.user_id).all()
+
+    buf = io.StringIO()
+    w = csv.writer(buf, delimiter=';')
+    w.writerow(['Werknemer', 'Datum', 'Dienst', 'Start', 'Einde',
+                'Pauze start', 'Pauze einde', 'Pauze (min)', 'Bruto (u)',
+                'Netto (u)', 'Overuren (u)', 'Status'])
+    for e in entries:
+        _entry_totals(e)
+        breaks = (TimeBreak.query
+                   .filter_by(time_entry_id=e.id)
+                   .order_by(TimeBreak.start_at)
+                   .all())
+        eff = get_effective_shift(e.user_id, e.date)
+        shift_name = (eff or {}).get('name') or ''
+        starts = ' | '.join(f'{i}) {b.start_at.strftime("%H:%M")}'
+                            for i, b in enumerate(breaks, 1) if b.start_at)
+        ends = ' | '.join(f'{i}) {b.end_at.strftime("%H:%M")}'
+                          for i, b in enumerate(breaks, 1) if b.end_at)
+        gross = 0.0
+        if e.clock_in and e.clock_out:
+            gross = (e.clock_out - e.clock_in).total_seconds() / 3600
+        w.writerow([
+            (e.user.display_name or e.user.username) if e.user else str(e.user_id),
+            e.date.strftime('%d-%m-%Y'),
+            shift_name,
+            e.clock_in.strftime('%H:%M') if e.clock_in else '',
+            e.clock_out.strftime('%H:%M') if e.clock_out else '',
+            starts,
+            ends,
+            e.break_minutes or 0,
+            round(gross, 2),
+            e.hours_worked or 0,
+            e.overtime_hours or 0,
+            e.status or '',
+        ])
+    out = buf.getvalue().encode('utf-8-sig')
+    return send_file(
+        io.BytesIO(out),
+        mimetype='text/csv',
+        as_attachment=True,
+        download_name=f'uren-{date_from}_{date_to}.csv'
     )
