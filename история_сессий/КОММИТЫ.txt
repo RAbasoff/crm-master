@@ -696,3 +696,13 @@ PA: N2 shortage=16, CO2 shortage=2 (пустых 0 после обмена).
 2026-12-06 — релиз 2.20.4.06
 История сессии + версия 2.20.4.05→2.20.4.06. CHANGELOG, whats_new, VERSION.txt,
 installer.iss / server_setup.iss. См. СЕССИЯ_2026-12-06.txt
+
+
+2026-12-13 — ec4c335
+3D-kaart Moeskroen: water- en krachtstroomnetwerken (utility_networks.js)
+met automatische aansluitingen op machines. Perslucht-uitbreiding: drie lagen
+(Perslucht/Waterleidingen/Krachtstroomleidingen) met eigen knoppen.
+NL-vertaling «Krachtstroomleidingen». QA + screenshots. Deploy naar PA.
+
+2026-12-13 — 2.20.10.01
+Versie + sessielog 2026-12-13. Zie СЕССИЯ_2026-12-13.txt

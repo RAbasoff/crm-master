@@ -568,5 +568,19 @@
     "en": [
       "Auto-reload van verouderde browserversie; sessielog 2026-12-10."
     ]
+  },
+  "2.20.10.01": {
+    "ru": [
+      "3D-карта Moeskroen: сети воды и электричества с автоподводкой к станкам",
+      "Три слоя: Perslucht / Waterleidingen / Krachtstroomleidingen"
+    ],
+    "nl": [
+      "3D-kaart Moeskroen: water- en krachtstroomnetwerken met automatische aansluitingen op machines",
+      "Drie lagen: Perslucht / Waterleidingen / Krachtstroomleidingen"
+    ],
+    "en": [
+      "Moeskroen 3D map: water and power networks auto-routed to machines",
+      "Three layers: air / water / power"
+    ]
   }
 }

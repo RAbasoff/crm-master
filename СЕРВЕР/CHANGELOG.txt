@@ -1,3 +1,7 @@
+2.20.10.01 | 2026-12-13 18:55
+3D-kaart Moeskroen: water- en krachtstroomnetwerken met automatische
+aansluitingen op machines (net als perslucht). Autorangschikken: 35 machines.
+
 2.20.9.02 | 2026-12-10 08:39
 Auto-reload van verouderde browserversie; sessielog 2026-12-10.
 
