@@ -5947,6 +5947,9 @@ msgstr "Waterpunten"
 msgid "Water lines"
 msgstr "Waterleidingen"
 
+msgid "Power lines"
+msgstr "Krachtstroomleidingen"
+
 msgid "Add water point"
 msgstr "Waterpunt toevoegen"
 

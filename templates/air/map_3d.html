@@ -17,6 +17,11 @@
         {% if (map_mode or 'air') == 'air' %}
         <button class="btn btn-sm" id="btnAir" style="background:#e67e22;color:#fff" onclick="toggleAir()">🌀 {{ _('Air lines') }}</button>
         {% endif %}
+        {% if (map_mode or 'air') == 'moeskroen' %}
+        <button class="btn btn-sm" id="btnAirNet" style="background:#e67800;color:#fff" onclick="toggleAirNet()">🌀 {{ _('Compressed air') }}</button>
+        <button class="btn btn-sm" id="btnWaterNet" style="background:#1565c0;color:#fff" onclick="toggleWaterNet()">💧 {{ _('Water lines') }}</button>
+        <button class="btn btn-sm" id="btnPowerNet" style="background:#f9a825;color:#222" onclick="togglePowerNet()">⚡ {{ _('Power lines') }}</button>
+        {% endif %}
         <button class="btn btn-sm" id="btnLbl" style="background:#3498db;color:#fff" onclick="toggleLabels()">🏷 {{ _('Labels') }}</button>
         <button class="btn btn-sm" style="background:#7e57c2;color:#fff" onclick="topView()">⬆ {{ _('Top view') }}</button>
     </div>
@@ -120,6 +125,7 @@
 <script src="/static/js/OrbitControls.js"></script>
 <script src="/static/js/machine_models.js"></script>
 <script src="/static/js/air_network.js"></script>
+<script src="/static/js/utility_networks.js"></script>
 <script>
 (function () {
     // Фабрика: реальные метры (Moeskroen — из чертежа DWG)
@@ -177,10 +183,14 @@
     const design = { walls: [], gates: [], pipes: [], valves: [], machines: [], hidden: {} };
     const airGroup = new THREE.Group();   // воздуховоды
     const airNetGroup = new THREE.Group(); // разводка сжатого воздуха (магистраль + спуски)
+    const waterNetGroup = new THREE.Group(); // разводка воды (магистраль + подводки)
+    const powerNetGroup = new THREE.Group(); // разводка электричества (лоток + кабели)
     const wallsGroup = new THREE.Group(); // стены + проходы
     const ceilGroup = new THREE.Group();  // потолок
     const labelGroup = new THREE.Group();
-    scene.add(root); scene.add(machinesGroup); scene.add(airGroup); scene.add(airNetGroup); scene.add(wallsGroup); scene.add(ceilGroup); scene.add(labelGroup);
+    scene.add(root); scene.add(machinesGroup); scene.add(airGroup); scene.add(airNetGroup);
+    scene.add(waterNetGroup); scene.add(powerNetGroup);
+    scene.add(wallsGroup); scene.add(ceilGroup); scene.add(labelGroup);
 
     // разводка сжатого воздуха: кольцо + ветки из расчёта, спуски — автоматически
     let AIR_NET = null;
@@ -198,6 +208,14 @@
         while (airNetGroup.children.length) airNetGroup.remove(airNetGroup.children[0]);
         const ag = window.AirNetwork.rebuild(THREE, design.machines);
         while (ag.children.length) airNetGroup.add(ag.children[0]);
+    }
+    function rebuildUtilNets() {
+        if (!window.UtilityNets || MAP_MODE !== 'moeskroen') return;
+        while (waterNetGroup.children.length) waterNetGroup.remove(waterNetGroup.children[0]);
+        while (powerNetGroup.children.length) powerNetGroup.remove(powerNetGroup.children[0]);
+        const nets = window.UtilityNets.rebuild(THREE, design.machines);
+        while (nets.water.children.length) waterNetGroup.add(nets.water.children[0]);
+        while (nets.power.children.length) powerNetGroup.add(nets.power.children[0]);
     }
 
     // ── Потолок: полупрозрачная плита + лёгкая сетка ──
@@ -511,6 +529,7 @@
 
     // ── Переключатели ──
     let airOn = true, labelsOn = false, wallsOn = true, ceilOn = true, machinesOn = true;
+    let airNetOn = true, waterNetOn = true, powerNetOn = true;
     function flip(btnId, on) {
         const b = document.getElementById(btnId);
         if (b) b.style.opacity = on ? '1' : '0.4';
@@ -518,6 +537,15 @@
     flip('btnLbl', false);
     window.toggleAir = function () {
         airOn = !airOn; airGroup.visible = airOn; pipesLayer.visible = airOn; flip('btnAir', airOn);
+    };
+    window.toggleAirNet = function () {
+        airNetOn = !airNetOn; airNetGroup.visible = airNetOn; flip('btnAirNet', airNetOn);
+    };
+    window.toggleWaterNet = function () {
+        waterNetOn = !waterNetOn; waterNetGroup.visible = waterNetOn; flip('btnWaterNet', waterNetOn);
+    };
+    window.togglePowerNet = function () {
+        powerNetOn = !powerNetOn; powerNetGroup.visible = powerNetOn; flip('btnPowerNet', powerNetOn);
     };
     window.toggleLabels = function () {
         labelsOn = !labelsOn; labelGroup.visible = labelsOn; flip('btnLbl', labelsOn);
@@ -1202,6 +1230,7 @@
             });
         });
         rebuildAirNet();
+        rebuildUtilNets();
         rebuildMachineList();
         try { localStorage.setItem(LSK, JSON.stringify(design)); } catch (e) {}
         saveDesignToServer();
