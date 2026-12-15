@@ -1,3 +1,6 @@
+2.20.11.01 | 2026-12-15 13:41
+Snelheid: foto's/video's comprimeren bij upload; 3D draineertafel + draaitafel; Seydelman 2.5x
+
 2.20.10.01 | 2026-12-13 18:55
 3D-kaart Moeskroen: water- en krachtstroomnetwerken met automatische
 aansluitingen op machines (net als perslucht). Autorangschikken: 35 machines.

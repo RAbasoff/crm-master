@@ -582,5 +582,16 @@
       "Moeskroen 3D map: water and power networks auto-routed to machines",
       "Three layers: air / water / power"
     ]
+  },
+  "2.20.11.01": {
+    "ru": [
+      "Snelheid: foto's/video's comprimeren bij upload; 3D draineertafel + draaitafel; Seydelman 2.5x"
+    ],
+    "nl": [
+      "Snelheid: foto's/video's comprimeren bij upload; 3D draineertafel + draaitafel; Seydelman 2.5x"
+    ],
+    "en": [
+      "Snelheid: foto's/video's comprimeren bij upload; 3D draineertafel + draaitafel; Seydelman 2.5x"
+    ]
   }
 }

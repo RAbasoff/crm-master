@@ -111,12 +111,15 @@
         });
 
         // compressor station block + feeder to the ring
+        // (net.compressor.off = true → станция временно скрыта с карты)
         var c = net.compressor;
-        box(THREE, g, c.room_w, 3.2, c.room_d, c.x, 1.6, c.z, COL_COMP, 0.22);
-        box(THREE, g, c.room_w + 0.4, 0.3, c.room_d + 0.4, c.x, 3.35, c.z, COL_COMP, 0.35);
-        var p = nearestOnRing(c.x, c.z);
-        tube(THREE, g, [[c.x, 2.2, c.z], [p[0], 2.2, p[1]], [p[0], MAIN_H, p[1]]],
-             R_MAIN, COL_COMP);
+        if (!c.off) {
+            box(THREE, g, c.room_w, 3.2, c.room_d, c.x, 1.6, c.z, COL_COMP, 0.22);
+            box(THREE, g, c.room_w + 0.4, 0.3, c.room_d + 0.4, c.x, 3.35, c.z, COL_COMP, 0.35);
+            var p = nearestOnRing(c.x, c.z);
+            tube(THREE, g, [[c.x, 2.2, c.z], [p[0], 2.2, p[1]], [p[0], MAIN_H, p[1]]],
+                 R_MAIN, COL_COMP);
+        }
 
         // auto-routed drops to every air-consuming machine
         (machines || []).forEach(function (m) {

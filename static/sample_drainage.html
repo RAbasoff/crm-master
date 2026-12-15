@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>ОБРАЗЕЦ — 3D водоотведение Moeskroen</title>
+<style>
+    body { margin: 0; background: #14161c; color: #e8eef5; font-family: system-ui, Segoe UI, sans-serif; }
+    #hdr { padding: 10px 14px 6px; }
+    #hdr h1 { font-size: 17px; margin: 0 0 4px; }
+    #hdr p { font-size: 12px; color: #9fb0c3; margin: 2px 0; }
+    .btns { display: flex; gap: 7px; flex-wrap: wrap; padding: 6px 14px 10px; }
+    button {
+        border: 0; border-radius: 7px; padding: 8px 13px; font-size: 13px;
+        cursor: pointer; opacity: 1; transition: opacity .15s;
+    }
+    button.dim { opacity: 0.42; }
+    #scene { width: 100%; height: 68vh; min-height: 420px; position: relative; }
+    #legend {
+        display: flex; gap: 16px; flex-wrap: wrap; padding: 9px 14px 14px;
+        font-size: 11.5px; color: #aab7c4;
+    }
+    .sw { display: inline-block; width: 13px; height: 13px; border-radius: 3px; vertical-align: -2px; margin-right: 5px; }
+    .note {
+        margin: 0 14px 12px; padding: 8px 12px; border-left: 3px solid #f9a825;
+        background: rgba(249,168,37,0.08); font-size: 11.5px; color: #d8c9a0; border-radius: 0 6px 6px 0;
+    }
+</style>
+</head>
+<body>
+
+<div id="hdr">
+    <h1>ОБРАЗЕЦ — водоотведение (канализация) в 3D · Moeskroen</h1>
+    <p>Демонстрация стиля: три системы (FWA / DWA / HWA), трапы, смотровые колодцы, жироуловитель, выпуски.</p>
+    <p>Геометрия условная — реальная схема будет нанесена после предоставления исходных данных.</p>
+</div>
+
+<div class="btns">
+    <button id="bFwa" style="background:#7b1fa2;color:#fff" onclick="tog('fwa',this)">🟣 Производственные стоки (FWA)</button>
+    <button id="bDwa" style="background:#6d4c41;color:#fff" onclick="tog('dwa',this)">🟤 Бытовые стоки (DWA)</button>
+    <button id="bHwa" style="background:#2e7d32;color:#fff" onclick="tog('hwa',this)">🟢 Ливневая (HWA)</button>
+    <button id="bWall" style="background:#9fb3c8;color:#222" onclick="tog('walls',this)">🧱 Стены</button>
+    <button id="bMach" style="background:#27ae60;color:#fff" onclick="tog('mach',this)">⚙ Станки</button>
+    <button style="background:#7e57c2;color:#fff" onclick="topView()">⬆ Вид сверху</button>
+    <button style="background:#2c3e50;color:#fff" onclick="resetCam()">🎥 Сброс камеры</button>
+</div>
+
+<div class="note">
+    <strong>На что смотреть:</strong> толстая магистраль у пола с уклоном к выпуску · врезки к трапам у «мокрых» станков ·
+    цилиндры — смотровые колодцы · жёлтый блок — жироуловитель · зелёные стояки — водостоки с крыши.
+    Высоты даны у пола (0,25–0,5 м), чтобы не перекрывать существующие сети (вода 3,4 м · эл. 4,1 м · воздух 4,5 м).
+</div>
+
+<div id="scene"></div>
+
+<div id="legend">
+    <span><span class="sw" style="background:#7b1fa2"></span>FWA — производственные стоки</span>
+    <span><span class="sw" style="background:#6d4c41"></span>DWA — бытовые стоки</span>
+    <span><span class="sw" style="background:#2e7d32"></span>HWA — ливневая канализация</span>
+    <span><span class="sw" style="background:#546e7a"></span>Смотровой колодец</span>
+    <span><span class="sw" style="background:#ffb300"></span>Жироуловитель</span>
+    <span><span class="sw" style="background:#90a4ae;border-radius:50%"></span>Напольный трап</span>
+    <span><span class="sw" style="background:#263238"></span>Выпуск в коллектор</span>
+</div>
+
+<script src="js/three.min.js"></script>
+<script src="js/OrbitControls.js"></script>
+<script src="js/machine_models.js"></script>
+<script>
+(function () {
+    'use strict';
+
+    // ── сцена ─────────────────────────────────────────────────────────────
+    var scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x14161c);
+    var camera = new THREE.PerspectiveCamera(52, 1, 0.1, 500);
+    var renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setPixelRatio(window.devicePixelRatio || 1);
+    document.getElementById('scene').appendChild(renderer.domElement);
+
+    var controls = new THREE.OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+
+    scene.add(new THREE.AmbientLight(0xb8c4d4, 0.85));
+    var sun = new THREE.DirectionalLight(0xffffff, 0.75);
+    sun.position.set(40, 60, 25);
+    scene.add(sun);
+    var fill = new THREE.DirectionalLight(0x88aaff, 0.25);
+    fill.position.set(-30, 25, -30);
+    scene.add(fill);
+
+    function resize() {
+        var el = document.getElementById('scene');
+        camera.aspect = el.clientWidth / el.clientHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(el.clientWidth, el.clientHeight);
+    }
+    window.addEventListener('resize', resize);
+
+    // ── пол + сетка ──────────────────────────────────────────────────────
+    var floorMat = new THREE.MeshStandardMaterial({ color: 0xd7dce2, roughness: 0.92, metalness: 0.02 });
+    var floor = new THREE.Mesh(new THREE.PlaneGeometry(76.4, 60), floorMat);
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.y = -0.02;
+    scene.add(floor);
+
+    var grid = new THREE.GridHelper(80, 40, 0x8fa3b8, 0xb6c2cf);
+    grid.position.y = 0.002;
+    grid.material.opacity = 0.22;
+    grid.material.transparent = true;
+    scene.add(grid);
+
+    // ── группы слоёв ─────────────────────────────────────────────────────
+    var layers = {
+        fwa: new THREE.Group(),
+        dwa: new THREE.Group(),
+        hwa: new THREE.Group(),
+        walls: new THREE.Group(),
+        mach: new THREE.Group()
+    };
+    Object.keys(layers).forEach(function (k) { scene.add(layers[k]); });
+
+    // ── стены (контур 76,4 × 60 м, как на карте) ─────────────────────────
+    (function () {
+        var mat = new THREE.MeshStandardMaterial({
+            color: 0x9fb3c8, transparent: true, opacity: 0.16, roughness: 0.8
+        });
+        function wall(w, d, x, z) {
+            var m = new THREE.Mesh(new THREE.BoxGeometry(w, 10, d), mat);
+            m.position.set(x, 5, z);
+            layers.walls.add(m);
+        }
+        wall(76.4, 0.28, 0, -29.86);
+        wall(76.4, 0.28, 0, 29.86);
+        wall(0.28, 59.4, -38.06, 0);
+        wall(0.28, 59.4, 38.06, 0);
+    })();
+
+    // ── помощники (труба/блок) ──────────────────────────────────────────
+    function tube(g, pts, r, color, opac) {
+        if (!pts || pts.length < 2) return;
+        var mat = new THREE.MeshStandardMaterial({
+            color: color, metalness: 0.5, roughness: 0.4,
+            transparent: opac != null, opacity: opac == null ? 1 : opac
+        });
+        for (var i = 0; i < pts.length - 1; i++) {
+            var a = new THREE.Vector3(pts[i][0], pts[i][1], pts[i][2]);
+            var b = new THREE.Vector3(pts[i + 1][0], pts[i + 1][1], pts[i + 1][2]);
+            var dir = b.clone().sub(a), L = dir.length();
+            if (L < 0.02) continue;
+            var m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, L, 12), mat);
+            m.position.copy(a).add(b).multiplyScalar(0.5);
+            m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+            g.add(m);
+        }
+        pts.forEach(function (p) {
+            var s = new THREE.Mesh(new THREE.SphereGeometry(r * 1.45, 10, 8), mat);
+            s.position.set(p[0], p[1], p[2]);
+            g.add(s);
+        });
+    }
+
+    function box(g, w, h, d, x, y, z, color, opac) {
+        var mat = new THREE.MeshStandardMaterial({
+            color: color, transparent: opac != null,
+            opacity: opac == null ? 1 : opac, roughness: 0.6, metalness: 0.2
+        });
+        var m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+        m.position.set(x, y, z);
+        g.add(m);
+        return m;
+    }
+
+    // напольный трап: рамка + решётка
+    function floorDrain(g, x, z, col) {
+        box(g, 0.55, 0.07, 0.55, x, 0.035, z, 0x455a64, 0.95);
+        var grate = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.21, 0.21, 0.05, 14),
+            new THREE.MeshStandardMaterial({ color: 0x78909c, metalness: 0.7, roughness: 0.35 })
+        );
+        grate.position.set(x, 0.09, z);
+        g.add(grate);
+        // патрубок трапа вниз к магистрали
+        tube(g, [[x, 0.09, z], [x, 0.3, z]], 0.045, col);
+    }
+
+    // смотровой колодец
+    function manhole(g, x, z, col) {
+        var body = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.42, 0.46, 0.55, 16),
+            new THREE.MeshStandardMaterial({ color: 0x546e7a, roughness: 0.7, metalness: 0.25 })
+        );
+        body.position.set(x, 0.275, z);
+        g.add(body);
+        var lid = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.46, 0.46, 0.07, 16),
+            new THREE.MeshStandardMaterial({ color: 0x37474f, metalness: 0.55, roughness: 0.45 })
+        );
+        lid.position.set(x, 0.585, z);
+        g.add(lid);
+        var ring = new THREE.Mesh(
+            new THREE.TorusGeometry(0.3, 0.035, 8, 20),
+            new THREE.MeshStandardMaterial({ color: col, metalness: 0.4, roughness: 0.5 })
+        );
+        ring.rotation.x = Math.PI / 2;
+        ring.position.set(x, 0.625, z);
+        g.add(ring);
+    }
+
+    // выпуск через стену
+    function outlet(g, x, z, dirX, col, name) {
+        tube(g, [[x - dirX * 2.2, 0.3, z], [x + dirX * 1.4, 0.3, z]], 0.16, col);
+        var head = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.26, 0.26, 0.5, 12),
+            new THREE.MeshStandardMaterial({ color: 0x263238, metalness: 0.5, roughness: 0.5 })
+        );
+        head.rotation.z = Math.PI / 2;
+        head.position.set(x + dirX * 1.55, 0.3, z);
+        g.add(head);
+    }
+
+    // ── FWA: производственные стоки (фиолетовый) ─────────────────────────
+    // магистраль с уклоном к выпуску на восточной стене
+    var FWA_COL = 0x7b1fa2, FWA_DROP = 0xba68c8;
+    (function () {
+        var g = layers.fwa;
+        var y0 = 0.46, y1 = 0.3; // уклон ~0.4% к выпуску
+        tube(g, [
+            [-31, y0 + 0.05, -16], [-10, y0 + 0.02, -16],
+            [10, y1 + 0.02, -16], [30, y1, -16], [38.1, y1, -16]
+        ], 0.155, FWA_COL);
+
+        // колодцы на магистрали
+        manhole(g, -31, -16, FWA_COL);
+        manhole(g, -10, -16, FWA_COL);
+        manhole(g, 10, -16, FWA_COL);
+        manhole(g, 30, -16, FWA_COL);
+
+        // жироуловитель
+        box(g, 2.6, 1.35, 1.7, -10, 0.68, -12.6, 0xffb300, 0.42);
+        box(g, 2.7, 0.12, 1.8, -10, 1.42, -12.6, 0xf57f17, 0.6);
+        tube(g, [[-10, 0.42, -16], [-10, 0.42, -14.2]], 0.1, FWA_COL);
+
+        // ветки + трапы у «мокрых» станков
+        var drops = [
+            [-24, -22], [-18, -22],       // печи
+            [4, -12],                     // тумблер
+            [-24, -8],                    // вакуум
+            [12, -2],                     // VULBUS
+            [-28, -2]                     // инжектор
+        ];
+        drops.forEach(function (p) {
+            var mx = p[0], mz = p[1];
+            var yb = y0 + (y1 - y0) * (mx + 31) / 69;
+            floorDrain(g, mx, mz, FWA_DROP);
+            // ветка: трап → магистраль (высота врезки по уклону магистрали)
+            tube(g, [[mx, 0.3, mz], [mx, yb, -16]], 0.075, FWA_DROP);
+        });
+
+        outlet(g, 38.1, -16, 1, FWA_COL);
+    })();
+
+    // ── DWA: бытовые стоки (коричневый) ──────────────────────────────────
+    var DWA_COL = 0x6d4c41, DWA_DROP = 0xa1887f;
+    (function () {
+        var g = layers.dwa;
+        tube(g, [
+            [-22, 0.42, 16], [0, 0.38, 16], [20, 0.34, 16], [38.1, 0.32, 16]
+        ], 0.135, DWA_COL);
+
+        manhole(g, -22, 16, DWA_COL);
+        manhole(g, 0, 16, DWA_COL);
+        manhole(g, 20, 16, DWA_COL);
+
+        // трапы санитарной зоны
+        [[-20, 12], [-14, 12], [-8, 12], [-20, 20]].forEach(function (p) {
+            floorDrain(g, p[0], p[1], DWA_DROP);
+            tube(g, [[p[0], 0.3, p[1]], [p[0], 0.4, 16]], 0.065, DWA_DROP);
+        });
+
+        outlet(g, 38.1, 16, 1, DWA_COL);
+    })();
+
+    // ── HWA: ливневая (зелёный) — стояки с крыши + коллектор ─────────────
+    var HWA_COL = 0x2e7d32, HWA_DROP = 0x66bb6a;
+    (function () {
+        var g = layers.hwa;
+        // периметральный коллектор
+        tube(g, [
+            [-34, 0.34, 26], [0, 0.32, 26], [34, 0.3, 26], [37, 0.3, 26]
+        ], 0.145, HWA_COL);
+        tube(g, [
+            [-34, 0.36, -26], [-34, 0.36, 0], [-34, 0.34, 26]
+        ], 0.145, HWA_COL);
+        tube(g, [
+            [-34, 0.36, -26], [10, 0.34, -26], [37, 0.32, -26]
+        ], 0.145, HWA_COL);
+
+        // водосточные стояки с крыши
+        var spouts = [
+            [-34, -26], [-34, 0], [-34, 26], [-8, 26], [18, 26], [37, 26], [37, -26]
+        ];
+        spouts.forEach(function (p) {
+            tube(g, [[p[0], 7.2, p[1]], [p[0], 0.35, p[1]]], 0.11, HWA_DROP);
+            // воронка на крыше
+            var head = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.32, 0.16, 0.35, 12),
+                new THREE.MeshStandardMaterial({ color: HWA_DROP, metalness: 0.45, roughness: 0.45 })
+            );
+            head.position.set(p[0], 7.45, p[1]);
+            g.add(head);
+        });
+
+        manhole(g, -34, 26, HWA_COL);
+        manhole(g, 0, 26, HWA_COL);
+        manhole(g, 37, 26, HWA_COL);
+
+        outlet(g, 37, 26, 1, HWA_COL);
+    })();
+
+    // ── станки (образцы, из каталога моделей) ────────────────────────────
+    (function () {
+        var list = [
+            { name: 'Oven 1', style: 'oven', x: -24, z: -22, rot: 0 },
+            { name: 'Oven 2', style: 'oven', x: -18, z: -22, rot: 0 },
+            { name: 'Ghunter Trommel 1', style: 'tumbler', x: 4, z: -12, rot: 0.4 },
+            { name: 'Penta Vac', style: 'vacuum', x: -24, z: -8, rot: -0.3 },
+            { name: 'VULBUS 1', style: 'filler', x: 12, z: -2, rot: 0 },
+            { name: 'Handtmann Injector', style: 'injector', x: -28, z: -2, rot: 1.57 },
+            { name: 'ISHIDA', style: 'ishida', x: -30, z: 8, rot: 0 },
+            { name: 'Metaaldetector', style: 'detector', x: -26, z: 10, rot: 0.2 }
+        ];
+        list.forEach(function (d) {
+            var lib = (window.MachineModels && window.MachineModels.build) ? window.MachineModels.build(d) : null;
+            if (lib) {
+                lib.scale.setScalar(0.5);
+                lib.position.set(d.x, 0, d.z);
+                lib.rotation.y = d.rot;
+                layers.mach.add(lib);
+            } else {
+                box(layers.mach, 2, 1.8, 1.4, d.x, 0.9, d.z, 0xb0bec5);
+            }
+        });
+    })();
+
+    // ── кнопки слоёв ────────────────────────────────────────────────────
+    window.tog = function (key, btn) {
+        layers[key].visible = !layers[key].visible;
+        btn.classList.toggle('dim', !layers[key].visible);
+    };
+    window.topView = function () {
+        camera.position.set(0, 95, 0.01);
+        controls.target.set(0, 0, 0);
+        controls.update();
+    };
+    window.resetCam = function () {
+        camera.position.set(44, 34, 50);
+        controls.target.set(0, 1, 0);
+        controls.update();
+    };
+
+    resetCam();
+    resize();
+
+    (function animate() {
+        requestAnimationFrame(animate);
+        controls.update();
+        renderer.render(scene, camera);
+    })();
+})();
+</script>
+</body>
+</html>
