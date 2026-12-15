@@ -584,14 +584,20 @@
     ]
   },
   "2.20.11.01": {
-    "ru": [
-      "Snelheid: foto's/video's comprimeren bij upload; 3D draineertafel + draaitafel; Seydelman 2.5x"
-    ],
     "nl": [
-      "Snelheid: foto's/video's comprimeren bij upload; 3D draineertafel + draaitafel; Seydelman 2.5x"
+      "Foto's en video's worden automatisch gecomprimeerd — uploaden gaat veel sneller",
+      "Nieuwe 3D-modellen: draineertafel en draaitafel (roterende tafel)",
+      "Lift Seydelman op de 3D-kaart is 2,5× groter"
+    ],
+    "ru": [
+      "Фото и видео сжимаются автоматически — загрузка идёт в разы быстрее",
+      "Новые 3D-модели: draineertafel и draaitafel (вращающийся стол)",
+      "Lift Seydelman на 3D-карте увеличен в 2,5 раза"
     ],
     "en": [
-      "Snelheid: foto's/video's comprimeren bij upload; 3D draineertafel + draaitafel; Seydelman 2.5x"
+      "Photos and videos are auto-compressed — uploads are much faster",
+      "New 3D models: drain table and rotary table",
+      "Lift Seydelman on the 3D map is 2.5× larger"
     ]
   }
 }
