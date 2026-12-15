@@ -793,6 +793,52 @@
         box(g, W, 0.028, 0.07, 0, TOP + 0.37, -D / 2 + 0.045, inoxDark);
     }, { w: 2.0, d: 0.9, h: 1.0 });
 
+    // draaitafel / rotary accumulation table — круглый вращающийся стол
+    // для линии Oktopus: нерж. диск, направляющие, станина с приводом
+    reg('rotary_table', function (g) {
+        var inox = MAT.inox, inoxDark = MAT.inoxDark, steel = MAT.steel, dark = MAT.dark;
+        var R = 0.62, TOP = 0.85;
+        // станина: конусная ножка + основание
+        cyl(g, 0.20, TOP - 0.10, 0, (TOP - 0.10) / 2, 0, inoxDark);
+        cyl(g, 0.32, 0.06, 0, 0.06, 0, dark);
+        cyl(g, 0.24, 0.05, 0, 0.16, 0, inoxDark);
+        // приводной кожух под диском
+        cyl(g, 0.30, 0.16, 0, TOP - 0.28, 0, dark);
+        cyl(g, 0.12, 0.10, 0, TOP - 0.28, 0, steel);
+        // поворотный диск
+        cyl(g, R, 0.05, 0, TOP, 0, inox);
+        cyl(g, R - 0.03, 0.018, 0, TOP + 0.032, 0, MAT.white);
+        // кольцевой бортик по краю диска
+        // (несколько сегментов — визуально как гнутый поручень)
+        for (var a = 0; a < 12; a++) {
+            var ang = a * Math.PI / 6;
+            var rx = Math.cos(ang) * (R - 0.01), rz = Math.sin(ang) * (R - 0.01);
+            var seg = box(g, 0.30, 0.055, 0.035, rx, TOP + 0.075, rz, inox);
+            seg.rotation.y = -ang + Math.PI / 2;
+        }
+        // вертикальные стойки поручня
+        for (var b = 0; b < 6; b++) {
+            var ang2 = b * Math.PI / 3 + 0.25;
+            cyl(g, 0.016, 0.12, Math.cos(ang2) * (R - 0.01), TOP + 0.07, Math.sin(ang2) * (R - 0.01), inoxDark);
+        }
+        // поворотный поручень (верхнее кольцо)
+        for (var c = 0; c < 12; c++) {
+            var ang3 = c * Math.PI / 6 + 0.12;
+            var rx3 = Math.cos(ang3) * (R - 0.01), rz3 = Math.sin(ang3) * (R - 0.01);
+            var seg3 = box(g, 0.30, 0.03, 0.03, rx3, TOP + 0.135, rz3, inox);
+            seg3.rotation.y = -ang3 + Math.PI / 2;
+        }
+        // регулируемая направляющая «лопатка» (распределитель продукта)
+        var fin = box(g, 0.34, 0.10, 0.028, 0.16, TOP + 0.12, -0.18, MAT.white);
+        fin.rotation.y = 0.7;
+        cyl(g, 0.018, 0.16, 0.02, TOP + 0.12, -0.02, inoxDark);
+        // пульт с кнопкой стоп
+        box(g, 0.22, 0.30, 0.16, 0.42, TOP + 0.18, -0.38, dark);
+        cyl(g, 0.035, 0.03, 0.42, TOP + 0.30, -0.47, MAT.green);
+        // кабельный ввод
+        cyl(g, 0.03, 0.12, -0.22, 0.10, 0.18, MAT.rubber, 'x');
+    }, { w: 1.3, d: 1.3, h: 1.0 });
+
     // CAVECO Ypsilon — вакуумный клиппер: нерж. корпус на колёсах,
     // подающая лента слева, синий кожух клиппера, пульт с экраном справа
     reg('ypsilon', function (g) {
@@ -969,6 +1015,7 @@
     // order matters: most specific patterns first
     var RULES = [
         [/(drain|draineer|drainage ?tafel|lektafel|aflekker|droogtafel|drain ?table)/, 'drain_table'],
+        [/(draaitafel|draai ?tafel|draainde|rotary ?table|turntable|draaiplateau|carrousel)/, 'rotary_table'],
         [/(lift)/, 'lift'],                                  // 'Lift Gunter' before gunther/tumbler
         [/(gt1|tray seal|proseal|pro seal)/, 'trayseal'],
         [/(bandall|bander|banding|bundel)/, 'bander'],
@@ -1003,6 +1050,7 @@
     // (ISHIDA carries the type «Lift, vlees verdelen»).
     var BRAND = [
         [/(drain|draineer|lektafel|aflekker)/, 'drain_table'],
+        [/(draaitafel|draai ?tafel|draainde|rotary|turntable|draaiplateau|carrousel)/, 'rotary_table'],
         [/(lift)/, 'lift'],
         [/(ishida|weger)/, 'ishida'],
         [/(treif|argon)/, 'dicer'],
