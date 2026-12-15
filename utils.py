@@ -504,12 +504,16 @@ def _optimize_video(path):
     if ext not in _VIDEO_EXTS:
         return None
     tmp = path + '.tmp.mp4'
-    # fit inside 1280×720, keep aspect; veryfast+crf28 is a good size/quality trade
-    vf = f"scale=1280:{_VIDEO_MAX_H}:force_original_aspect_ratio=decrease"
+    # fit inside 1280×720, keep aspect; force even WxH (libx264 rejects odd sizes
+    # e.g. 405×720 from a portrait phone clip)
+    vf = (f"scale=1280:{_VIDEO_MAX_H}:force_original_aspect_ratio=decrease,"
+          f"scale=trunc(iw/2)*2:trunc(ih/2)*2")
     cmd = [
         ff, '-y', '-i', path,
+        '-map', '0:v:0', '-map', '0:a:0?',
         '-vf', vf,
         '-c:v', 'libx264', '-preset', 'veryfast', '-crf', str(_VIDEO_CRF),
+        '-pix_fmt', 'yuv420p',
         '-c:a', 'aac', '-b:a', '96k',
         '-movflags', '+faststart',
         '-map_metadata', '-1',
