@@ -48,7 +48,16 @@ def main():
         return
     files = [f for f in os.listdir(UP)
              if os.path.splitext(f)[1].lower() in VID
+             and not f.endswith('.tmp.mp4')
              and os.path.isfile(os.path.join(UP, f))]
+    # leftover tmp from an interrupted transcode
+    for f in os.listdir(UP):
+        if f.endswith('.tmp.mp4'):
+            try:
+                os.remove(os.path.join(UP, f))
+                print('removed leftover', f)
+            except Exception:
+                pass
     print(f'video candidates: {len(files)}  apply={APPLY}')
     before = after = 0
     changed = 0
@@ -56,6 +65,8 @@ def main():
     t0 = time.time()
     for i, fn in enumerate(sorted(files), 1):
         p = os.path.join(UP, fn)
+        if not os.path.isfile(p):
+            continue
         sz0 = os.path.getsize(p)
         before += sz0
         if not APPLY:
