@@ -57,15 +57,8 @@
             <option value="">{{ _('Machine from module') }}…</option>
         </select>
         <button class="btn btn-sm" onclick="placeFromCatalog()" style="background:#27ae60;color:#fff">➕ {{ _('Place') }}</button>
-        <select id="newMachStyle" class="tool-btn" style="padding:4px 6px" title="{{ _('Style') }}">
-            <option value="cabinet">🗄</option>
-            <option value="wrapper">📦</option>
-            <option value="filler">🫙</option>
-            <option value="compressor">💨</option>
-            <option value="ishida">⚖️</option>
-            <option value="ypsilon">🖇 CAVECO</option>
-            <option value="incline">📐 {{ _("Conveyor") }}</option>
-            <option value="conveyor">➡️</option>
+        <select id="newMachStyle" class="tool-btn" style="padding:4px 6px;max-width:180px" title="{{ _('Style') }}">
+            <!-- options filled from MachineModels.styles() at startup -->
         </select>
         <button class="btn btn-sm" onclick="addMachineAt()" style="background:#27ae60;color:#fff">➕ {{ _('Machine') }}</button>
         <button class="btn btn-sm" onclick="copyMachine()" style="background:#3498db;color:#fff">&#128203; {{ _('Copy') }}</button>
@@ -644,6 +637,59 @@
         }).catch(function () {});
     }
     loadMachineCatalog();
+
+    // ── Список 3D-стилей для ручной установки (все модели из machine_models.js) ──
+    (function fillStyleSelect() {
+        const sel = document.getElementById('newMachStyle');
+        if (!sel) return;
+        const LABELS = {
+            rotary_table: '🔄 Draaitafel',
+            drain_table: '🚿 Draineertafel',
+            lift: '🔼 Lift',
+            cabinet: '🗄 ' + 'Cabinet',
+            wrapper: '📦 Wrapper',
+            filler: '🫙 Filler',
+            compressor: '💨 Compressor',
+            ishida: '⚖️ Ishida',
+            ypsilon: '🖇 CAVECO',
+            incline: '📐 Conveyor',
+            conveyor: '➡️ Conveyor',
+            tumbler: '🌀 Trommel',
+            mixer: '🥄 Mixer',
+            vacuum: '⬜ Vacuum',
+            oven: '🔥 Oven',
+            freezer: '❄️ Freezer',
+            dicer: '🧊 Dicer',
+            slicer: '🔪 Slicer',
+            detector: '🧲 Detector',
+            labeler: '🏷 Labeler',
+            trayseal: '📦 Trayseal',
+            vffs: '🛍 VFFS',
+            bander: '🎗 Bander',
+            clipper: '📎 Clipper',
+            cutoff: '✂️ Guillotine',
+            saw: '🪚 Bandsaw',
+            grinder: '⚙️ Grinder',
+            sausage: '🌭 Worst',
+            former: '🍔 Former',
+            injector: '💉 Injector',
+            door: '🚪 Door',
+            ovenbak: '🍞 Bake oven',
+            panel: '🎛 Panel'
+        };
+        const styles = (window.MachineModels && window.MachineModels.styles)
+            ? window.MachineModels.styles() : [];
+        const names = styles.slice().sort(function (a, b) {
+            return (LABELS[a] || a).localeCompare(LABELS[b] || b);
+        });
+        names.forEach(function (id) {
+            const o = document.createElement('option');
+            o.value = id;
+            o.textContent = LABELS[id] || id;
+            sel.appendChild(o);
+        });
+        if (names.indexOf('rotary_table') >= 0) sel.value = 'rotary_table';
+    })();
 
     window.placeFromCatalog = function () {
         const sel = document.getElementById('machCatalog');
