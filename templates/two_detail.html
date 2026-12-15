@@ -205,7 +205,7 @@
     <h2>📷 {{ _('Photos') }}</h2>
     <div class="photo-grid" data-gallery>
         {% for p in two.photos %}
-        <img src="/static/uploads/{{ p.filename }}" alt="{{ p.description or '' }}" onclick="openPhotoViewer(this)">
+        <img src="/static/uploads/{{ p.filename }}" alt="{{ p.description or '' }}" loading="lazy" decoding="async" onclick="openPhotoViewer(this)">
         {% endfor %}
     </div>
 </div>
@@ -217,7 +217,7 @@
     <div style="font-size:11px;color:#888;margin-bottom:8px">#{{ two.fault_id }} — {{ two.fault.title }}</div>
     <div class="photo-grid" data-gallery>
         {% for p in two.fault.photos %}
-        <img src="/static/uploads/{{ p.filename }}" alt="{{ p.description or '' }}" onclick="openPhotoViewer(this)">
+        <img src="/static/uploads/{{ p.filename }}" alt="{{ p.description or '' }}" loading="lazy" decoding="async" onclick="openPhotoViewer(this)">
         {% endfor %}
     </div>
 </div>

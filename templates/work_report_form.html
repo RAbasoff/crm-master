@@ -41,7 +41,7 @@
             <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px">
                 {% for p in report.photos %}
                 <div style="position:relative">
-                    <img src="/static/uploads/{{ p.filename }}" alt="" style="height:110px;border-radius:8px;display:block">
+                    <img src="/static/uploads/{{ p.filename }}" alt="" loading="lazy" decoding="async" style="height:110px;border-radius:8px;display:block">
                     <form method="POST" action="/faults/{{ fault.id }}/work-report/photo/{{ p.id }}/delete" style="position:absolute;top:4px;right:4px;margin:0"
                           onsubmit="return confirm('{{ _('Delete this photo?') }}')">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

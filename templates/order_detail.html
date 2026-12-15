@@ -51,7 +51,7 @@
     <h2>📷 {{ _('Photos') }}</h2>
     <div style="display:flex;gap:10px;flex-wrap:wrap">
         {% for p in order.photos %}
-        <img src="/static/uploads/{{ p.filename }}" alt="{{ p.description or '' }}" style="height:130px;border-radius:8px;cursor:pointer" onclick="openPhotoViewer(this)">
+        <img src="/static/uploads/{{ p.filename }}" alt="{{ p.description or '' }}" loading="lazy" decoding="async" style="height:130px;border-radius:8px;cursor:pointer" onclick="openPhotoViewer(this)">
         {% endfor %}
     </div>
 </div>

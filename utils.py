@@ -465,6 +465,68 @@ def upload_ext_allowed(filename):
     ext = os.path.splitext(secure_filename(filename))[1].lower()
     return ext in ALLOWED_UPLOAD_EXT
 
+_IMAGE_EXTS = {'.png', '.jpg', '.jpeg', '.webp', '.bmp', '.gif'}
+_MAX_IMG_SIDE = 1600
+_IMG_QUALITY = 80
+_IMG_SKIP_BYTES = 250_000
+
+
+def _optimize_image(path):
+    """Downscale/recompress a saved photo so uploads and page loads stay fast.
+
+    Phone photos are 4–17 MB (3000–4000 px). The work-report / fault pages
+    show them in small grids — a 1600 px / q80 JPEG is enough and is ~20–40×
+    smaller. Never raises: a failed optimize keeps the original file.
+    """
+    try:
+        from PIL import Image, ImageOps
+    except Exception:
+        return
+    try:
+        Image.MAX_IMAGE_PIXELS = 40_000_000
+        with Image.open(path) as im:
+            im = ImageOps.exif_transpose(im)
+            fmt = (im.format or '').upper()
+            # GIF (animated) and tiny icons: leave alone
+            if fmt == 'GIF':
+                return
+            w, h = im.size
+            needs_resize = max(w, h) > _MAX_IMG_SIDE
+            needs_recompress = os.path.getsize(path) >= _IMG_SKIP_BYTES
+            if not needs_resize and not needs_recompress:
+                return
+            if needs_resize:
+                im.thumbnail((_MAX_IMG_SIDE, _MAX_IMG_SIDE), Image.Resampling.LANCZOS)
+            out_path = path
+            out_fmt = fmt or os.path.splitext(path)[1].lstrip('.').upper()
+            if out_fmt in ('JPG', 'JPEG'):
+                if im.mode not in ('RGB', 'L'):
+                    im = im.convert('RGB')
+                im.save(out_path, 'JPEG', quality=_IMG_QUALITY, optimize=True, progressive=True)
+            elif out_fmt == 'WEBP':
+                im.save(out_path, 'WEBP', quality=_IMG_QUALITY, method=4)
+            elif out_fmt == 'PNG':
+                # Big photographic PNGs stay PNG (mimetype = extension).
+                if im.mode == 'P':
+                    im = im.convert('RGBA') if 'transparency' in im.info else im.convert('RGB')
+                im.save(out_path, 'PNG', optimize=True)
+            elif out_fmt == 'BMP':
+                if im.mode not in ('RGB', 'L'):
+                    im = im.convert('RGB')
+                jpg_path = os.path.splitext(path)[0] + '.jpg'
+                im.save(jpg_path, 'JPEG', quality=_IMG_QUALITY, optimize=True, progressive=True)
+                try:
+                    os.remove(path)
+                except Exception:
+                    pass
+                return os.path.basename(jpg_path)
+            else:
+                return
+    except Exception:
+        return
+    return None
+
+
 def save_uploaded_file(file, prefix=''):
     """Save upload with a unique filename to avoid collisions and stale browser cache."""
     if file and file.filename:
@@ -479,7 +541,12 @@ def save_uploaded_file(file, prefix=''):
         import uuid as _uuid
         filename = f"{prefix}{_uuid.uuid4().hex[:16]}{ext}"
         from flask import current_app
-        file.save(os.path.join(current_app.config['UPLOAD_FOLDER'], filename))
+        dest = os.path.join(current_app.config['UPLOAD_FOLDER'], filename)
+        file.save(dest)
+        if ext in _IMAGE_EXTS:
+            renamed = _optimize_image(dest)
+            if renamed:
+                return renamed
         return filename
     return None
 

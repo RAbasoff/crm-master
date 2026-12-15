@@ -84,10 +84,14 @@ def work_report_new(fault_id):
             time_spent_hours=safe_float(request.form.get('time_spent_hours'), 0)
         )
         db.session.add(wr)
-        if not safe_commit():
+        try:
+            db.session.flush()
+        except Exception:
+            db.session.rollback()
             flash(_('Save failed. Please try again.'), 'error')
             return redirect(url_for('faults.fault_detail', fault_id=f.id))
 
+        photo_failed = False
         if 'photos' in request.files:
             for photo in request.files.getlist('photos'):
                 if photo.filename:
@@ -95,25 +99,37 @@ def work_report_new(fault_id):
                     if filename:
                         wp = WorkReportPhoto(report_id=wr.id, filename=filename, description=request.form.get('photo_desc', ''))
                         db.session.add(wp)
-            if not safe_commit():
-                flash(_('Work report saved but photo upload failed'), 'warning')
+                    else:
+                        photo_failed = True
 
         # Deduct parts from warehouse (non-fatal — work report already saved)
+        stock_ok = True
         try:
-            parts = json.loads(wr.parts_used)
+            parts = json.loads(wr.parts_used or '[]')
+            if not isinstance(parts, list):
+                parts = []
             for part in parts:
                 adjust_stock(part['part_id'], -part['quantity'], mt='uitgaand',
                              opmerking=f"Work report #{wr.id} for fault #{f.id}")
-            if not safe_commit():
-                db.session.rollback()
         except (ValueError, KeyError, TypeError):
-            db.session.rollback()
+            stock_ok = False
 
         # Статус заявки НЕ меняем при сохранении рапорта/фото.
         # Отметка «Решено» ставится только кнопкой Resolve самим механиком.
 
-        log_audit('create', 'work_report', wr.id, f'Rapport bij storing #{f.id}: {f.title} ({wr.time_spent_hours}u)')
-        add_work_report(f"{_('Work report')}: #{f.id} {f.title} ({wr.time_spent_hours}h)")
+        log_audit('create', 'work_report', wr.id,
+                  f'Rapport bij storing #{f.id}: {f.title} ({wr.time_spent_hours}u)',
+                  commit=False)
+        add_work_report(f"{_('Work report')}: #{f.id} {f.title} ({wr.time_spent_hours}h)",
+                        commit=False)
+        if not safe_commit():
+            db.session.rollback()
+            flash(_('Save failed. Please try again.'), 'error')
+            return redirect(url_for('faults.fault_detail', fault_id=f.id))
+        if not stock_ok:
+            flash(_('Work report saved but parts could not be deducted'), 'warning')
+        if photo_failed:
+            flash(_('Work report saved but photo upload failed'), 'warning')
         flash(_('Work report created'), 'success')
         return redirect(url_for('faults.fault_detail', fault_id=f.id))
 
@@ -128,15 +144,15 @@ def work_report_edit(fault_id, report_id):
     f = FaultReport.query.get_or_404(fault_id)
     wr = WorkReport.query.get_or_404(report_id)
     if request.method == 'POST':
+        # Откат старой комплектации + новая + фото — одним commit (как в create).
+        stock_ok = True
         try:
             old_parts = json.loads(wr.parts_used) if wr.parts_used else []
             for part in old_parts:
                 adjust_stock(part['part_id'], part['quantity'], mt='inkomend',
                              opmerking=f"Reversed: work report #{wr.id} edit")
-            if not safe_commit():
-                db.session.rollback()
         except (ValueError, KeyError, TypeError):
-            db.session.rollback()
+            stock_ok = False
 
         wr.work_description = request.form['work_description']
         wr.parts_used = request.form.get('parts_used', '[]')
@@ -151,16 +167,23 @@ def work_report_edit(fault_id, report_id):
                         db.session.add(wp)
 
         try:
-            new_parts = json.loads(wr.parts_used)
+            new_parts = json.loads(wr.parts_used or '[]')
+            if not isinstance(new_parts, list):
+                new_parts = []
             for part in new_parts:
                 adjust_stock(part['part_id'], -part['quantity'], mt='uitgaand',
                              opmerking=f"Work report #{wr.id} (edited) for fault #{f.id}")
-            if not safe_commit():
-                db.session.rollback()
         except (ValueError, KeyError, TypeError):
-            db.session.rollback()
+            stock_ok = False
 
-        log_audit('update', 'work_report', wr.id, f'Rapport bij storing #{f.id}: {f.title}')
+        log_audit('update', 'work_report', wr.id,
+                  f'Rapport bij storing #{f.id}: {f.title}', commit=False)
+        if not safe_commit():
+            db.session.rollback()
+            flash(_('Save failed. Please try again.'), 'error')
+            return redirect(url_for('faults.work_report_edit', fault_id=f.id, report_id=wr.id))
+        if not stock_ok:
+            flash(_('Work report saved but parts could not be deducted'), 'warning')
         flash(_('Work report updated'), 'success')
         return redirect(url_for('faults.fault_detail', fault_id=f.id))
 
