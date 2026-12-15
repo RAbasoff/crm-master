@@ -470,6 +470,101 @@ _MAX_IMG_SIDE = 1600
 _IMG_QUALITY = 80
 _IMG_SKIP_BYTES = 250_000
 
+_VIDEO_EXTS = {'.mp4', '.mov', '.webm', '.m4v'}
+_VIDEO_MIN_BYTES = 1_200_000
+_VIDEO_MAX_H = 720
+_VIDEO_CRF = 28
+_FFMPEG_TIMEOUT = 180
+
+
+def _ffmpeg_bin():
+    import shutil
+    return shutil.which('ffmpeg')
+
+
+def _optimize_video(path):
+    """Transcode a saved clip to 720p H.264 MP4 (faststart).
+
+    Phone videos are 20–60 MB; workshop evidence only needs 720p.
+    Output is ~4–8 MB. Writes `path + '.tmp'` then atomically replaces.
+    Returns new basename if the extension changed (e.g. .mov → .mp4), else None.
+    Never raises: failure keeps the original file.
+    """
+    import subprocess
+    import shutil
+    ff = _ffmpeg_bin()
+    if not ff or not os.path.isfile(path):
+        return None
+    try:
+        if os.path.getsize(path) < _VIDEO_MIN_BYTES:
+            return None
+    except Exception:
+        return None
+    ext = os.path.splitext(path)[1].lower()
+    if ext not in _VIDEO_EXTS:
+        return None
+    tmp = path + '.tmp.mp4'
+    # fit inside 1280×720, keep aspect; veryfast+crf28 is a good size/quality trade
+    vf = f"scale=1280:{_VIDEO_MAX_H}:force_original_aspect_ratio=decrease"
+    cmd = [
+        ff, '-y', '-i', path,
+        '-vf', vf,
+        '-c:v', 'libx264', '-preset', 'veryfast', '-crf', str(_VIDEO_CRF),
+        '-c:a', 'aac', '-b:a', '96k',
+        '-movflags', '+faststart',
+        '-map_metadata', '-1',
+        tmp,
+    ]
+    try:
+        r = subprocess.run(cmd, capture_output=True, timeout=_FFMPEG_TIMEOUT)
+        if r.returncode != 0 or not os.path.isfile(tmp) or os.path.getsize(tmp) == 0:
+            try:
+                if os.path.exists(tmp):
+                    os.remove(tmp)
+            except Exception:
+                pass
+            return None
+        new_size = os.path.getsize(tmp)
+        old_size = os.path.getsize(path)
+        if new_size >= old_size * 0.95:
+            # not worth it — keep original
+            try:
+                os.remove(tmp)
+            except Exception:
+                pass
+            return None
+        os.replace(tmp, path)
+    except Exception:
+        try:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+        except Exception:
+            pass
+        return None
+    # container is now MP4 — fix extension if the upload was .mov/.webm
+    if ext != '.mp4':
+        mp4_path = os.path.splitext(path)[0] + '.mp4'
+        try:
+            os.replace(path, mp4_path)
+            return os.path.basename(mp4_path)
+        except Exception:
+            return None
+    return None
+
+
+def _optimize_video_async(path):
+    """Fire-and-forget transcode so the HTTP request is not blocked."""
+    import threading
+    def _run():
+        try:
+            _optimize_video(path)
+        except Exception:
+            pass
+    try:
+        threading.Thread(target=_run, name='video-opt', daemon=True).start()
+    except Exception:
+        _optimize_video(path)
+
 
 def _optimize_image(path):
     """Downscale/recompress a saved photo so uploads and page loads stay fast.
@@ -538,8 +633,11 @@ def save_uploaded_file(file, prefix=''):
         ext = os.path.splitext(file.filename)[1].lower()
         if ext not in ALLOWED_UPLOAD_EXT:
             return None
+        # Video containers are stored as .mp4 (browser-safe); .mov/.webm get
+        # transcoded in the background to H.264 under that same name.
+        save_ext = '.mp4' if ext in _VIDEO_EXTS else ext
         import uuid as _uuid
-        filename = f"{prefix}{_uuid.uuid4().hex[:16]}{ext}"
+        filename = f"{prefix}{_uuid.uuid4().hex[:16]}{save_ext}"
         from flask import current_app
         dest = os.path.join(current_app.config['UPLOAD_FOLDER'], filename)
         file.save(dest)
@@ -547,6 +645,8 @@ def save_uploaded_file(file, prefix=''):
             renamed = _optimize_image(dest)
             if renamed:
                 return renamed
+        elif ext in _VIDEO_EXTS:
+            _optimize_video_async(dest)
         return filename
     return None
 
