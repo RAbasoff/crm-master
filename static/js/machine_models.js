@@ -756,6 +756,43 @@
         var roller2 = roller1.clone(); roller2.position.x = 2.82; g.add(roller2);
     }, { w: 3.0, d: 0.7, h: 0.8 });
 
+    // draineertafel / drain table — нерж. стол для стекания: перфорированная
+    // столешница с уклоном в жёлоб, бортик, каплесборник с выпуском, 4 опоры
+    reg('drain_table', function (g) {
+        var inox = MAT.inox, inoxDark = MAT.inoxDark, steel = MAT.steel;
+        var W = 2.0, D = 0.9, TOP = 0.88;
+        // подрамник
+        box(g, W - 0.18, 0.07, D - 0.16, 0, TOP - 0.12, 0, inoxDark);
+        [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(function (p) {
+            var lx = p[0] * (W / 2 - 0.14), lz = p[1] * (D / 2 - 0.12);
+            cyl(g, 0.032, TOP - 0.18, lx, (TOP - 0.18) / 2, lz, steel);
+            cyl(g, 0.055, 0.025, lx, 0.025, lz, MAT.rubber);
+        });
+        // поперечины
+        box(g, W - 0.28, 0.05, 0.06, 0, 0.28, -D / 2 + 0.12, inoxDark);
+        box(g, W - 0.28, 0.05, 0.06, 0, 0.28, D / 2 - 0.12, inoxDark);
+        // каплесборник под столешницей (сток в +z), выпуск слева
+        box(g, W - 0.1, 0.10, D - 0.12, 0, TOP - 0.22, 0.03, inox);
+        cyl(g, 0.045, 0.16, -W / 2 + 0.18, TOP - 0.24, 0.22, inoxDark, 'x');
+        // столешница: рама + настил из полос (щели = перфорация)
+        box(g, W, 0.045, D, 0, TOP, 0, inox);
+        var slatN = 11;
+        for (var i = 0; i < slatN; i++) {
+            var z = -D / 2 + 0.09 + i * ((D - 0.18) / (slatN - 1));
+            var s = box(g, W - 0.16, 0.028, 0.055, 0, TOP + 0.032, z, MAT.white);
+            s.rotation.x = -0.02;
+        }
+        // жёлоб-бортик по дальней кромке (сторона стока)
+        box(g, W, 0.075, 0.05, 0, TOP + 0.055, D / 2 - 0.03, inox);
+        box(g, W, 0.035, 0.035, 0, TOP + 0.10, D / 2 - 0.055, inoxDark);
+        // боковые бортики
+        box(g, 0.05, 0.07, D, -W / 2 + 0.03, TOP + 0.05, 0, inox);
+        box(g, 0.05, 0.07, D, W / 2 - 0.03, TOP + 0.05, 0, inox);
+        // задний брызгозащитный щиток
+        box(g, W, 0.28, 0.035, 0, TOP + 0.22, -D / 2 + 0.025, inox);
+        box(g, W, 0.028, 0.07, 0, TOP + 0.37, -D / 2 + 0.045, inoxDark);
+    }, { w: 2.0, d: 0.9, h: 1.0 });
+
     // CAVECO Ypsilon — вакуумный клиппер: нерж. корпус на колёсах,
     // подающая лента слева, синий кожух клиппера, пульт с экраном справа
     reg('ypsilon', function (g) {
@@ -931,6 +968,7 @@
 
     // order matters: most specific patterns first
     var RULES = [
+        [/(drain|draineer|drainage ?tafel|lektafel|aflekker|droogtafel|drain ?table)/, 'drain_table'],
         [/(lift)/, 'lift'],                                  // 'Lift Gunter' before gunther/tumbler
         [/(gt1|tray seal|proseal|pro seal)/, 'trayseal'],
         [/(bandall|bander|banding|bundel)/, 'bander'],
@@ -964,6 +1002,7 @@
     // user-entered and often describe an accessory instead of the machine
     // (ISHIDA carries the type «Lift, vlees verdelen»).
     var BRAND = [
+        [/(drain|draineer|lektafel|aflekker)/, 'drain_table'],
         [/(lift)/, 'lift'],
         [/(ishida|weger)/, 'ishida'],
         [/(treif|argon)/, 'dicer'],
