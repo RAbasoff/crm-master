@@ -1,0 +1,209 @@
+================================================================================
+СЕССИЯ 2026-12-15 — Скорость приложения · 3D-модели столов · релиз 2.20.11.01
+Ветка: master → github.com/RAbasoff/crm-master → PythonAnywhere
+Версии за сессию: 2.20.10.01 → 2.20.11.01
+================================================================================
+
+ЗАДАЧИ СЕССИИ
+1. Разобраться, почему добавление рапорта по неисправности ждёт ~1 минуту
+2. Оптимизировать скорость работы программы (фото/видео, страницы)
+3. Увеличить 3D-модель Seydelman на карте Moeskroen в 2,5 раза
+4. Сделать 3D-модель draineertafel и добавить в библиотеку
+5. Сделать 3D-модель draaitafel (Oktopus lijn 4) и добавить в библиотеку
+6. Деплой / релиз, чтобы пользователи увидели изменения
+7. (вечер) Поле переименования объекта в панели свойств 3D-редактора
+
+================================================================================
+1. МЕДЛЕННОЕ ДОБАВЛЕНИЕ РАПОРТА (СИМПТОМ/ПРИЧИНА/ФИКС/ТЕСТ/КОММИТ)
+================================================================================
+СИМПТОМ
+  «когда хочу добавить отчет о работе по неисправности приходится ждать
+   около минуты или больше». Программа в целом стала медленной.
+
+ПРИЧИНА
+  Сам маршрут /faults/<id>/work-report быстрый (40–100 мс и на локали,
+  и на PA через Flask test client). Тормозила МЕДИА:
+  - фото с телефона 4–17 МБ (средний файл ~2.7 МБ);
+  - на PA в static/uploads лежало 3.2 ГБ (1177 файлов);
+  - после сохранения redirect на fault_detail тянул все фото в полном
+    размере (fault_detail.html <img> без lazy, без сжатия);
+  - видео .mov до 60 МБ;
+  - на POST рапорта шло 4–5 отдельных safe_commit (fsync на медленном диске).
+
+ФИКС
+  - static/js/image-compress.js — сжатие в браузере ДО отправки
+    (canvas, max 1600 px, JPEG q0.82); хуки на все <input type=file accept*=image>.
+  - utils._optimize_image() — повторное сжатие на сервере (Pillow):
+    1600 px / q80, BMP→JPEG, PNG optimize; вызов из save_uploaded_file.
+  - utils._optimize_video() + _optimize_video_async() — ffmpeg 720p H.264
+    (CRF 28, veryfast, faststart) в фоне; .mov/.webm/.m4v сохраняются как .mp4.
+  - templates: loading="lazy" decoding="async" на <img> в fault_detail,
+    work_report_form, two_detail, order_detail, equipment_detail.
+  - blueprints/faults/media.py — flush + ОДИН commit на create/edit рапорта
+    (фото + списание склада + audit + WorkReportEntry).
+  - ffmpeg даже-размеры: scale=…,scale=trunc(iw/2)*2:trunc(ih/2)*2
+    (libx264 падал на портретных роликах 405×720).
+
+ТЕСТ
+  work/_smoke_wr_optimize.py: 4000×3000 JPEG 12 МБ → 0.70 МБ (631 мс);
+  POST рапорта 74 мс, с фото 634 мс; фото на диске 0.7 МБ.
+  work/_diag_perf_wr.py: GET формы 15–50 мс, POST 39–46 мс.
+  work/_pa_perf_wr.py на PA: POST 104 мс, форма 24–52 мс.
+
+КОММИТ
+  a1d7dda Snelheid: foto's comprimeren bij upload (client+server),
+          lazy-load, 1 commit werkrapport
+  59e4a95 Snelheid: video's transcoderen naar 720p H.264 (async bij upload)
+  9fb4f9c fix: ffmpeg even dimensions + map only A/V streams
+  949ae5b log: video batch skips .tmp.mp4 leftovers
+
+================================================================================
+2. ПАКЕТНОЕ ПЕРЕЖАТИЕ СУЩЕСТВУЮЩИХ ФАЙЛОВ НА PA (РЕШЕНИЕ/ТЕСТ/КОММИТ)
+================================================================================
+РЕШЕНИЕ
+  work/_batch_optimize_uploads.py (Pillow) и work/_batch_optimize_videos.py
+  (ffmpeg, синхронизация имён в fault_video / cylinder_failure_video /
+  opdracht_video при .mov→.mp4). Запуск на PA, CRM_APPLY=1.
+
+ТЕСТ / РЕЗУЛЬТАТ
+  Фото: 2388 МБ → 219 МБ (894 файла, saved 2.17 ГБ).
+  Видео: ~600 МБ → ~80 МБ (75 файлов; например 60.4 МБ → 3.6 МБ за 14 с).
+  Папка uploads целиком: 3.2 ГБ → 385 МБ.
+  5 строк fault_video ссылаются на удалённые файлы (WhatsApp, август) —
+  были потеряны ДО сессии, не трогали.
+
+КОММИТ
+  Скрипты в work/; utils.py в коммитах выше. Данные instance/ — вне git.
+
+================================================================================
+3. SEYDELMAN НА 3D-КАРТЕ ×2.5 (РЕШЕНИЕ/ТЕСТ/КОММИТ)
+================================================================================
+РЕШЕНИЕ
+  instance/map_3d_design_moeskroen.json, машина «Lift Seydelman» (id −17):
+  s: 1 → 2.5. Масштаб применяется в map_3d.html
+  (lib.scale.setScalar((d.s || 1) * MACH_SCALE)).
+
+ТЕСТ
+  Playwright /moeskroen/map: рядом Lift Gunter (s=1) и Lift Seydelman (s=2.5)
+  — на скриншоте отчётливо в 2,5 раза крупнее.
+  screenshots/модели_3d/50_sedelman_scale_focus.png, 53_sedelman_closeup.png.
+  Файл залит на PA (scp, instance/ вне git);
+  бэкап map_3d_design_moeskroen.json.pre_sedelscale_20261215.
+
+КОММИТ
+  Без git (instance/ gitignored). Синхронизация scp.
+
+================================================================================
+4. 3D-MODEL DRAINETAFEL (ДИАГНОЗ/РЕШЕНИЕ/ТЕСТ/КОММИТ)
+================================================================================
+ДИАГНОЗ
+  Нужна модель «drainde tafel» (draineertafel) — стол для стекания,
+  стиль в стиле остальных нержавеющих машин.
+
+РЕШЕНИЕ
+  static/js/machine_models.js: reg('drain_table', …)
+  — стол 2.0×0.9×0.88 м, настил из полос (щели), бортики, задний
+    брызгозащитный щиток, каплесборник с выпуском, 4 опоры с пятками.
+  Правила имени: drain|draineer|lektafel|aflekker|droogtafel|drain table.
+  footprint {w:2.0, d:0.9, h:1.0}.
+
+ТЕСТ
+  gallery: 31→32 стиля (вместе с rotary_table), build() ok,
+  styleFor('Draineertafel')='drain_table'.
+  screenshots/модели_3d/54_drain_table_gallery.png
+
+КОММИТ
+  3436fba 3D: draineertafel (drain_table)
+
+================================================================================
+5. 3D-MODEL DRAAITAFEL (ДИАГНОЗ/РЕШЕНИЕ/ТЕСТ/КОММИТ)
+================================================================================
+ДИАГНОЗ
+  «Draainde tafel voor Oktopus lijn 4» — крутящийся стол. В проекте
+  фото такого стола нет (только снимки самих Oktopus Ace / Max XL).
+  Сделан стандартный промышленный draaitafel в стиле линии.
+
+РЕШЕНИЕ
+  static/js/machine_models.js: reg('rotary_table', …)
+  — диск ⌀1.25 м на высоте 0.85 м, кольцевой поручень, стойки,
+    станина с приводным кожухом, распределительная лопатка,
+    пульт, кабельный ввод. footprint {w:1.3, d:1.3, h:1.0}.
+  Правила: draaitafel|draai tafel|draainde|rotary table|turntable|
+  draaiplateau|carrousel. «Draineertafel» по-прежнему → drain_table.
+
+ТЕСТ
+  styleFor('Draaitafel voor Oktopus lijn 4')='rotary_table';
+  styleFor('Draineertafel')='drain_table' (без коллизии).
+  screenshots/модели_3d/55_rotary_table_gallery.png
+
+КОММИТ
+  12d0052 3D: draaitafel (rotary_table)
+
+================================================================================
+6. СПИСОК СТИЛЕЙ В РЕДАКТОРЕ + СТАНОК В КАТАЛОГЕ (СИМПТОМ/ПРИЧИНА/ФИКС)
+================================================================================
+СИМПТОМ
+  «я не вижу крутящий стол. его нету в списке станков для установки на карту»
+
+ПРИЧИНА
+  select#newMachStyle в map_3d.html — 8 захардкоженных пунктов;
+  новые модели библиотеки туда не попадали. В каталоге «Модуль Станки»
+  тоже не было записи про draaitafel.
+
+ФИКС
+  - map_3d.html: select заполняется из MachineModels.styles() (32 стиля)
+    с подписями (🔄 Draaitafel, 🚿 Draineertafel, 🔼 Lift, …).
+  - В каталог добавлен станок «Draaitafel Oktopus lijn 4»
+    (machine_type=Draaitafel, цех Logistiek/section 3):
+    локально id=36, на PA id=70.
+  Place: «Machine from module…» → Draaitafel, или стиль 🔄 Draaitafel → + Machine.
+
+ТЕСТ
+  _verify_style_list.py: 32 стиля, rotary_table в списке;
+  _verify_map_dropdown.py: на /moeskroen/map есть fillStyleSelect и «Draaitafel».
+
+КОММИТ
+  3076626 3D-editor: alle modelstijlen in de lijst (draaitafel, …)
+
+================================================================================
+7. РЕЛИЗ 2.20.11.01 (КОММИТ)
+================================================================================
+  СЕРВЕР/release.py --major: 2.20.10.01 → 2.20.11.01.
+  CHANGELOG, VERSION.txt, installer.iss, server_setup.iss, whats_new.json.
+  whats_new поправлен: NL для всех пользователей, RU для admin
+  (правило 2026-12-08). Деплой PA: git pull + touch wsgi, VERIFY OK.
+
+КОММИТ
+  72d76df 2.20.11.01: Snelheid + 3D draineertafel/draaitafel + Seydelman
+  1c3efca 2.20.11.01: whats_new NL voor iedereen, RU voor admin
+
+================================================================================
+КОММИТЫ СЕССИИ
+================================================================================
+  a1d7dda  скорость: сжатие фото client+server, lazy-load, 1 commit рапорта
+  59e4a95  скорость: ffmpeg 720p для видео (async при загрузке)
+  9fb4f9c  fix: ffmpeg even dimensions / map A-V only
+  949ae5b  log: video batch skips .tmp
+  3436fba  3D: draineertafel (drain_table)
+  12d0052  3D: draaitafel (rotary_table)
+  72d76df  релиз 2.20.11.01
+  1c3efca  whats_new NL/RU
+  3076626  3D-editor: список всех стилей
+
+================================================================================
+НА ВЕЧЕР (не сделано)
+================================================================================
+  - Поле переименования объекта («Naam») в панели свойств 3D-редактора
+    (сейчас имя задаётся только prompt() при установке).
+    Место: map_3d.html, panInfo/applyParams; поле для selected.kind==='machine'
+    → d.name + rebuildDesign().
+
+================================================================================
+ЗАМЕТКИ
+================================================================================
+  - _ssh_run.py exec()ет скрипт: нет __file__ и нет argv — для запуска
+    на PA использовать env CRM_BASE / CRM_APPLY.
+  - PowerShell съедает $HOME и кавычки в ssh-командах — писать одинарные
+    кавычки или отдельные .py для _ssh_run.py.
+  - Страница /moeskroen/map при просмотре делает POST /moeskroen/api/3d-design
+    (автосохранение) — не пугаться в логах при QA через Playwright.

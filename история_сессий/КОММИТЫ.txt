@@ -706,3 +706,20 @@ NL-vertaling «Krachtstroomleidingen». QA + screenshots. Deploy naar PA.
 
 2026-12-13 — 2.20.10.01
 Versie + sessielog 2026-12-13. Zie СЕССИЯ_2026-12-13.txt
+
+
+2026-12-15 — a1d7dda, 59e4a95, 9fb4f9c
+Snelheid: foto's comprimeren (client+server), video's → 720p H.264 (async),
+lazy-load, één commit bij werkrapport. Batch bestaande media op PA:
+uploads 3.2 GB → 385 MB.
+
+2026-12-15 — 3436fba, 12d0052
+3D: draineertafel (drain_table) + draaitafel (rotary_table) in
+machine_models.js. Seydelman op Moeskroen-kaart 2,5× (instance JSON).
+
+2026-12-15 — 2.20.11.01 (72d76df, 1c3efca)
+Versie, CHANGELOG, whats_new NL/RU, deploy PA. Zie СЕССИЯ_2026-12-15.txt
+
+2026-12-15 — 3076626
+3D-editor: alle 32 modelstijlen in de lijst (draaitafel zichtbaar);
+machine «Draaitafel Oktopus lijn 4» toegevoegd aan catalogus (PA id=70).
