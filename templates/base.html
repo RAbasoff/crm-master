@@ -41,7 +41,14 @@
             <div class="logo">A.B.A.S.O.F.F. <span>ProMaster</span> <span style="font-size:10px;opacity:0.75;font-weight:600;letter-spacing:0">{{ _('Version') }} {{ APP_VERSION or '2.15.4' }}</span></div>
         </div>
         <nav class="sidebar-nav">
-            {% if is_floor_user %}
+            {% if current_user.has_role('architect') %}
+            {# Архитектор: только 3D-карта Moeskroen + просмотр станков #}
+            <a href="/moeskroen/map" class="sb-item {% if request.endpoint == 'moeskroen.factory_map' %}active{% endif %}"><span class="sb-icon">🧊</span>Moeskroen</a>
+            <a href="/machines" class="sb-item {% if request.endpoint == 'machines.machines_list' %}active{% endif %}"><span class="sb-icon">⚙️</span>{{ _('Machines') }}</a>
+            {% if impersonate_admin_id %}
+            <a href="/switch-back" class="sb-item" style="color:#ffb74d;font-weight:700"><span class="sb-icon">↩</span>{{ _('Back to admin') }}</a>
+            {% endif %}
+            {% elif is_floor_user %}
             {# Узкое меню ответственных: SToringen / TWO / Communicatie + карта #}
             <a href="/floor" class="sb-item {% if request.endpoint == 'floor_plan' %}active{% endif %}"><span class="sb-icon">🏭</span>{{ _('Floor Plan') }}</a>
             <a href="/faults" class="sb-item {% if 'fault' in (request.endpoint or '') %}active{% endif %}"><span class="sb-icon">⚠️</span>{{ _('Faults') }}</a>

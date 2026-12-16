@@ -264,6 +264,9 @@ def get_user_section_ids(user):
         return None
     if getattr(u, 'role', '') in ('admin', 'director', 'technician'):
         return None
+    # архитектор — видит ВСЕ станки (только просмотр)
+    if getattr(u, 'role', '') == 'architect':
+        return None
     # ответственный: свои участки
     if hasattr(u, '_person'):
         try:
