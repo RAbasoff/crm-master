@@ -24,7 +24,9 @@
                         ('admin', _('Admin'), _('Full access: settings, users, all modules')),
                         ('director', _('Director'), _('All modules except settings and user management')),
                         ('technician', _('Technician'), _('Machines, faults, warehouse, TWO')),
-                        ('user', _('User'), _('View only, create fault reports'))
+                        ('user', _('User'), _('View only, create fault reports')),
+                        ('planner', _('Planner'), _('Planning, orders, faults, machines')),
+                        ('architect', _('Architect'), _('View only: Moeskroen 3D map + machines'))
                     ] %}
                     <option value="{{ r }}" {% if user and user.role==r %}selected{% endif %}>{{ label }} — {{ desc }}</option>
                     {% endfor %}
