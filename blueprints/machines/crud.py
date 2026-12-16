@@ -37,7 +37,8 @@ def machines_list():
             ))
         return query
 
-    if current_user.has_role('admin', 'director', 'technician', 'architect'):
+    if current_user.has_role('admin', 'director', 'technician', 'architect') or \
+            (current_user.username or '').lower() == 'architekt':
         # все машины одним списком + поиск — иначе новые станки «теряются»
         # на последней странице пагинации (случай Meat slicer MBC 330)
         pagination = _filtered(Machine.query.order_by(Machine.name)).paginate(page=page, per_page=200, error_out=False)

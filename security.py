@@ -265,7 +265,7 @@ def get_user_section_ids(user):
     if getattr(u, 'role', '') in ('admin', 'director', 'technician'):
         return None
     # архитектор — видит ВСЕ станки (только просмотр)
-    if getattr(u, 'role', '') == 'architect':
+    if getattr(u, 'role', '') == 'architect' or (getattr(u, 'username', '') or '').lower() == 'architekt':
         return None
     # ответственный: свои участки
     if hasattr(u, '_person'):
@@ -440,13 +440,15 @@ PLANNER_ALLOWED_PATHS = (
 ARCHITECT_ALLOWED_ENDPOINTS = {
     'index', 'profile', 'change_password', 'logout', 'set_language',
     'work_hours_block', 'license_page', 'favicon', 'automation_check',
-    # Станки — только просмотр
+    # Станки — полный просмотр (список + карточка со всеми характеристиками)
     'machines.machines_list', 'machines.machine_detail', 'machines.machine_timeline',
     'machines.machines_map_3d', 'machines.machine_qr', 'machines.machine_scan_page',
-    'machines.machine_parts',
-    # 3D-карта Moeskroen — только просмотр (запись отдельно в api_3d_design)
-    'moeskroen.factory_map', 'moeskroen.map3d',
-    'moeskroen.api_map_all', 'moeskroen.api_3d_design',
+    'machines.machine_parts', 'machines.machine_saved_acts',
+    'machines.saved_act_view', 'machines.saved_act_pdf', 'machines.machine_transfer_act',
+    # Moeskroen — просмотр модуля (карта 2D/3D, план); запись запрещена
+    'moeskroen.dashboard', 'moeskroen.plan', 'moeskroen.factory_map',
+    'moeskroen.factory_map_2d', 'moeskroen.map3d',
+    'moeskroen.api_map_all', 'moeskroen.api_3d_design', 'moeskroen.api_map_data',
     # уведомления / служебные API страниц выше
     'notifications.notifications_unread', 'notifications.notification_read',
     'api.api_version', 'api.api_machines_search', 'api.api_machines_catalog',
@@ -498,8 +500,18 @@ def enforce_planner_access():
     return redirect(url_for('index'))
 
 
+def is_architect_user(user=None):
+    """Просмотр Moeskroen + станков: роль architect или учётка Architekt."""
+    u = user or current_user
+    if not (u and getattr(u, 'is_authenticated', False)):
+        return False
+    if getattr(u, 'role', '') == 'architect':
+        return True
+    return (getattr(u, 'username', '') or '').lower() == 'architekt'
+
+
 def enforce_architect_access():
-    """Белый список архитектора: 3D-карта Moeskroen + станки (просмотр).
+    """Белый список архитектора: Moeskroen + станки (просмотр).
 
     Как у планёра — иначе по прямому URL открываются склад, заявки, отчёты.
     Запись в 3D-дизайн (POST /moeskroen/api/3d-design) запрещена.
@@ -508,7 +520,7 @@ def enforce_architect_access():
         return None
     if not getattr(current_user, 'has_role', None):
         return None
-    if not current_user.has_role('architect'):
+    if not is_architect_user(current_user):
         return None
     from flask import session
     if session.get('impersonate_admin_id'):

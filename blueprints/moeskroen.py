@@ -50,7 +50,8 @@ def _opt_int(value):
 def check_moeskroen_access():
     if not current_user.is_authenticated:
         return redirect(url_for('login'))
-    if not current_user.has_role('admin', 'director', 'architect'):
+    if not current_user.has_role('admin', 'director', 'architect') and \
+            (current_user.username or '').lower() != 'architekt':
         flash(_('Access denied. Insufficient rights.'), 'error')
         return redirect(url_for('index'))
 
@@ -59,7 +60,7 @@ def check_moeskroen_access():
 
 @bp.route('/')
 @login_required
-@role_required('admin', 'director')
+@role_required('admin', 'director', 'architect')
 def dashboard():
     zones = MoeskroenZone.query.order_by(MoeskroenZone.name).all()
     markers = MoeskroenMarker.query.order_by(MoeskroenMarker.number).all()
@@ -81,7 +82,7 @@ def dashboard():
 
 @bp.route('/plan')
 @login_required
-@role_required('admin', 'director')
+@role_required('admin', 'director', 'architect')
 def plan():
     zones = MoeskroenZone.query.order_by(MoeskroenZone.name).all()
     return render_template('moeskroen_plan.html', zones=zones, map_bg_url=_plan_bg_url())
@@ -221,13 +222,14 @@ def factory_map():
         plan_walls_json=json.dumps(_load_plan_walls()),
         design_api='/moeskroen/api/3d-design',
         map_all_api='/moeskroen/api/map/all',
-        view_only=current_user.has_role('architect') and not current_user.has_role('admin', 'director'),
+        view_only=(current_user.has_role('architect') or (current_user.username or '').lower() == 'architekt')
+        and not current_user.has_role('admin'),
     )
 
 
 @bp.route('/map2d')
 @login_required
-@role_required('admin', 'director')
+@role_required('admin', 'director', 'architect')
 def factory_map_2d():
     markers = MoeskroenMarker.query.order_by(MoeskroenMarker.number).all()
     lines = MoeskroenLine.query.order_by(MoeskroenLine.name).all()
