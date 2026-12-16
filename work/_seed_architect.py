@@ -3,8 +3,14 @@
 Usage: python work/_seed_architect.py
 """
 import os, sys
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-os.chdir(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+BASE = os.environ.get('CRM_BASE') or (
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))) if '__file__' in globals()
+    else os.path.expanduser('~/crm-master')
+)
+if not os.path.isfile(os.path.join(BASE, 'app.py')):
+    BASE = os.path.expanduser('~/crm-master')
+sys.path.insert(0, BASE)
+os.chdir(BASE)
 
 from werkzeug.security import generate_password_hash
 from app import app, db
