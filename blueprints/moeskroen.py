@@ -50,7 +50,7 @@ def _opt_int(value):
 def check_moeskroen_access():
     if not current_user.is_authenticated:
         return redirect(url_for('login'))
-    if not current_user.has_role('admin', 'director'):
+    if not current_user.has_role('admin', 'director', 'architect'):
         flash(_('Access denied. Insufficient rights.'), 'error')
         return redirect(url_for('index'))
 
@@ -205,7 +205,7 @@ def plan_bg_upload():
 
 @bp.route('/map')
 @login_required
-@role_required('admin', 'director')
+@role_required('admin', 'director', 'architect')
 def factory_map():
     """Fabriekskaart — 3D-карта (станки, воздух, вода)."""
     return render_template(
@@ -221,6 +221,7 @@ def factory_map():
         plan_walls_json=json.dumps(_load_plan_walls()),
         design_api='/moeskroen/api/3d-design',
         map_all_api='/moeskroen/api/map/all',
+        view_only=current_user.has_role('architect') and not current_user.has_role('admin', 'director'),
     )
 
 
@@ -426,14 +427,14 @@ def _load_plan_walls():
 
 @bp.route('/map3d')
 @login_required
-@role_required('admin', 'director')
+@role_required('admin', 'director', 'architect')
 def map3d():
     return redirect(url_for('moeskroen.factory_map'))
 
 
 @bp.route('/api/map/all')
 @login_required
-@role_required('admin', 'director')
+@role_required('admin', 'director', 'architect')
 def api_map_all():
     """Пустая геометрия для 3D: Moeskroen строится прямо в редакторе."""
     return jsonify(sections=[], machines=[])
@@ -441,7 +442,7 @@ def api_map_all():
 
 @bp.route('/api/3d-design', methods=['GET', 'POST'])
 @login_required
-@role_required('admin', 'director')
+@role_required('admin', 'director', 'architect')
 def api_3d_design():
     path = os.path.join(current_app.instance_path, 'map_3d_design_moeskroen.json')
     if request.method == 'POST':

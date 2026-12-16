@@ -433,6 +433,33 @@ PLANNER_ALLOWED_PATHS = (
     '/work-hours-block', '/license', '/favicon.ico',
 )
 
+# ── Архитектор (просмотр 3D-карты Moeskroen + все станки) ─────────
+ARCHITECT_ALLOWED_ENDPOINTS = {
+    'index', 'profile', 'change_password', 'logout', 'set_language',
+    'work_hours_block', 'license_page', 'favicon', 'automation_check',
+    # Станки — только просмотр
+    'machines.machines_list', 'machines.machine_detail', 'machines.machine_timeline',
+    'machines.machines_map_3d', 'machines.machine_qr', 'machines.machine_scan_page',
+    'machines.machine_parts',
+    # 3D-карта Moeskroen — только просмотр (запись отдельно в api_3d_design)
+    'moeskroen.factory_map', 'moeskroen.map3d',
+    'moeskroen.api_map_all', 'moeskroen.api_3d_design',
+    # уведомления / служебные API страниц выше
+    'notifications.notifications_unread', 'notifications.notification_read',
+    'api.api_version', 'api.api_machines_search', 'api.api_machines_catalog',
+    'api.api_machine_faults', 'api.api_machines_faults_batch',
+    'api.machine_qr', 'api.machine_barcode',
+}
+
+ARCHITECT_ALLOWED_PREFIXES = (
+    'push_api.', 'offline.',
+)
+
+ARCHITECT_ALLOWED_PATHS = (
+    '/profile', '/change-password', '/logout', '/set-language',
+    '/work-hours-block', '/license', '/favicon.ico',
+)
+
 
 def enforce_planner_access():
     """Запрет всего, что не в белом списке планера (Lukas).
@@ -462,6 +489,42 @@ def enforce_planner_access():
     if path == '/' or path.startswith('/static'):
         return None
     for p in PLANNER_ALLOWED_PATHS:
+        if path == p or path.startswith(p + '/'):
+            return None
+    flash(_('Access denied. Insufficient rights.'), 'error')
+    return redirect(url_for('index'))
+
+
+def enforce_architect_access():
+    """Белый список архитектора: 3D-карта Moeskroen + станки (просмотр).
+
+    Как у планёра — иначе по прямому URL открываются склад, заявки, отчёты.
+    Запись в 3D-дизайн (POST /moeskroen/api/3d-design) запрещена.
+    """
+    if not current_user.is_authenticated:
+        return None
+    if not getattr(current_user, 'has_role', None):
+        return None
+    if not current_user.has_role('architect'):
+        return None
+    from flask import session
+    if session.get('impersonate_admin_id'):
+        return None
+    # view-only: сохранение дизайна 3D-карты запрещено
+    if request.method in ('POST', 'PUT', 'PATCH', 'DELETE'):
+        endpoint = getattr(request, 'endpoint', None) or ''
+        if endpoint == 'moeskroen.api_3d_design':
+            flash(_('Access denied. Insufficient rights.'), 'error')
+            return redirect(url_for('moeskroen.factory_map'))
+    endpoint = getattr(request, 'endpoint', None) or ''
+    path = getattr(request, 'path', '') or ''
+    if endpoint in ARCHITECT_ALLOWED_ENDPOINTS:
+        return None
+    if endpoint and any(endpoint.startswith(p) for p in ARCHITECT_ALLOWED_PREFIXES):
+        return None
+    if path == '/' or path.startswith('/static'):
+        return None
+    for p in ARCHITECT_ALLOWED_PATHS:
         if path == p or path.startswith(p + '/'):
             return None
     flash(_('Access denied. Insufficient rights.'), 'error')

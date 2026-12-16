@@ -28,6 +28,7 @@
 </div>
 
 
+{% if not view_only %}
 <div class="card no-print" style="margin:8px 0;padding:10px 12px">
     <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
         <strong style="font-size:12px;color:#2c3e50">{{ _('Edit tools') }}:</strong>
@@ -85,6 +86,11 @@
     </div>
     <div id="toolHint" style="margin-top:6px;font-size:11px;color:#888"></div>
 </div>
+{% else %}
+<div class="card no-print" style="margin:8px 0;padding:8px 12px;background:#eef7ee;border:1px solid #b7e0c0">
+    <strong style="font-size:12px;color:#2c7a4b">👁 {{ _('View only') }} — {{ _('editing is disabled') }}</strong>
+</div>
+{% endif %}
 <div class="card" style="padding:0;overflow:hidden">
     <div id="scene3d" style="width:100%;height:70vh;background:#14161c;position:relative">
         <div id="sceneLoading" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#8b95a5;font-size:14px">{{ _('Loading') }}…</div>
