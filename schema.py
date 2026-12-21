@@ -1685,7 +1685,8 @@ def run_data_migrations():
         }
 
         # Names to remove (if they exist and are NOT in desired list)
-        names_to_remove = ['Hashim', 'Dina', 'Lukas', 'Lukash', 'Rusln', '\u0414\u0438\u0440\u0435\u043a\u0442\u043e\u0440', '\u0422\u0435\u0445\u043d\u0438\u043a']
+        # Dina убрана из удаления: цеховой пользователь (Koude Bereiding), 2026-12-21
+        names_to_remove = ['Hashim', 'Lukas', 'Lukash', 'Rusln', 'Директор', 'Техник']
 
         # 7a. Delete old system users FIRST (before removing persons, to clear User.person_id FK)
         for old_username in ['tim', 'thijs', 'user', 'tech', 'Tim', 'Thijs']:
@@ -1951,7 +1952,7 @@ def ensure_floor_users():
         print(f"ensure_floor_users bad-username: {e}")
     # Механики (Aristidis, Filip, Maico…) и уволенные НЕ входят — иначе
     # при каждом старте создаются дубли учёток и реактивируются уволенные.
-    floor_names = ['Bartek', 'Hashem', 'Safa', 'Pablo', 'Peter', 'Thijs', 'Tim', 'Javier']
+    floor_names = ['Bartek', 'Hashem', 'Safa', 'Pablo', 'Peter', 'Thijs', 'Tim', 'Javier', 'Dina']
     try:
         for pname in floor_names:
             person = Verantwoordelijke.query.filter(
