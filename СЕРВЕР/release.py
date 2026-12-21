@@ -96,6 +96,17 @@ def add_whats_new(new, desc):
     print('whats_new ok')
 
 
+def update_restore_guide():
+    """Обновить файл ВОССТАНОВЛЕНИЕ с новой датой/версией (перед деплоем)."""
+    script = ROOT / 'ВОССТАНОВЛЕНИЕ' / 'update_restore_guide.py'
+    if not script.exists():
+        print('restore guide script not found')
+        return True
+    ok, out = sh([sys.executable, str(script), '--pa'])
+    print('restore guide:', out.strip()[-400:] if out else '(no output)')
+    return ok
+
+
 def backup_pa():
     """Автобэкап БД на PA ДЕПЛОЯ (держим 14 последних predeploy)."""
     script = (
@@ -118,6 +129,8 @@ def backup_pa():
 
 
 def deploy_pa():
+    # 0) файл-инструкция восстановления (дата + версия)
+    update_restore_guide()
     # 1) Бэкап БД до обновления кода
     if not backup_pa():
         print('WARNING: PA backup failed — continue deploy anyway')

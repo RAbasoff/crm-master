@@ -30,6 +30,16 @@ def sh(args):
     return p.returncode == 0, p.stdout
 
 
+def update_restore_guide():
+    """Обновить файл восстановления (дата + версия) и скопировать на PA."""
+    script = ROOT / "ВОССТАНОВЛЕНИЕ" / "update_restore_guide.py"
+    if not script.exists():
+        print("restore guide script not found")
+        return True
+    ok, out = sh([sys.executable, str(script), "--pa"])
+    return ok and "RESTORE GUIDE OK" in (out or "")
+
+
 def backup_pa():
     script = (
         "set -e; "
@@ -69,6 +79,10 @@ def verify():
 
 def main():
     print("=== PA deploy with DB backup ===")
+    print("--- restore guide ---")
+    if not update_restore_guide():
+        print("WARNING: restore guide update failed — continue")
+    print("--- backup ---")
     if not backup_pa():
         print("BACKUP FAILED — deploy aborted")
         sys.exit(1)
