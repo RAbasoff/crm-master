@@ -96,8 +96,33 @@ def add_whats_new(new, desc):
     print('whats_new ok')
 
 
+def backup_pa():
+    """Автобэкап БД на PA ДЕПЛОЯ (держим 14 последних predeploy)."""
+    script = (
+        "set -e; "
+        "cd /home/rabasoff; "
+        "B=backups; mkdir -p $B; "
+        "TS=$(date +%Y%m%d_%H%M); "
+        "SRC=crm-master/instance/werkplaats.db; "
+        "if [ -f \"$SRC\" ]; then "
+        "  cp \"$SRC\" \"$B/werkplaats_${TS}_predeploy.db\"; "
+        "  echo BACKUP_OK $B/werkplaats_${TS}_predeploy.db; "
+        "  ls -1t $B/werkplaats_*_predeploy.db 2>/dev/null | tail -n +15 | xargs -r rm -f; "
+        "else "
+        "  echo BACKUP_SKIP no_db; "
+        "fi"
+    )
+    ok, out = sh(['ssh', PA_HOST, script])
+    print('PA backup:', out.strip()[-300:] if out else '(no output)')
+    return ok
+
+
 def deploy_pa():
-    ok, _ = sh(['ssh', PA_HOST, f'cd {PA_DIR} && git pull && touch wsgi.py'])
+    # 1) Бэкап БД до обновления кода
+    if not backup_pa():
+        print('WARNING: PA backup failed — continue deploy anyway')
+    # 2) Обновление кода
+    ok, _ = sh(['ssh', PA_HOST, f'cd {PA_DIR} && git pull && touch wsgi.py /var/www/rabasoff_pythonanywhere_com_wsgi.py'])
     return ok
 
 
