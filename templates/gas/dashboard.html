@@ -246,7 +246,7 @@
     <div style="max-width:480px;margin:40px auto;background:#fff;border-radius:12px;padding:20px">
         <h2 style="margin:0 0 16px;font-size:18px">＋ {{ _('Install / Add Cylinder') }}</h2>
 
-        <!-- Step 1: gas + side -->
+        <!-- Step 1: gas + action + SIDE FIRST -->
         <div id="imStep1">
             <label style="font-weight:600;font-size:12px;display:block;margin-bottom:4px">{{ _('Gas Type') }}</label>
             <select id="imGas" style="width:100%;padding:10px;border:1px solid #ddd;border-radius:8px;font-size:14px;margin-bottom:12px">
@@ -261,21 +261,23 @@
                 <button type="button" onclick="imSetAction('stock')" id="imBtnStock" class="btn" style="flex:1;background:#eee;padding:12px;font-size:14px">📦 {{ _('Add to Stock') }}</button>
             </div>
 
+            <!-- 1) СТОРОНА — сначала -->
             <div id="imSideWrap">
-                <label style="font-weight:600;font-size:12px;display:block;margin-bottom:4px">{{ _('Side') }}</label>
-                <div style="display:flex;gap:8px;margin-bottom:12px">
-                    <button type="button" onclick="imSetSide('left')" id="imBtnLeft" class="btn" style="flex:1;background:#3498db;color:white;padding:12px">⬅ {{ _('Left') }}</button>
-                    <button type="button" onclick="imSetSide('right')" id="imBtnRight" class="btn" style="flex:1;background:#eee;padding:12px">➡ {{ _('Right') }}</button>
+                <label style="font-weight:700;font-size:13px;display:block;margin-bottom:6px">{{ _('Side') }} *</label>
+                <div style="display:flex;gap:10px;margin-bottom:6px">
+                    <button type="button" onclick="imPickSide('left')" id="imBtnLeft" class="btn" style="flex:1;background:#eee;color:#333;padding:18px 12px;font-size:16px;font-weight:700;border:2px solid transparent">⬅ {{ _('Left') }}</button>
+                    <button type="button" onclick="imPickSide('right')" id="imBtnRight" class="btn" style="flex:1;background:#eee;color:#333;padding:18px 12px;font-size:16px;font-weight:700;border:2px solid transparent">➡ {{ _('Right') }}</button>
                 </div>
-                <div style="font-size:11px;color:#888;margin-bottom:12px">
-                    {{ _('Scanned cylinder → FULL. Other cylinder of same gas → IN USE.') }}
-                </div>
+                <div id="imSideHint" style="font-size:12px;color:#c0392b;margin-bottom:12px">{{ _('Select the installation side first') }}</div>
             </div>
 
-            <label style="font-weight:600;font-size:12px;display:block;margin-bottom:4px">{{ _('Input Method') }}</label>
-            <div style="display:flex;gap:8px">
-                <button type="button" onclick="imSetInput('scan')" id="imBtnScan" class="btn" style="flex:1;background:#eee;padding:12px">📷 {{ _('Scan') }}</button>
-                <button type="button" onclick="imSetInput('manual')" id="imBtnManual" class="btn" style="flex:1;background:#eee;padding:12px">⌨ {{ _('Manual') }}</button>
+            <!-- 2) НОМЕР — только после стороны -->
+            <div id="imInputWrap" style="opacity:0.45;pointer-events:none">
+                <label style="font-weight:600;font-size:12px;display:block;margin-bottom:4px">{{ _('Input Method') }}</label>
+                <div style="display:flex;gap:8px">
+                    <button type="button" onclick="imSetInput('scan')" id="imBtnScan" class="btn" style="flex:1;background:#eee;padding:12px">📷 {{ _('Scan') }}</button>
+                    <button type="button" onclick="imSetInput('manual')" id="imBtnManual" class="btn" style="flex:1;background:#eee;padding:12px">⌨ {{ _('Manual') }}</button>
+                </div>
             </div>
         </div>
 
@@ -643,7 +645,8 @@ document.getElementById('cylinderMenu').addEventListener('click', function(e) { 
 
 // === INSTALL / ADD MODAL ===
 var imAction = 'install';
-var imSide = 'left';
+var imSide = null;          // null = ещё не выбрана
+var imSidePicked = false;   // обязательный клик по Левый/Правый
 var imInput = 'scan';
 var imLastCode = '';
 
@@ -652,21 +655,83 @@ function openInstallModal() {
     document.getElementById('installModal').style.display = 'block';
     imStep1();
     imSetAction('install');
-    imSetSide(imDefaultSide());
-    imSetInput('scan', true);  // задать режим, НЕ перепрыгивать на шаг 2
+    imSide = null;
+    imSidePicked = false;
+    imResetSideButtons();
+    imLockInput(true);
 }
-/** Свободная сторона рампы: если left занята — предлагаем right, и наоборот. */
+/** Свободная сторона рампы: подсказка, но НЕ автовыбор. */
 function imDefaultSide() {
     try {
         var sel = document.getElementById('imGas');
         var gas = (sel && sel.value) ? sel.value : 'nitrogen';
         var pair = (gas === 'co2') ? window.__co2Pair : (gas === 'mixed' ? null : window.__n2Pair);
-        if (!pair) return 'left';
+        if (!pair) return null;
         var L = pair.left, R = pair.right;
         if (L && !R) return 'right';
         if (R && !L) return 'left';
     } catch (e) {}
-    return 'left';
+    return null;
+}
+function imResetSideButtons() {
+    ['imBtnLeft', 'imBtnLeft2'].forEach(function(id) {
+        var b = document.getElementById(id);
+        if (!b) return;
+        b.style.background = '#eee';
+        b.style.color = '#333';
+        b.style.borderColor = 'transparent';
+    });
+    ['imBtnRight', 'imBtnRight2'].forEach(function(id) {
+        var b = document.getElementById(id);
+        if (!b) return;
+        b.style.background = '#eee';
+        b.style.color = '#333';
+        b.style.borderColor = 'transparent';
+    });
+    var hint = document.getElementById('imSideHint');
+    if (hint) {
+        var sug = imDefaultSide();
+        hint.style.color = '#c0392b';
+        hint.textContent = sug
+            ? '{{ _("Select the installation side first") }} ({{ _("hint") }}: ' + (sug === 'left' ? '⬅ {{ _("Left") }}' : '➡ {{ _("Right") }}') + ')'
+            : '{{ _("Select the installation side first") }}';
+    }
+}
+/** Обязательный выбор стороны — только потом номер. */
+function imPickSide(s) {
+    imSide = s;
+    imSidePicked = true;
+    ['imBtnLeft', 'imBtnLeft2'].forEach(function(id) {
+        var b = document.getElementById(id);
+        if (!b) return;
+        var on = s === 'left';
+        b.style.background = on ? '#3498db' : '#eee';
+        b.style.color = on ? 'white' : '#333';
+        b.style.borderColor = on ? '#1a5fa8' : 'transparent';
+    });
+    ['imBtnRight', 'imBtnRight2'].forEach(function(id) {
+        var b = document.getElementById(id);
+        if (!b) return;
+        var on = s === 'right';
+        b.style.background = on ? '#3498db' : '#eee';
+        b.style.color = on ? 'white' : '#333';
+        b.style.borderColor = on ? '#1a5fa8' : 'transparent';
+    });
+    var hint = document.getElementById('imSideHint');
+    if (hint) {
+        hint.style.color = '#27ae60';
+        hint.textContent = (s === 'left' ? '⬅ {{ _("Left") }}' : '➡ {{ _("Right") }}') + ' — {{ _("selected") }}';
+    }
+    imLockInput(false);
+}
+function imLockInput(lock) {
+    var wrap = document.getElementById('imInputWrap');
+    if (wrap) {
+        wrap.style.opacity = lock ? '0.45' : '1';
+        wrap.style.pointerEvents = lock ? 'none' : 'auto';
+    }
+    var w2 = document.getElementById('imSideWrap2');
+    if (w2) w2.style.display = (imAction === 'install') ? '' : 'none';
 }
 function closeInstallModal() {
     imStopScanner();
@@ -692,23 +757,24 @@ function imSetAction(a) {
     if (w2) w2.style.display = isInstall ? '' : 'none';
 }
 function imSetSide(s) {
-    imSide = s;
-    ['imBtnLeft', 'imBtnLeft2'].forEach(function(id) {
-        var b = document.getElementById(id);
-        if (!b) return;
-        b.style.background = s === 'left' ? '#3498db' : '#eee';
-        b.style.color = s === 'left' ? 'white' : '#333';
-    });
-    ['imBtnRight', 'imBtnRight2'].forEach(function(id) {
-        var b = document.getElementById(id);
-        if (!b) return;
-        b.style.background = s === 'right' ? '#3498db' : '#eee';
-        b.style.color = s === 'right' ? 'white' : '#333';
-    });
-    var w2 = document.getElementById('imSideWrap2');
-    if (w2) w2.style.display = (imAction === 'install') ? '' : 'none';
+    imPickSide(s);
 }
 function imSetInput(m, stayOnStep1) {
+    if (imAction === 'install' && !imSidePicked) {
+        var hint = document.getElementById('imSideHint');
+        if (hint) {
+            hint.style.color = '#c0392b';
+            hint.textContent = '{{ _("Select the installation side first") }}';
+        }
+        var sw = document.getElementById('imSideWrap');
+        if (sw) {
+            sw.style.outline = '2px solid #e74c3c';
+            sw.style.borderRadius = '10px';
+            sw.style.padding = '8px';
+            setTimeout(function() { sw.style.outline = 'none'; sw.style.padding = '0'; }, 1600);
+        }
+        return;
+    }
     imInput = m;
     document.getElementById('imBtnScan').style.background = m === 'scan' ? '#27ae60' : '#eee';
     document.getElementById('imBtnScan').style.color = m === 'scan' ? 'white' : '#333';
@@ -750,6 +816,12 @@ function imStartScanner() {
             setTimeout(function () { imScanBusy = false; }, 1500);
             if (typeof ScannerCommon !== 'undefined') v = ScannerCommon.normalizeCode(v);
             document.getElementById('imCode').value = v;
+            // НЕ автосабмит без выбранной стороны
+            if (imAction === 'install' && !imSidePicked) {
+                var hint = document.getElementById('imCameraHint');
+                if (hint) hint.textContent = '{{ _("Select the installation side first") }}';
+                return;
+            }
             imSubmit();
         }, function () {}
     ).then(function () {
@@ -780,6 +852,21 @@ document.getElementById('imCode').addEventListener('keydown', function(e) {
 function imSubmit() {
     var code = document.getElementById('imCode').value.trim();
     if (!code) return;
+    // Установка: сначала сторона, потом номер
+    if (imAction === 'install' && !imSidePicked) {
+        var hint = document.getElementById('imSideHint');
+        if (hint) {
+            hint.style.color = '#c0392b';
+            hint.textContent = '{{ _("Select the installation side first") }}';
+        }
+        // вернуться к выбору стороны
+        if (typeof imStep1 === 'function') {
+            document.getElementById('imStep1').style.display = '';
+            document.getElementById('imStep1Close').style.display = '';
+            document.getElementById('imStep2').style.display = 'none';
+        }
+        return;
+    }
     // Russian keyboard layout fix: Я→Z etc.
     if (typeof ScannerCommon !== 'undefined') code = ScannerCommon.normalizeCode(code);
     if (code === imLastCode) { document.getElementById('imCode').value = ''; return; }
@@ -984,6 +1071,14 @@ function imLoadStockChips() {
         });
 }
 function imPickStock(num) {
+    if (imAction === 'install' && !imSidePicked) {
+        var hint = document.getElementById('imSideHint');
+        if (hint) {
+            hint.style.color = '#c0392b';
+            hint.textContent = '{{ _("Select the installation side first") }}';
+        }
+        return;
+    }
     const inp = document.getElementById('imCode');
     if (inp) {
         inp.value = num;
@@ -993,7 +1088,11 @@ function imPickStock(num) {
 document.addEventListener('change', function(e) {
     if (e.target && e.target.id === 'imGas') {
         imLoadStockChips();
-        imSetSide(imDefaultSide());
+        // подсказка свободной стороны, без автовыбора
+        imResetSideButtons();
+        imSide = null;
+        imSidePicked = false;
+        imLockInput(true);
     }
 });
 </script>
