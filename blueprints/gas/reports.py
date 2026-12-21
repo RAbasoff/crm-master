@@ -179,8 +179,14 @@ def _gas_archive_view_impl():
                   'used_total', 'returned_total', 'faults', 'repairs', 'orders_list'):
             row.setdefault(f, 0 if f != 'orders_list' else [])
     balance = _inventory_balance()
+    installed_now = (GasCylinder.query
+                     .filter(GasCylinder.status.in_(('in_use', 'full')),
+                             GasCylinder.installed_at.isnot(None),
+                             GasCylinder.gas_type.in_(('nitrogen', 'co2')))
+                     .order_by(GasCylinder.gas_type, GasCylinder.side)
+                     .all())
     return render_template('gas/archive.html', months=months, balance=balance,
-                           gas_labels=GAS_LABELS)
+                           gas_labels=GAS_LABELS, installed_now=installed_now)
 
 
 @bp.route('/returns', methods=['GET', 'POST'])
@@ -374,6 +380,26 @@ def gas_report_pdf():
     else:
         base_font = 'Helvetica'
     pdf.add_page()
+
+    # Текущая установка (left/right) — в начале отчёта
+    installed = (GasCylinder.query
+                 .filter(GasCylinder.status.in_(('in_use', 'full')),
+                         GasCylinder.installed_at.isnot(None),
+                         GasCylinder.gas_type.in_(('nitrogen', 'co2')))
+                 .order_by(GasCylinder.gas_type, GasCylinder.side)
+                 .all())
+    if installed:
+        pdf.set_font(base_font, 'B', 9)
+        pdf.cell(0, 6, pdf_text(_('Current installation') + ' (L/R)'), new_x='LMARGIN', new_y='NEXT')
+        pdf.set_font(base_font, '', 8)
+        side_map = {'left': 'L', 'right': 'R'}
+        for c in installed:
+            gas_lbl = 'N2' if c.gas_type == 'nitrogen' else 'CO2'
+            side_lbl = side_map.get(c.side or '', '-')
+            st = 'IN USE' if c.status == 'in_use' else 'FULL'
+            pdf.cell(0, 5, pdf_text(f'{gas_lbl}  [{side_lbl}]  {c.cylinder_number}  -  {st}'),
+                     new_x='LMARGIN', new_y='NEXT')
+        pdf.ln(3)
 
     headers = [
         _('Month'), 'N2 ' + _('Ordered'), 'N2 ' + _('Used'),

@@ -108,6 +108,22 @@
 {% endif %}
 
 <!-- DATA TABLE -->
+{% if report_type == 'gas' and stats.installed %}
+<div class="card" style="margin-bottom:16px">
+    <h3 style="margin:0 0 10px;font-size:14px">🧪 {{ _('Current installation') }} (L/R)</h3>
+    <div style="display:flex;flex-wrap:wrap;gap:8px;font-size:12px">
+        {% for c in stats.installed %}
+        <div style="padding:8px 12px;background:{{ '#fff8f0' if c.status == 'in_use' else '#f0fff0' }};border:1px solid {{ '#f39c12' if c.status == 'in_use' else '#27ae60' }};border-radius:8px">
+            {% if c.side == 'left' %}⬅ {{ _('Left') }}{% elif c.side == 'right' %}➡ {{ _('Right') }}{% else %}—{% endif %}
+            · <b style="font-family:monospace">{{ c.number }}</b>
+            · {{ 'N₂' if c.gas == 'nitrogen' else 'CO₂' }}
+            · <b>{{ _('In use') if c.status == 'in_use' else _('Full') }}</b>
+        </div>
+        {% endfor %}
+    </div>
+</div>
+{% endif %}
+
 {% if report_type == 'gas' and stats.chart_data %}
 <div class="card" style="margin-bottom:16px">
     <h3 style="margin:0 0 12px;font-size:14px">📈 {{ _('Gas Consumption') }} (6 {{ _('months') }})</h3>

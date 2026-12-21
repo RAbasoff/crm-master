@@ -2,7 +2,13 @@
 {% block title %}{{ _('Edit Cylinder') if cylinder else _('New Cylinder') }} — CRM{% endblock %}
 {% block content %}
 <div class="page-header">
-    <h1>{{ _('Edit Cylinder') + ': ' + cylinder.cylinder_number if cylinder else _('New Cylinder') }}</h1>
+    <h1>{{ _('Edit Cylinder') + ': ' + cylinder.cylinder_number if cylinder else _('New Cylinder') }}
+        {% if cylinder and cylinder.side %}
+        <span style="font-size:14px;font-weight:600;color:#1a5fa8;vertical-align:middle">
+            {% if cylinder.side == 'left' %}⬅ {{ _('Left') }}{% else %}➡ {{ _('Right') }}{% endif %}
+        </span>
+        {% endif %}
+    </h1>
 </div>
 <div class="card">
     <form method="POST">
@@ -35,9 +41,19 @@
             </div>
         </div>
         {% if cylinder %}
-        <div class="form-group">
-            <label>{{ _('Installed Date') }}</label>
-            <input type="date" name="installed_at" value="{{ cylinder.installed_at.strftime('%Y-%m-%d') if cylinder.installed_at else '' }}">
+        <div class="form-row">
+            <div class="form-group">
+                <label>{{ _('Installed Date') }}</label>
+                <input type="date" name="installed_at" value="{{ cylinder.installed_at.strftime('%Y-%m-%d') if cylinder.installed_at else '' }}">
+            </div>
+            <div class="form-group">
+                <label>{{ _('Side') }}</label>
+                <select name="side">
+                    <option value="">{{ '—' }}</option>
+                    <option value="left" {% if cylinder.side == 'left' %}selected{% endif %}>⬅ {{ _('Left') }}</option>
+                    <option value="right" {% if cylinder.side == 'right' %}selected{% endif %}>➡ {{ _('Right') }}</option>
+                </select>
+            </div>
         </div>
         {% endif %}
         <div class="form-group">

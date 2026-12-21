@@ -3,13 +3,8 @@
 {% block content %}
 <div class="page-header">
     <h1>📊 KPI <small style="font-size:13px;color:#888">{{ month_start.strftime('%d.%m') }} — {{ month_end.strftime('%d.%m.%Y') }}</small></h1>
-    <div style="display:flex;gap:8px;flex-wrap:wrap" class="no-print">
-        <a href="/planning/kpi?m={{ prev_m }}" class="btn btn-sm" style="background:#eee">← {{ _('Previous') }}</a>
-        <a href="/planning/kpi" class="btn btn-sm" style="background:#eee">{{ _('Today') }}</a>
-        <a href="/planning/kpi?m={{ next_m }}" class="btn btn-sm" style="background:#eee">{{ _('Next') }} →</a>
-        <a href="/planning/orders" class="btn btn-sm" style="background:#eee">📋 {{ _('Customer orders') }}</a>
-        <a href="/planning" class="btn btn-sm" style="background:#eee">📅 {{ _('Planning') }}</a>
-        <a href="/planning/report.pdf" class="btn btn-sm" style="background:#e74c3c;color:white">📄 PDF</a>
+        <div style="display:flex;gap:8px;flex-wrap:wrap" class="no-print">
+        {% include '_planning_nav.html' %}
     </div>
 </div>
 

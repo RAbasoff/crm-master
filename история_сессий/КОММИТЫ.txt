@@ -723,3 +723,14 @@ Versie, CHANGELOG, whats_new NL/RU, deploy PA. Zie СЕССИЯ_2026-12-15.txt
 2026-12-15 — 3076626
 3D-editor: alle 32 modelstijlen in de lijst (draaitafel zichtbaar);
 machine «Draaitafel Oktopus lijn 4» toegevoegd aan catalogus (PA id=70).
+
+2026-12-20 — gas: side install (no commit yet)
+Модалка установки больше не пропускает выбор стороны (left/right);
+setCylinderStatus in_use принимает side; _normalize_gas_pair сохраняет
+выбор. Сторона в чек-листе ТО (machine_detail), карточке баллона,
+PDF/архиве/reports-advanced. См. СЕССИЯ_2026-12-20.txt
+
+2026-12-21 (ночь) — gas: fix _normalize_gas_pair side drop (no commit)
+Второй баллон пары выбирался по id и затирал side свежего.
+Scoring: opposite side > demoted > has side. QA: work/_qa_gas_side.py ALL PASS.
+См. СЕССИЯ_2026-12-21_НОЧЬ.txt

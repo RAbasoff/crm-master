@@ -3,7 +3,7 @@
     "name": "ProMaster CRM - TechnicheDienst",
     "short_name": "TechnicheDienst",
     "description": "CRM voor de technische dienst — meldingen, voorraad, machines, rapporten",
-    "start_url": "/?source=pwa",
+    "start_url": "/mobile?source=pwa",
     "scope": "/",
     "display": "standalone",
     "display_override": ["standalone", "minimal-ui", "browser"],

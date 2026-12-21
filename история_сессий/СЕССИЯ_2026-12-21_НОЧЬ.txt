@@ -1,0 +1,45 @@
+================================================================================
+СЕССИЯ 2026-12-20/21 (ночь) — глубокая проверка CRM + фикс side-пары
+Проект: D:\ИИ\CRM_Мастерская
+Предыдущая часть дня: выбор стороны установки, ТО/карточка/отчёты
+================================================================================
+
+ЗАДАЧА (ночь)
+Глубокая проверка после правок модуля баллонов; работа автономно.
+
+СТАТИКА (work/_deep_check_gas.py) — ALL PASS
+- py_compile: app, models, utils, schema, gas/*, machines/crud, reports
+- Jinja: dashboard, cylinder_form, cylinders, archive, machine_detail,
+  reports_advanced — пары {% %} и {{ }} сбалансированы
+- Фичи: шаг 1 модалки, side в меню, data-side, normalize preferred side,
+  status/assign-work side, gas_installed в ТО, PDF/архив installed
+
+RUNTIME (work/_qa_gas_side.py, Flask test client) — нашли и починили БАГ
+СИМПТОМ
+  install side=right → после normalize gas_cylinder.side становился None.
+  Пара left/right «съезжала», side_pair возвращал (left, None).
+
+ПРИЧИНА
+  _normalize_gas_pair: второй на рампе выбирался по (есть side/installed, id).
+  Старые full с низкими id и installed_at обходили только что поставленный
+  баллон; лишний (включая свежий) обнулялся: c.side = None.
+
+ФИКС (blueprints/gas/__init__.py)
+  Приоритет второй пары: противоположная сторона keep (−100),
+  demoted (−50), есть side (−10), installed (−5); дубль стороны +40.
+  Обнуляются только лишние за пределами пары.
+
+ТЕСТ ПОСЛЕ ФИКСА — ALL PASS (12/12)
+  install right/left, sides сохранены, normalize не трогает,
+  side_pair (left, right), status side=right, machine 200,
+  gas PDF, archive view.
+
+ФАЙЛЫ
+  blueprints/gas/__init__.py  — _normalize_gas_pair scoring
+  work/_deep_check_gas.py     — статический прогон
+  work/_qa_gas_side.py        — runtime QA (можно запускать регулярно)
+
+СТАТУС
+  Модуль баллонов: выбор стороны + отображение + runtime — OK.
+  Git-commit / деплой не выполнялись (по условию — только проверка).
+  Смежная сессия cnc-belgium: СЕССИЯ_2026-12-20.txt в D:\ИИ\cnc-belgium

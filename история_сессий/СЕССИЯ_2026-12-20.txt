@@ -1,0 +1,116 @@
+================================================================================
+СЕССИЯ 2026-12-20 — Модуль баллонов: выбор стороны установки + отображение
+Проект: D:\ИИ\CRM_Мастерская
+Ветка: локальные правки (без git-commit в этой сессии)
+================================================================================
+
+ЗАДАЧИ СЕССИИ
+1. Проанализировать модуль баллонов: при установке нет выбора стороны
+2. Сделать выбор стороны (левый / правый)
+3. Показать сторону установки в чек-листе ТО, карточке баллона и отчётах
+
+================================================================================
+1. ВЫБОР СТОРОНЫ ПРИ УСТАНОВКЕ (СИМПТОМ/ПРИЧИНА/ФИКС/ТЕСТ)
+================================================================================
+СИМПТОМ
+  «при установке баллона нет выбора стороны установки. Всегда
+   устанавливает левый баллон».
+
+ПРИЧИНА
+  Модалка «Установить / Добавить» на дашборде газа
+  (templates/gas/dashboard.html, openInstallModal) сразу вызывала
+  imSetInput('scan'), который прятал шаг 1 (газ + действие + СТОРОНА)
+  и открывал шаг 2 (ввод номера). Кнопки «⬅ Левый / ➡ Правый»
+  физически не показывались. Переменная imSide оставалась 'left',
+  в API assign-work уходил side: imSide || 'left'.
+
+  Дополнительно _normalize_gas_pair() при совпадении/отсутствии сторон
+  принудительно ставил in_use → left, затирая явный выбор оператора.
+
+ФИКС (UI)
+  - openInstallModal: imSetInput('scan', true) — задать режим ввода,
+    НЕ перепрыгивать на шаг 2; сторона выбирается на шаге 1.
+  - Шаг 2: дублирующий селектор стороны (imBtnLeft2 / imBtnRight2)
+    перед подтверждением — можно сменить сторону.
+  - imDefaultSide(): если левый слот пары занят — предлагаем right
+    (и наоборот); данные пары в window.__n2Pair / __co2Pair.
+  - Меню баллона (клик по cylinder-card): вместо одной кнопки
+    «In Use» — две: «⬅ Левый · В работе» и «➡ Правый · В работе».
+  - cylinder_form: поле «Сторона»; cylinders.html: колонка «Сторона».
+
+ФИКС (backend)
+  - blueprints/gas/cylinders.py cylinder_status: принимает side
+    (left/right) при переводе в in_use; освобождает слот (предыдущий
+    на этой стороне → empty), записывает c.side.
+  - blueprints/gas/__init__.py _normalize_gas_pair: при одинаковых/
+    пустых сторонах сохраняет выбор in_use (pref = c.side), а не
+    навязывает left.
+  - cylinder_edit: сохранение side из формы.
+
+ФАЙЛЫ
+  templates/gas/dashboard.html
+  templates/gas/cylinder_form.html
+  templates/gas/cylinders.html
+  blueprints/gas/cylinders.py
+  blueprints/gas/__init__.py
+
+ТЕСТ
+  Ручная проверка структуры: openInstallModal больше не перепрыгивает
+  шаг 1; side уходит в assign-work; cylinder_status пишет side;
+  _normalize_gas_pair не перетирает выбранную сторону.
+  python -m py_compile по изменённым .py — OK.
+
+================================================================================
+2. СТОРОНА В ЧЕК-ЛИСТЕ ТО · КАРТОЧКЕ БАЛЛОНА · ОТЧЁТАХ
+================================================================================
+РЕШЕНИЕ
+
+Чек-лист ТО (machine_detail.html, id=to-checklist)
+  - blueprints/machines/crud.py machine_detail: для машин с
+    gas_nitrogen / gas_co2 запрашивает установленные баллоны
+    (in_use/full + installed_at) и передаёт gas_installed.
+  - В блоке чек-листов панель «Gas cylinders — installation side»:
+    N₂ / CO₂, ⬅ Left / ➡ Right, номер, In use / Full.
+
+Карточка баллона (dashboard.html)
+  - Попап cylinderMenu: строка «Сторона: ⬅ Левый / ➡ Правый»
+    (id=cylSide, data-side на cylinder-card, включая SVG-слоты).
+  - cylinder_form: бейдж стороны в заголовке.
+  - Чипы Full / In use / Full waiting: метка L / R у номера.
+
+Отчёты
+  - gas/report/pdf: раздел «Current installation (L/R)» —
+    [L]/[R], номер, IN USE / FULL (перед таблицей по месяцам).
+  - gas/archive/view: панель installed_now со сторонами.
+  - reports/advanced (тип Gas): карточки stats.installed
+    (number, gas, side, status).
+
+ФАЙЛЫ
+  blueprints/machines/crud.py
+  blueprints/gas/reports.py
+  blueprints/reports.py
+  templates/machine_detail.html
+  templates/gas/dashboard.html
+  templates/gas/cylinder_form.html
+  templates/gas/archive.html
+  templates/reports_advanced.html
+
+ТЕСТ
+  python -m py_compile: gas/reports.py, reports.py, machines/crud.py — OK.
+
+================================================================================
+ИТОГ
+================================================================================
+- Установка баллона: явный выбор стороны (шаг 1 + шаг 2 + меню).
+- Сторона сохраняется в gas_cylinder.side и не затирается heal-парой.
+- Сторона видна: в ТО у машины, в карточке баллона, в PDF/архиве/
+  расширенных отчётах.
+- Git-commit / деплой в этой сессии НЕ выполнялись.
+- Следующий проект: D:\ИИ\cnc-belgium (см. ниже переход).
+
+================================================================================
+ПЕРЕХОД: D:\ИИ\cnc-belgium
+================================================================================
+Статический сайт-конфигуратор CNC (NL): index + catalogus/configureren/
+materialen/…, js (data/pricing/delivery/configurator/app), server.py
+(dev http://localhost:5173). Детали — README.md проекта.

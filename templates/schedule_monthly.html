@@ -58,6 +58,10 @@
         <span style="display:inline-block;width:22px;height:18px;border-radius:4px;background:#27ae60;color:white;font-size:9px;font-weight:800;line-height:18px;text-align:center">✓</span>
         <span style="color:#555">{{ _('Work') }}</span>
     </span>
+    <span style="display:inline-flex;align-items:center;gap:4px">
+        <span style="display:inline-block;width:22px;height:18px;border-radius:4px;background:#bdc3c7;color:#2c3e50;font-size:9px;font-weight:800;line-height:18px;text-align:center">⬜</span>
+        <span style="color:#555">{{ _('Empty') }} — {{ _('no work day') }}</span>
+    </span>
     <span style="color:#888">{{ _('Click to select') }} → {{ _('assign below') }}</span>
     <a href="/schedule/shifts" style="color:#3498db;font-weight:600">⚙ {{ _('Shift templates') }}</a>
 </div>
@@ -74,6 +78,7 @@
     <button onclick="bulkSetShift('dayoff')" style="padding:6px 10px;border-radius:6px;border:none;background:#16a085;color:white;font-size:11px;font-weight:600;cursor:pointer" title="{{ _('Day off') }}">🕓 {{ _('Day off') }}</button>
     <button onclick="bulkSetShift('vacation')" style="padding:6px 10px;border-radius:6px;border:none;background:#8e44ad;color:white;font-size:11px;font-weight:600;cursor:pointer" title="{{ _('Vacation') }}">🏖 {{ _('Vacation') }}</button>
     <button onclick="bulkRemove()" title="{{ _('Remove mark') }}" style="padding:6px 10px;border-radius:6px;border:none;background:#95a5a6;color:white;font-size:11px;font-weight:600;cursor:pointer">↺</button>
+    <button onclick="bulkSetShift('empty')" title="{{ _('Empty cell — no shift, no default work day') }}" style="padding:6px 10px;border-radius:6px;border:none;background:#bdc3c7;color:#2c3e50;font-size:11px;font-weight:600;cursor:pointer">⬜ {{ _('Empty') }}</button>
     <button onclick="clearSelection()" title="{{ _('Deselect') }}" style="padding:6px 10px;border-radius:6px;border:none;background:#555;color:white;font-size:11px;cursor:pointer">✕</button>
 </div>
 
@@ -118,6 +123,9 @@
                     {% set cell_bg = '#16a085' %}{% set cell_fg = '#ffffff' %}{% set cell_letter = 'F' %}{% set cell_title = _('Day off') %}
                 {% elif mark_type == 'vacation' %}
                     {% set cell_bg = '#8e44ad' %}{% set cell_fg = '#ffffff' %}{% set cell_letter = 'V' %}{% set cell_title = _('Vacation') %}
+                {% elif mark_type == 'empty' %}
+                    {# явно очищенный день — ПУСТАЯ ячейка, без дефолтной смены #}
+                    {% set cell_bg = '' %}{% set cell_fg = '#ccc' %}{% set cell_letter = '' %}{% set cell_title = _('Empty day') %}
                 {% elif eff %}
                     {% set cell_bg = eff.color %}{% set cell_fg = '#ffffff' %}
                     {% set cell_letter = eff.name[:1]|upper %}

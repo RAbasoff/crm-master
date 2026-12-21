@@ -184,16 +184,41 @@ def _normalize_gas_pair(gas_type, keep_id=None, user_id=None):
             notes=f'Standby: only one cylinder in use ({gas_type})'
         ))
 
-    # Кто «на рампе»: keep + не больше MAX_CONNECTED-1 остальных
+    # Кто «на рампе»: keep + не больше MAX_CONNECTED-1 остальных.
+    # Пара: keep + лучший кандидат (противоположная сторона / недавний demoted).
+    # НЕ чистим side у кандидатов пары — иначе теряем выбранную сторону.
     connected = []
     if keep is not None:
         if not keep.installed_at:
             keep.installed_at = now_local()
         connected.append(keep)
 
-    fulls = [c for c in rows if c.status == 'full' and (c not in demoted or True)]
-    # Сначала те, у кого уже есть side/installed_at
-    fulls_sorted = sorted(fulls, key=lambda c: (0 if (c.side or c.installed_at) else 1, c.id))
+    fulls = [c for c in rows if c.status == 'full']
+    keep_side = (keep.side if keep is not None else None)
+    want = None
+    if keep_side == 'left':
+        want = 'right'
+    elif keep_side == 'right':
+        want = 'left'
+
+    def _pair_score(c):
+        # ниже = лучше: противоположная сторона, затем demoted (был на рампе),
+        # затем любой с side/installed, затем свежие id
+        s = 0
+        if want and c.side == want:
+            s -= 100
+        if keep_side and c.side == keep_side:
+            s += 40  # дубль стороны — хуже
+        if c in demoted:
+            s -= 50
+        if c.side:
+            s -= 10
+        if c.installed_at:
+            s -= 5
+        s += (c.id or 0) / 100000.0
+        return s
+
+    fulls_sorted = sorted(fulls, key=_pair_score)
     for c in fulls_sorted:
         if len(connected) >= MAX_CONNECTED:
             # лишние на рампе — снимаем в запас
@@ -227,11 +252,14 @@ def _normalize_gas_pair(gas_type, keep_id=None, user_id=None):
             a.side = 'right' if b.side == 'left' else 'left'
             changed = True
         else:
-            # обе стороны пустые или одинаковые: in_use — left, запасной — right
+            # обе стороны пустые или одинаковые: сохраняем выбор in_use
+            # (не навязываем left), запасной получает противоположную
             if a.status == 'in_use':
-                a.side, b.side = 'left', 'right'
+                pref = a.side if a.side in ('left', 'right') else 'left'
+                a.side, b.side = pref, ('right' if pref == 'left' else 'left')
             elif b.status == 'in_use':
-                b.side, a.side = 'left', 'right'
+                pref = b.side if b.side in ('left', 'right') else 'left'
+                b.side, a.side = pref, ('right' if pref == 'left' else 'left')
             else:
                 a.side, b.side = 'left', 'right'
             changed = True

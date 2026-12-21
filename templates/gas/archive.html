@@ -24,6 +24,19 @@
         </div>
         {% endfor %}
     </div>
+    {% if installed_now %}
+    <div style="margin-top:10px;padding:8px 12px;background:#eaf3ff;border:1px solid #b3d4f5;border-radius:8px;font-size:12px">
+        <b>{{ _('Current installation') }} (L/R):</b>
+        {% for c in installed_now %}
+        <span style="display:inline-block;margin:2px 6px 2px 0;padding:2px 8px;background:white;border:1px solid #cfe3f7;border-radius:99px">
+            {% if c.side == 'left' %}⬅ L{% elif c.side == 'right' %}➡ R{% else %}—{% endif %}
+            · <b style="font-family:monospace">{{ c.cylinder_number }}</b>
+            ({{ 'N₂' if c.gas_type == 'nitrogen' else 'CO₂' }})
+            · {{ _('In use') if c.status == 'in_use' else _('Full') }}
+        </span>
+        {% endfor %}
+    </div>
+    {% endif %}
 </div>
 {% endif %}
 

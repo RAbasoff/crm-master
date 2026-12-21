@@ -21,6 +21,9 @@ from security import director_only
 
 bp = Blueprint('schedule', __name__)
 
+# Явная «пустая» ячейка: день без смены и без дефолта WorkSchedule
+EMPTY_SHIFT_TYPE = 'empty'
+
 
 def _is_schedule_head(user):
     """Начальник технической службы / руководство: admin и director."""
@@ -276,6 +279,10 @@ def _hours_summary(users, days, effective, shift_map, user_schedules):
             if mark_type in OFF_SHIFT_TYPES:
                 if mark_type in absence_by:
                     absence_by[mark_type] += 1
+                continue
+
+            if mark_type == EMPTY_SHIFT_TYPE:
+                # явно очищенный день — без часов и без отметки
                 continue
 
             eff = effective.get((u.id, date))
@@ -730,7 +737,7 @@ def schedule_monthly_shift():
     date_str = data.get('date')
     action = data.get('action')  # 'add' or 'remove'
     shift_type = data.get('shift_type', 'full')
-    if action == 'add' and shift_type not in OFF_SHIFT_TYPES and not is_working_shift_type(shift_type):
+    if action == 'add' and shift_type not in OFF_SHIFT_TYPES and shift_type != EMPTY_SHIFT_TYPE and not is_working_shift_type(shift_type):
         return jsonify({'error': 'Bad shift type'}), 400
 
     date = datetime.strptime(date_str, '%Y-%m-%d').date()

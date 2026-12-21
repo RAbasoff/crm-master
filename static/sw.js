@@ -18,6 +18,8 @@ const PRECACHE = [
   '/static/js/html5-qrcode.min.js',
   '/static/js/offline-queue.js',
   '/static/fonts/DejaVuSans.ttf',
+  '/mobile',
+  '/mobile/fault',
   '/gas/',
   '/gas/scan',
   '/gas/scan-list',

@@ -194,6 +194,18 @@ def reports_advanced():
         stats['total_consumed'] = n2_consumed + co2_consumed
         stats['total_orders'] = len(orders)
         stats['chart_data'] = chart_data
+        # Текущая установка баллонов со сторонами (left/right)
+        installed = (GasCylinder.query
+                     .filter(GasCylinder.status.in_(('in_use', 'full')),
+                             GasCylinder.installed_at.isnot(None),
+                             GasCylinder.gas_type.in_(('nitrogen', 'co2')))
+                     .order_by(GasCylinder.gas_type, GasCylinder.side)
+                     .all())
+        stats['installed'] = [
+            {'number': c.cylinder_number, 'gas': c.gas_type, 'side': c.side or '',
+             'status': c.status}
+            for c in installed
+        ]
         data = all_logs
 
     return render_template('reports_advanced.html',

@@ -84,6 +84,11 @@ def cylinder_edit(cyl_id):
             c.received_at = safe_date(request.form.get('received_at'))
         if request.form.get('installed_at'):
             c.installed_at = safe_date(request.form.get('installed_at'))
+        side = (request.form.get('side') or '').strip()
+        if side in ('left', 'right'):
+            c.side = side
+        elif side == '':
+            c.side = None
         if not safe_commit():
             flash(_('Save failed. Please try again.'), 'error')
             return redirect(url_for('gas.cylinder_edit', cyl_id=cyl_id))
@@ -149,6 +154,22 @@ def cylinder_status(cyl_id):
         c.status = new_status
         if new_status == 'in_use' and not c.installed_at:
             c.installed_at = now_local()
+        # Явный выбор стороны установки (left/right)
+        if new_status == 'in_use':
+            side = (data.get('side') or '').strip()
+            if side in ('left', 'right'):
+                # освободить эту сторону: предыдущий на ней → empty
+                for other in GasCylinder.query.filter(
+                    GasCylinder.gas_type == c.gas_type,
+                    GasCylinder.side == side,
+                    GasCylinder.status == 'in_use',
+                    GasCylinder.id != c.id
+                ).all():
+                    _mark_empty_leaves_site(
+                        other, user_id=resolve_user_id(),
+                        note=f'Replaced by #{c.cylinder_number} on {side}'
+                    )
+                c.side = side
 
     # Инвариант: 1 in_use + максимум 2 подключённых (left/right).
     if new_status in ('in_use', 'full'):

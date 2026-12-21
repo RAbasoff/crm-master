@@ -1,16 +1,31 @@
 {% extends "base.html" %}
 {% block title %}{{ _('Machine load') }} — {{ _('Planning') }} — CRM{% endblock %}
 {% block content %}
+<style>
+/* mobile planning */
+@media (max-width: 768px) {
+  .page-header h1 { font-size: 18px !important; }
+  .page-header .btn { padding: 6px 8px !important; font-size: 11px !important; }
+  table.mule-table { min-width: 700px !important; font-size: 11px; }
+  table.mule-table td, table.mule-table th { padding: 4px 3px !important; }
+  .plan-item { font-size: 9px !important; }
+}
+</style>
 <div class="page-header">
     <h1>🔥 {{ _('Machine load') }} <small style="font-size:13px;color:#888">{{ week_start.strftime('%d.%m') }} — {{ week_end.strftime('%d.%m.%Y') }}</small></h1>
     <div style="display:flex;gap:8px;flex-wrap:wrap" class="no-print">
-        <a href="/planning/load?d={{ prev_d }}" class="btn btn-sm" style="background:#eee">← {{ _('Previous') }}</a>
+        <a href="/planning/load?d={{ prev_d }}" class="btn btn-sm" style="background:#eee">←</a>
         <a href="/planning/load" class="btn btn-sm" style="background:#eee">{{ _('Week') }}</a>
-        <a href="/planning/load?d={{ next_d }}" class="btn btn-sm" style="background:#eee">{{ _('Next') }} →</a>
-        <a href="/planning/load/forecast" class="btn btn-sm" style="background:#9b59b6;color:white">📈 {{ _('Forecast') }}</a>
-        <a href="/planning/orders" class="btn btn-sm" style="background:#eee">📋 {{ _('Customer orders') }}</a>
-        <a href="/planning" class="btn btn-sm" style="background:#eee">📅 {{ _('Planning') }}</a>
-        <a href="/planning/production" class="btn btn-sm" style="background:#3498db;color:white">⚙️ {{ _('Production') }}</a>
+        <a href="/planning/load?d={{ next_d }}" class="btn btn-sm" style="background:#eee">→</a>
+        {% include '_planning_nav.html' %}
+    </div>
+    <div class="no-print" style="margin-top:8px;display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+        <span style="font-size:11px;font-weight:700;color:#888">{{ _('Day capacity') }}:</span>
+        {% for c in [8, 10, 12, 14, 16] %}
+        <a class="btn btn-sm" href="/planning/load?d={{ week_start.isoformat() }}&cap={{ c }}"
+           style="background:{{ '#e74c3c;color:#fff' if (day_cap or capacity) == c else '#eee' }};padding:4px 10px;font-size:11px">{{ c }}h</a>
+        {% endfor %}
+        <span style="font-size:11px;color:#888">{{ _('per day — planning load against this capacity') }}</span>
     </div>
 </div>
 
@@ -42,7 +57,8 @@
                     {% endif %}
                 </td>
                 {% for cell in row.cells %}
-                <td style="vertical-align:top;{% if cell.hot %}background:#fdecea{% elif cell.pct >= 80 %}background:#fdebd0{% elif cell.pct >= 50 %}background:#fef9e7{% endif %}">
+                <td class="drop-cell" data-date="{{ cell.date.isoformat() }}" data-machine-id="{{ row.machine_id or '' }}" data-free-name="{{ row.free_name or '' }}"
+                    style="vertical-align:top;{% if cell.hot %}background:#fdecea{% elif cell.pct >= 80 %}background:#fdebd0{% elif cell.pct >= 50 %}background:#fef9e7{% endif %}">
                     {% if cell.hot %}{% for t in cell.tags %}
                         {% if t == 'fault' %}<span title="{{ _('Breakdown') }}">🔧</span>
                         {% elif t == 'to' %}<span title="{{ _('Maintenance (TO)') }}">🔩</span>
@@ -51,23 +67,42 @@
                         {% elif t == 'duplicate' %}<span title="{{ _('Duplicate plan') }}">⚠️</span>
                         {% endif %}
                     {% endfor %}{% endif %}
-                    {% if cell.total %}
-                    <div style="font-size:11px;font-weight:700;color:{% if cell.pct >= 100 %}#c0392b{% elif cell.pct >= 80 %}#e67e22{% elif cell.pct >= 50 %}#b58900{% else %}#27ae60{% endif %};text-align:right">
-                        {{ cell.pct|int }}%
+                    {% if cell.total or cell.blocked %}
+                    <div style="display:flex;justify-content:space-between;align-items:baseline;gap:4px;margin-bottom:2px">
+                        <span style="font-size:11px;font-weight:700;color:{% if cell.pct >= 100 %}#c0392b{% elif cell.pct >= 80 %}#e67e22{% elif cell.pct >= 50 %}#b58900{% else %}#27ae60{% endif %}">
+                            {{ cell.total|round(1) }}h
+                        </span>
+                        <span style="font-size:9px;color:#666">
+                            / {{ cell.avail|round(1) }}h · {{ cell.pct|int }}%
+                        </span>
                     </div>
+                    {% if cell.free_h and cell.total %}
+                    <div style="font-size:9px;color:#27ae60;text-align:right">+{{ cell.free_h|round(1) }}h {{ _('free') }}</div>
+                    {% endif %}
+                    {% if cell.overload_h %}
+                    <div style="font-size:9px;font-weight:700;color:#c0392b;text-align:right">+{{ cell.overload_h|round(1) }}h {{ _('overload') }}</div>
+                    {% endif %}
                     {% endif %}
                     {% for p in cell.plans %}
-                    <div style="font-size:10.5px;padding:1px 3px;border-left:2px solid #3498db;margin:1px 0;background:#f4f9ff">
+                    <div class="plan-item" draggable="true" data-pid="{{ p.id }}" title="{{ _('Drag to move') }}"
+                        style="font-size:10.5px;padding:4px 3px;border-left:2px solid #3498db;margin:1px 0;background:#f4f9ff;cursor:grab;touch-action:pan-x pan-y;-webkit-user-select:none;user-select:none">
                         {{ p.article_name }} <b>{{ p.qty }}{{ p.unit }}</b>
                         {% if p.hours %}<span style="color:#888">{{ p.hours }}h{% if p.shift %}/{{ _('Shift') }} {{ p.shift }}{% endif %}</span>{% endif %}
                         {% if p.status == 'done' %}✅{% endif %}
                     </div>
                     {% endfor %}
-                    {% if cell.total %}<div style="font-size:10px;color:#555;text-align:right">Σ {{ cell.total }}h</div>{% endif %}
-                    {% if cell.blocked %}<div style="font-size:9px;color:#c0392b;text-align:right" title="{{ _('Unavailable (breakdown / maintenance)') }}">−{{ cell.blocked|int }}h</div>{% endif %}
+                    {% if cell.blocked %}
+                    <div style="font-size:9px;color:#c0392b;text-align:right;font-weight:700"
+                         title="{{ _('Unavailable (breakdown / maintenance / TO) — capacity is lower') }}">
+                        ⛔ {{ cell.blocked|int }}h {{ _('unavailable') }}
+                    </div>
+                    {% endif %}
                 </td>
                 {% endfor %}
-                <td style="text-align:center;font-weight:700">{{ row.week_hours or '' }}</td>
+                <td style="text-align:center;font-weight:700;font-size:11px">
+                    {{ row.week_hours or 0 }}h
+                    <div style="font-size:9px;color:#888;font-weight:400">{{ _('week') }}</div>
+                </td>
             </tr>
             {% else %}
             <tr><td colspan="9" style="text-align:center;color:#888;padding:16px">{{ _('No records found') }}</td></tr>
@@ -76,8 +111,170 @@
     </table>
 </div>
 
+<div id="dndHint" class="no-print" style="margin-top:8px;padding:8px 12px;background:#eaf3ff;border:1px solid #b3d4f5;border-radius:8px;font-size:12px;color:#1a5fa8">
+    ↔ {{ _('Drag a plan block to another day / machine to reschedule. Hold on mobile: long-press then drag.') }}
+</div>
+
 <p style="color:#888;font-size:12px;margin-top:10px">
-    {{ _('Hours are entered in the production plan; a day turns red on conflicts (breakdown / TO / overload / duplicate plan).') }}
-    {{ _('The percentage is occupied / (16 h − unavailable); one conflict day removes one shift (8 h) from the capacity.') }}
+    <b>{{ _('Load') }}:</b> {{ _('occupied hours / available capacity · percent') }}.
+    {{ _('Available = 16h − conflicts (breakdown / TO)') }}.
+    <b>⛔</b> {{ _('hours unavailable — machine is down that day') }}.
+    <b>+ Nh free</b> {{ _('is spare capacity') }}; <b>+ Nh overload</b> {{ _('is over limit') }}.
+    {{ _('One conflict day removes one shift (8h) from capacity.') }}
 </p>
+<script>
+(function () {
+  var dragPid = null;
+  var touchPid = null;
+  var touchEl = null;
+  var pressTimer = null;
+  var ghost = null;
+  var longPressed = false;
+
+  function movePlan(pid, td) {
+    if (!pid || !td) return;
+    var body = {
+      date: td.getAttribute('data-date'),
+      machine_id: td.getAttribute('data-machine-id') || '',
+      machine_name: td.getAttribute('data-free-name') || ''
+    };
+    fetch('/api/planning/production/' + pid + '/move', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(body)
+    }).then(function (r) { return r.json(); }).then(function (d) {
+      if (d && d.ok) location.reload();
+      else alert('Move failed');
+    }).catch(function () { alert('Move failed'); });
+  }
+
+  function clearOutline() {
+    document.querySelectorAll('.drop-cell').forEach(function (t) { t.style.outline = ''; });
+  }
+
+  function cellFromPoint(x, y) {
+    var el = document.elementFromPoint(x, y);
+    return el && el.closest ? el.closest('.drop-cell') : null;
+  }
+
+  function makeGhost(text) {
+    var g = document.createElement('div');
+    g.textContent = text;
+    g.style.cssText = 'position:fixed;z-index:9999;pointer-events:none;background:#3498db;color:#fff;' +
+      'padding:6px 10px;border-radius:8px;font-size:12px;font-weight:700;opacity:.9;transform:translate(-50%,-50%)';
+    document.body.appendChild(g);
+    return g;
+  }
+
+  /* ── desktop HTML5 DnD ── */
+  document.querySelectorAll('.plan-item').forEach(function (el) {
+    el.addEventListener('dragstart', function (e) {
+      dragPid = el.getAttribute('data-pid');
+      try { e.dataTransfer.setData('text/plain', dragPid); } catch (err) {}
+      e.dataTransfer.effectAllowed = 'move';
+      el.style.opacity = '0.5';
+    });
+    el.addEventListener('dragend', function () {
+      el.style.opacity = '1';
+      dragPid = null;
+    });
+
+    /* ── mobile long-press → drag ── */
+    var startTouch = null;
+    el.addEventListener('touchstart', function (e) {
+      if (e.touches.length !== 1) return;
+      touchEl = el;
+      longPressed = false;
+      var t = e.touches[0];
+      startTouch = { x: t.clientX, y: t.clientY };
+      if (pressTimer) clearTimeout(pressTimer);
+      pressTimer = setTimeout(function () {
+        longPressed = true;
+        touchPid = el.getAttribute('data-pid');
+        if (navigator.vibrate) { try { navigator.vibrate(30); } catch (err) {} }
+        ghost = makeGhost(el.textContent.trim().slice(0, 40));
+        ghost.style.left = startTouch.x + 'px';
+        ghost.style.top = startTouch.y + 'px';
+        el.style.opacity = '0.4';
+        document.body.style.userSelect = 'none';
+        document.body.style.touchAction = 'none';
+      }, 350);
+    }, { passive: true });
+
+    el.addEventListener('touchmove', function (e) {
+      var t = e.touches[0];
+      /* небольшое смещение пальца не отменяет long-press (порог 14px) */
+      if (!longPressed) {
+        if (pressTimer && startTouch && t) {
+          var dx = Math.abs(t.clientX - startTouch.x);
+          var dy = Math.abs(t.clientY - startTouch.y);
+          if (dx > 14 || dy > 14) {
+            clearTimeout(pressTimer);
+            pressTimer = null;
+          }
+        }
+        return;
+      }
+      e.preventDefault();
+      if (ghost && t) {
+        ghost.style.left = t.clientX + 'px';
+        ghost.style.top = t.clientY + 'px';
+      }
+      clearOutline();
+      var td = cellFromPoint(t.clientX, t.clientY);
+      if (td) td.style.outline = '2px solid #27ae60';
+    }, { passive: false });
+
+    el.addEventListener('touchend', function (e) {
+      if (pressTimer) { clearTimeout(pressTimer); pressTimer = null; }
+      if (!longPressed) return;
+      if (e.cancelable) e.preventDefault();
+      var t = (e.changedTouches && e.changedTouches[0]) || startTouch || {};
+      var td = cellFromPoint(t.clientX || 0, t.clientY || 0);
+      if (ghost) { ghost.remove(); ghost = null; }
+      el.style.opacity = '1';
+      document.body.style.userSelect = '';
+      document.body.style.touchAction = '';
+      clearOutline();
+      if (td && touchPid) movePlan(touchPid, td);
+      touchPid = null;
+      longPressed = false;
+      startTouch = null;
+    }, { passive: false });
+
+    el.addEventListener('touchcancel', function () {
+      if (pressTimer) { clearTimeout(pressTimer); pressTimer = null; }
+      if (ghost) { ghost.remove(); ghost = null; }
+      if (el) el.style.opacity = '1';
+      document.body.style.userSelect = '';
+      document.body.style.touchAction = '';
+      clearOutline();
+      touchPid = null;
+      longPressed = false;
+      startTouch = null;
+    });
+
+    /* iOS: контекстное меню не должно срывать long-press */
+    el.addEventListener('contextmenu', function (e) {
+      e.preventDefault();
+    });
+  });
+
+  document.querySelectorAll('.drop-cell').forEach(function (td) {
+    td.addEventListener('dragover', function (e) {
+      e.preventDefault();
+      td.style.outline = '2px solid #3498db';
+    });
+    td.addEventListener('dragleave', function () {
+      td.style.outline = '';
+    });
+    td.addEventListener('drop', function (e) {
+      e.preventDefault();
+      clearOutline();
+      var pid = dragPid || (e.dataTransfer && e.dataTransfer.getData('text/plain'));
+      if (pid) movePlan(pid, td);
+    });
+  });
+})();
+</script>
 {% endblock %}

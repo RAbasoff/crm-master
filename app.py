@@ -1424,6 +1424,15 @@ def favicon():
     response.headers['Cache-Control'] = 'public, max-age=86400'
     return response
 
+
+@app.route('/sw.js')
+def service_worker_js():
+    """Service Worker с корневого пути — scope=/ (иначе PWA не контролирует /mobile)."""
+    response = send_file(os.path.join(app.static_folder, 'sw.js'), mimetype='application/javascript')
+    response.headers['Cache-Control'] = 'no-cache'
+    response.headers['Service-Worker-Allowed'] = '/'
+    return response
+
 # ============================================================
 # ROUTES — AUTH
 # ============================================================

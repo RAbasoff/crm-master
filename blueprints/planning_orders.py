@@ -360,6 +360,102 @@ def packaging_delete(row_id):
 
 # ─────────────────────── стадии производства ───────────────────────
 
+@bp.route('/planning/line/<int:line_id>/plan-default', methods=['POST'])
+@login_required
+@role_required('admin', 'director', 'planner')
+def line_plan_default(line_id):
+    """«Взять заказ в план» — создать базовую стадию process для позиции.
+
+    Дата = дата отгрузки − 1 день (или сегодня), часы ≈ qty / 50 кг·ч (min 1h).
+    """
+    line = PlanOrderLine.query.get_or_404(line_id)
+    exists = PlanProduction.query.filter_by(order_line_id=line.id, stage='process').first()
+    if exists:
+        flash(_('Already in plan'), 'info')
+        return redirect(url_for('planning_orders.order_detail', order_id=line.order_id))
+
+    item = PlanProduction(created_by=resolve_user_id(), order_line_id=line.id)
+    item.stage = 'process'
+    item.article_code = line.article_code
+    item.article_name = line.article_name
+    item.work_order = line.work_order
+    item.lot = line.lot
+    item.qty = line.qty or 0
+    item.unit = line.unit or 'kg'
+    item.status = 'planned'
+    # дата: за день до отгрузки
+    from datetime import date, timedelta as _td
+    if line.ship_date:
+        item.prod_date = line.ship_date - _td(days=1)
+    else:
+        item.prod_date = date.today()
+    # часы: ориентир 50 кг/ч, минимум 1
+    qty = float(line.qty or 0)
+    item.hours = round(max(1.0, qty / 50.0), 2) if qty else 1.0
+    # первый свободный станок с минимальной загрузкой в этот день
+    try:
+        from models import Machine as _M
+        machines = _M.query.order_by(_M.name).all()
+        best = None
+        best_load = None
+        day = item.prod_date
+        for m in machines:
+            busy = (db.session.query(db.func.coalesce(db.func.sum(PlanProduction.hours), 0))
+                    .filter(PlanProduction.machine_id == m.id,
+                            PlanProduction.prod_date == day,
+                            PlanProduction.status.in_(('planned', 'in_progress')))
+                    .scalar() or 0)
+            if best is None or float(busy) < best_load:
+                best, best_load = m, float(busy)
+        if best:
+            item.machine_id = best.id
+            item.machine_name = best.name
+    except Exception:
+        pass
+
+    db.session.add(item)
+    if not safe_commit():
+        flash(_('Save failed'), 'error')
+        return redirect(url_for('planning_orders.order_detail', order_id=line.order_id))
+    log_audit('create', 'plan_production', item.id,
+              f"plan-default {line.article_name} → {item.prod_date} {item.machine_name}")
+    flash(_('Added to plan') + f': {item.article_name} · {item.prod_date} · {item.hours}h', 'success')
+    return redirect(url_for('planning_orders.order_detail', order_id=line.order_id))
+
+
+@bp.route('/planning/order/<int:order_id>/plan-all', methods=['POST'])
+@login_required
+@role_required('admin', 'director', 'planner')
+def order_plan_all(order_id):
+    """Взять ВЕСЬ заказ в план — все позиции без стадий."""
+    order = PlanOrder.query.get_or_404(order_id)
+    n = 0
+    for line in order.lines:
+        has = PlanProduction.query.filter_by(order_line_id=line.id, stage='process').first()
+        if has:
+            continue
+        item = PlanProduction(created_by=resolve_user_id(), order_line_id=line.id)
+        item.stage = 'process'
+        item.article_code = line.article_code
+        item.article_name = line.article_name
+        item.work_order = line.work_order
+        item.lot = line.lot
+        item.qty = line.qty or 0
+        item.unit = line.unit or 'kg'
+        item.status = 'planned'
+        from datetime import date as _d, timedelta as _td
+        item.prod_date = (line.ship_date - _td(days=1)) if line.ship_date else _d.today()
+        qty = float(line.qty or 0)
+        item.hours = round(max(1.0, qty / 50.0), 2) if qty else 1.0
+        db.session.add(item)
+        n += 1
+    if n and not safe_commit():
+        flash(_('Save failed'), 'error')
+    else:
+        flash(_('%(count)d lines added to plan', count=n), 'success')
+        log_audit('create', 'plan_production', order_id, f'plan-all x{n}')
+    return redirect(url_for('planning_orders.order_detail', order_id=order_id))
+
 @bp.route('/planning/line/<int:line_id>/stage/save', methods=['POST'])
 @login_required
 @role_required('admin', 'director', 'planner')

@@ -8,7 +8,7 @@ planning blueprint — модуль планирования (сырьё → п�
 from datetime import datetime, timedelta
 
 from flask import (Blueprint, render_template, request, redirect, url_for,
-                   flash, send_file)
+                   flash, send_file, jsonify)
 from flask_login import login_required, current_user
 from flask_babel import gettext as _
 
@@ -57,11 +57,14 @@ def planning_calendar():
         d = week_start + timedelta(days=i)
         days.append({'date': d, 'purchases': [], 'production': [], 'shipments': []})
     by_day = {d['date']: d for d in days}
-    for p in PlanPurchase.query.filter(PlanPurchase.planned_date.between(week_start, week_end)).all():
+    for p in (PlanPurchase.query.filter(PlanPurchase.planned_date.between(week_start, week_end))
+              .options(db.joinedload(PlanPurchase.contractor)).all()):
         by_day[p.planned_date]['purchases'].append(p)
-    for p in PlanProduction.query.filter(PlanProduction.prod_date.between(week_start, week_end)).order_by(PlanProduction.priority.desc()).all():
+    for p in (PlanProduction.query.filter(PlanProduction.prod_date.between(week_start, week_end))
+              .order_by(PlanProduction.priority.desc())
+              .options(db.joinedload(PlanProduction.machine)).all()):
         by_day[p.prod_date]['production'].append(p)
-    for p in PlanShipment.query.filter(PlanShipment.ship_date.between(week_start, week_end)).all():
+    for p in (PlanShipment.query.filter(PlanShipment.ship_date.between(week_start, week_end)).all()):
         by_day[p.ship_date]['shipments'].append(p)
 
     # ─── дашборд-статистика ───
@@ -246,11 +249,13 @@ def planning_production_save():
     item.qty = safe_float(request.form.get('qty'), 0) or 0
     item.unit = (request.form.get('unit') or 'kg').strip()
     item.machine_id = safe_int(request.form.get('machine_id')) or None
-    item.machine_name = (request.form.get('machine_name') or '').strip()
+    # Устраняем путаницу: либо станок из справочника, либо текст (без пересечения)
     if item.machine_id:
         m = db.session.get(Machine, item.machine_id)
         if m is not None:
             item.machine_name = m.name
+    else:
+        item.machine_name = (request.form.get('machine_name') or '').strip()
     item.work_order = (request.form.get('work_order') or '').strip()
     item.lot = (request.form.get('lot') or '').strip()
     item.priority = safe_int(request.form.get('priority')) or 0
@@ -262,6 +267,8 @@ def planning_production_save():
     if item.prod_date is None:
         item.prod_date = now_local().date()
     item.notes = (request.form.get('notes') or '').strip()
+    # Явный флаг «в загрузке станков» (0/1 из формы)
+    item.count_in_load = (request.form.get('count_in_load') or '0') not in ('0', '', 'false', 'False')
     if not pid:
         db.session.add(item)
     if not safe_commit():
@@ -535,18 +542,30 @@ def planning_production_consume(item_id):
 
 # ──────────────────── карта загрузки станков (Ф2) ────────────────────
 
-DAY_CAPACITY_HOURS = 16  # 2 смены × 8 ч
+DAY_CAPACITY_HOURS = 16  # 2 смены × 8 ч (по умолчанию)
 # Часы, которые «съедает» день с конфликтом (поломка / ТО / обслуживание):
-# одна смена из двух. Используется для % загрузки = занято / (16 − недоступно).
+# одна смена из двух. Используется для % загрузки = занято / (доступно).
 BLOCKED_HOURS_PER_CONFLICT_DAY = 8
 
 
-def _day_available(machine_id, day, day_tags):
-    """Сколько часов доступно станку в этот день: 16 ч − конфликты."""
+def _request_capacity(default=DAY_CAPACITY_HOURS):
+    """Мощность дня из запроса (?cap=8..16) — для планирования загрузки."""
+    try:
+        cap = float(request.args.get('cap') or default)
+    except Exception:
+        cap = float(default)
+    if cap <= 0:
+        cap = float(default)
+    return min(16.0, max(4.0, cap))
+
+
+def _day_available(machine_id, day, day_tags, capacity=None):
+    """Сколько часов доступно станку в этот день: мощность − конфликты."""
+    cap = float(capacity if capacity is not None else DAY_CAPACITY_HOURS)
     tags = (day_tags.get(machine_id) or {}).get(day) or []
     if not tags:
-        return float(DAY_CAPACITY_HOURS)
-    return max(0.0, float(DAY_CAPACITY_HOURS) - BLOCKED_HOURS_PER_CONFLICT_DAY * len(set(tags)))
+        return cap
+    return max(0.0, cap - BLOCKED_HOURS_PER_CONFLICT_DAY * len(set(tags)))
 
 
 def _week_conflicts(week_start, week_end):
@@ -634,8 +653,9 @@ def _week_conflicts(week_start, week_end):
 @role_required('admin', 'director', 'planner', 'technician')
 def planning_load():
     """Карта загрузки «машина × день»: план, часы, конфликты (поломка/ТО/
-    перегрузка >16ч/дубль плана)."""
+    перегрузка /дубль плана). ?cap=4..16 — мощность дня для планирования."""
     anchor = _anchor_date()
+    cap = _request_capacity()
     week_start, week_end = _week_bounds(anchor)
     days = [week_start + timedelta(days=i) for i in range(7)]
     day_tags, alerts = _week_conflicts(week_start, week_end)
@@ -679,10 +699,10 @@ def planning_load():
             week_hours += total
             tags = (list(day_tags.get(row['key'][1], {}).get(d, []))
                     if row['key'][0] == 'm' else [])
-            avail = (_day_available(row['key'][1], d, day_tags)
-                     if row['key'][0] == 'm' else float(DAY_CAPACITY_HOURS))
+            avail = (_day_available(row['key'][1], d, day_tags, cap)
+                     if row['key'][0] == 'm' else cap)
             pct = round(total / avail * 100, 0) if avail > 0 else (100.0 if total else 0.0)
-            if total > DAY_CAPACITY_HOURS:
+            if total > cap:
                 tags.append('overload')
             wo_counts = {}
             for i in items:
@@ -695,14 +715,51 @@ def planning_load():
             week_cells.append({'date': d, 'plans': items, 'total': total,
                                'tags': tags if items else [], 'hot': hot,
                                'avail': avail, 'pct': pct,
-                               'blocked': DAY_CAPACITY_HOURS - avail})
+                               'blocked': max(cap - avail, 0),
+                               'used': total,
+                               'free_h': max(avail - total, 0),
+                               'overload_h': max(total - avail, 0)})
         grid.append({'label': row['label'], 'cells': week_cells,
-                     'week_hours': week_hours, 'alerts': row['alerts']})
+                     'week_hours': week_hours, 'alerts': row['alerts'],
+                     'machine_id': row['key'][1] if row['key'][0] == 'm' else None,
+                     'free_name': row['key'][1] if row['key'][0] == 'n' else None})
     return render_template('planning_load.html', grid=grid, days=days,
                            week_start=week_start, week_end=week_end,
                            prev_d=(week_start - timedelta(days=1)).isoformat(),
                            next_d=(week_end + timedelta(days=1)).isoformat(),
-                           capacity=DAY_CAPACITY_HOURS)
+                           capacity=cap, day_cap=cap)
+
+
+@bp.route('/api/planning/production/<int:item_id>/move', methods=['POST'])
+@login_required
+@role_required('admin', 'director', 'planner', 'technician')
+def api_planning_move(item_id):
+    """Drag&drop: перенести план на другой день / станок."""
+    item = PlanProduction.query.get_or_404(item_id)
+    data = request.get_json() or {}
+    new_date = safe_date(data.get('date') or data.get('prod_date'))
+    if new_date:
+        item.prod_date = new_date.date() if hasattr(new_date, 'date') else new_date
+    mid = data.get('machine_id')
+    if mid is not None and mid != '':
+        item.machine_id = safe_int(mid) or None
+        if item.machine_id:
+            m = db.session.get(Machine, item.machine_id)
+            if m:
+                item.machine_name = m.name
+    elif data.get('clear_machine'):
+        item.machine_id = None
+    fname = (data.get('machine_name') or '').strip()
+    if fname and not item.machine_id:
+        item.machine_name = fname[:120]
+    if not safe_commit():
+        return jsonify({'ok': False, 'error': 'save failed'}), 500
+    log_audit('update', 'plan_production', item.id,
+              f"move → {item.prod_date} {item.machine_name or item.machine_id}")
+    return jsonify({'ok': True, 'id': item.id,
+                    'prod_date': item.prod_date.isoformat() if item.prod_date else None,
+                    'machine_id': item.machine_id,
+                    'machine_name': item.machine_name})
 
 
 # ──────────────────── прогноз загрузки станков ────────────────────
@@ -1208,4 +1265,94 @@ def check_planning_reminders():
 def _admin_users():
     from models import User
     return User.query.filter(User.role.in_(['admin', 'director', 'technician'])).all()
+
+
+# ──────────────────── API: загрузка станков для формы планера ────────────────────
+
+@bp.route('/api/planning/machine-load')
+@login_required
+@role_required('admin', 'director', 'planner', 'technician')
+def api_planning_machine_load():
+    """Загрузка «машина × день/неделя» для живого индикатора в форме.
+
+    ?d=YYYY-MM-DD — день; возвращаем день + всю неделю (пн–вс).
+    """
+    day = _anchor_date()
+    cap = _request_capacity()
+    week_start, week_end = _week_bounds(day)
+    day_tags, alerts = _week_conflicts(week_start, week_end)
+
+    plans = (PlanProduction.query
+             .filter(PlanProduction.prod_date.between(week_start, week_end),
+                     PlanProduction.status.in_(('planned', 'in_progress')),
+                     PlanProduction.count_in_load.isnot(False))
+             .all())
+
+    # часы по машинам
+    day_h = {}
+    week_h = {}
+    for p in plans:
+        if not p.machine_id:
+            continue
+        h = float(p.hours or 0)
+        week_h[p.machine_id] = week_h.get(p.machine_id, 0) + h
+        if p.prod_date == day:
+            day_h[p.machine_id] = day_h.get(p.machine_id, 0) + h
+
+    machine_ids = set(week_h) | set(day_h) | set(alerts.keys())
+    # все машины — чтобы планер видел и свободные
+    all_m = Machine.query.order_by(Machine.name).all()
+    out = []
+    for m in all_m:
+        if m.id not in machine_ids and not all_m:
+            continue
+        avail = _day_available(m.id, day, day_tags, cap)
+        used_day = day_h.get(m.id, 0.0)
+        used_week = week_h.get(m.id, 0.0)
+        cap_day = max(avail, 0.01)
+        pct_day = min(999, int(round(used_day / cap_day * 100))) if cap_day else 0
+        # неделя: 5 рабочих дней × 16ч (оценка), минус конфликты
+        week_cap = 0.0
+        for i in range(7):
+            d = week_start + timedelta(days=i)
+            week_cap += _day_available(m.id, d, day_tags, cap)
+        pct_week = min(999, int(round(used_week / week_cap * 100))) if week_cap else 0
+        al = alerts.get(m.id) or {}
+        # свободные окна в эту неделю (дни с запасом ≥ 2ч)
+        free_slots = []
+        for i in range(7):
+            d = week_start + timedelta(days=i)
+            avail = _day_available(m.id, d, day_tags)
+            used = 0.0
+            for p in plans:
+                if p.machine_id == m.id and p.prod_date == d:
+                    used += float(p.hours or 0)
+            free = avail - used
+            if free >= 2:
+                free_slots.append({
+                    'date': d.isoformat(),
+                    'dow': d.strftime('%a'),
+                    'free_h': round(free, 1),
+                    'pct': min(999, int(round(used / avail * 100))) if avail else 0,
+                })
+        free_slots.sort(key=lambda s: (-s['free_h'], s['date']))
+        out.append({
+            'id': m.id,
+            'name': m.name,
+            'day': day.isoformat(),
+            'day_hours': round(used_day, 2),
+            'day_capacity': round(cap_day, 2),
+            'day_pct': pct_day,
+            'week_hours': round(used_week, 2),
+            'week_capacity': round(week_cap, 2),
+            'week_pct': pct_week,
+            'blocked_h': round(float(DAY_CAPACITY_HOURS) - avail, 2),
+            'faults': len(al.get('faults') or []),
+            'to': len(al.get('to') or []),
+            'free_slots': free_slots[:4],
+        })
+    # сортировка: самые загруженные сверху
+    out.sort(key=lambda x: (-x['day_pct'], -x['week_pct'], x['name']))
+    return jsonify({'ok': True, 'date': day.isoformat(), 'machines': out,
+                    'capacity': cap})
 

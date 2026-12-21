@@ -136,9 +136,23 @@ def machine_detail(machine_id):
     checklist_by_period = {k: [] for k in TO_PERIODS}
     for c in checks:
         checklist_by_period.setdefault(c.period, []).append(c)
+    # Установленные баллоны (left/right) — справочно в чек-листе ТО
+    gas_installed = {'nitrogen': [], 'co2': []}
+    if m.gas_nitrogen or m.gas_co2:
+        from models import GasCylinder
+        rows = (GasCylinder.query
+                .filter(GasCylinder.gas_type.in_(('nitrogen', 'co2')),
+                        GasCylinder.status.in_(('in_use', 'full')),
+                        GasCylinder.installed_at.isnot(None))
+                .order_by(GasCylinder.gas_type, GasCylinder.side, GasCylinder.cylinder_number)
+                .all())
+        for c in rows:
+            if c.gas_type in gas_installed:
+                gas_installed[c.gas_type].append(c)
     return render_template('machine_detail.html', machine=m, faults=faults, maintenance=maintenance,
                            warehouse_items=warehouse_items, timeline=timeline,
-                           to_periods=TO_PERIODS, checklist_by_period=checklist_by_period)
+                           to_periods=TO_PERIODS, checklist_by_period=checklist_by_period,
+                           gas_installed=gas_installed)
 
 
 @bp.route('/<int:machine_id>/to-checklist/add', methods=['POST'])

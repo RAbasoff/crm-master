@@ -1,0 +1,17 @@
+{# Единое меню модуля «Планер» — один порядок на всех экранах #}
+{% set _pn = request.endpoint or '' %}
+<div class="no-print" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;align-items:center">
+    <span style="font-size:11px;font-weight:700;color:#888;letter-spacing:.4px">PLAN:</span>
+    <a href="/planning" class="btn btn-sm" style="background:{{ '#2c3e50;color:#fff' if _pn.endswith('planning_calendar') else '#eee' }}">📅 {{ _('Planning') }}</a>
+    <a href="/planning/orders" class="btn btn-sm" style="background:{{ '#2ecc71;color:#fff' if 'order' in _pn else '#eee' }}">📋 {{ _('Orders') }}</a>
+    <a href="/planning/production" class="btn btn-sm" style="background:{{ '#3498db;color:#fff' if 'production' in _pn else '#eee' }}">⚙️ {{ _('Production') }}</a>
+    <a href="/planning/load" class="btn btn-sm" style="background:{{ '#e74c3c;color:#fff' if _pn.endswith('planning_load') else '#eee' }}">🔥 {{ _('Machine load') }}</a>
+    <a href="/planning/load/forecast" class="btn btn-sm" style="background:{{ '#9b59b6;color:#fff' if 'forecast' in _pn else '#eee' }}">📈 {{ _('Forecast') }}</a>
+    <a href="/planning/purchases" class="btn btn-sm" style="background:{{ '#27ae60;color:#fff' if 'purchase' in _pn else '#eee' }}">🛒 {{ _('Purchases') }}</a>
+    <a href="/planning/shipments" class="btn btn-sm" style="background:{{ '#e67e22;color:#fff' if 'shipment' in _pn else '#eee' }}">🚚 {{ _('Shipments') }}</a>
+    <a href="/planning/kpi" class="btn btn-sm" style="background:{{ '#16a085;color:#fff' if 'kpi' in _pn else '#eee' }}">📊 KPI</a>
+    <a href="/planning/month" class="btn btn-sm" style="background:{{ '#7f8c8d;color:#fff' if 'month' in _pn else '#eee' }}">🗓 {{ _('Month') }}</a>
+    {% if 'order' in _pn %}
+    <a href="/planning/orders/import" class="btn btn-sm" style="background:#27ae60;color:white">📥 {{ _('Import from Excel') }}</a>
+    {% endif %}
+</div>

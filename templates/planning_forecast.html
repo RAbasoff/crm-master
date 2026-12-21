@@ -3,14 +3,8 @@
 {% block content %}
 <div class="page-header">
     <h1>📈 {{ _('Load forecast') }} <small style="font-size:13px;color:#888">{{ forecast_start.strftime('%d.%m') }} — {{ forecast_end.strftime('%d.%m.%Y') }} ({{ horizon_weeks }} {{ _('weeks') }})</small></h1>
-    <div style="display:flex;gap:8px;flex-wrap:wrap" class="no-print">
-        <a href="/planning/load?d={{ prev_d }}" class="btn btn-sm" style="background:#eee">← {{ _('Previous') }}</a>
-        <a href="/planning/load" class="btn btn-sm" style="background:#e74c3c;color:white">🔥 {{ _('Machine load') }}</a>
-        <a href="/planning/load/forecast?weeks=2" class="btn btn-sm" style="background:{% if horizon_weeks == 2 %}#3498db;color:white{% else %}#eee{% endif %}">2w</a>
-        <a href="/planning/load/forecast?weeks=4" class="btn btn-sm" style="background:{% if horizon_weeks == 4 %}#3498db;color:white{% else %}#eee{% endif %}">4w</a>
-        <a href="/planning/load/forecast?weeks=8" class="btn btn-sm" style="background:{% if horizon_weeks == 8 %}#3498db;color:white{% else %}#eee{% endif %}">8w</a>
-        <a href="/planning/orders" class="btn btn-sm" style="background:#eee">📋 {{ _('Customer orders') }}</a>
-        <a href="/planning" class="btn btn-sm" style="background:#eee">📅 {{ _('Planning') }}</a>
+        <div style="display:flex;gap:8px;flex-wrap:wrap" class="no-print">
+        {% include '_planning_nav.html' %}
     </div>
 </div>
 

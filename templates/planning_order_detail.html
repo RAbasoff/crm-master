@@ -6,6 +6,11 @@
     <div style="display:flex;gap:8px;flex-wrap:wrap" class="no-print">
         <a href="/planning/orders" class="btn btn-sm" style="background:#eee">← {{ _('Orders') }}</a>
         <a href="/planning/load" class="btn btn-sm" style="background:#eee">📊 {{ _('Machine load') }}</a>
+        <form method="POST" action="/planning/order/{{ order.id }}/plan-all" style="display:inline">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" class="btn btn-sm" style="background:#27ae60;color:white"
+                    onclick="return confirm('{{ _('Add all lines without stages to plan?') }}')">⚡ {{ _('Take all into plan') }}</button>
+        </form>
     </div>
 </div>
 
@@ -34,7 +39,10 @@
     </p>
 </div>
 
-{# ─── добавить позицию ─── #}
+{# ─── свободные окна станков (живой блок) ─── #}
+<div class="card no-print" id="orderFreeSlots" style="margin-bottom:12px;padding:10px 12px;background:#eafaf1;border:1px solid #b7e4c7;border-radius:10px;min-height:36px">
+    <span style="color:#888;font-size:11px">{{ _('Select a machine to see free windows') }}</span>
+</div>
 <div class="card" style="margin-bottom:12px">
     <h3 style="margin:0 0 10px;font-size:14px">➕ {{ _('New line') }}</h3>
     <form method="POST" action="/planning/orders/{{ order.id }}/line/save" style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end">
@@ -255,6 +263,10 @@
         </table></div>
         {% else %}
         <div class="help-text" style="font-size:11px">{{ _('No stages planned yet.') }}</div>
+        <form method="POST" action="/planning/line/{{ line.id }}/plan-default" style="margin-top:6px;display:inline">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" class="btn btn-sm" style="background:#27ae60;color:#fff">⚡ {{ _('Take into plan') }}</button>
+        </form>
         {% endif %}
 
         <form method="POST" action="/planning/line/{{ line.id }}/stage/save" style="display:flex;gap:6px;flex-wrap:wrap;align-items:flex-end;margin-top:8px">
@@ -275,7 +287,7 @@
             <input type="number" name="hours" step="0.1" min="0" placeholder="{{ _('Hours') }}" class="stage-hours" style="width:80px;padding:5px;border:1px solid #ddd;border-radius:5px;font-size:12px">
             <input type="number" name="people_count" min="0" placeholder="{{ _('People') }}" class="stage-people" style="width:80px;padding:5px;border:1px solid #ddd;border-radius:5px;font-size:12px;display:none">
             <input type="number" name="people_hours" step="0.1" min="0" placeholder="{{ _('Person-hours') }}" class="stage-phours" style="width:100px;padding:5px;border:1px solid #ddd;border-radius:5px;font-size:12px;display:none">
-            <input type="date" name="prod_date" value="{{ today }}" style="padding:5px;border:1px solid #ddd;border-radius:5px;font-size:12px">
+            <input type="date" name="prod_date" class="stage-date" value="{{ today }}" style="padding:5px;border:1px solid #ddd;border-radius:5px;font-size:12px">
             <select name="shift" style="padding:5px;border:1px solid #ddd;border-radius:5px;font-size:12px">
                 <option value="">{{ _('Shift') }} —</option>
                 <option value="1">1</option>
@@ -334,7 +346,7 @@
             <div class="form-group"><label style="font-size:11px">{{ _('Machine') }}</label>
                 <select name="machine_id" id="reassignMachine" style="width:100%;padding:7px;border:1px solid #ddd;border-radius:6px"></select></div>
             <div class="form-group"><label style="font-size:11px">{{ _('Date') }}</label>
-                <input type="date" name="prod_date" id="reassignDate" style="width:100%;padding:7px;border:1px solid #ddd;border-radius:6px"></div>
+                <input type="date" name="prod_date" id="reassignDate" class="stage-date" style="width:100%;padding:7px;border:1px solid #ddd;border-radius:6px"></div>
             <div class="form-group"><label style="font-size:11px">{{ _('Shift') }}</label>
                 <select name="shift" style="width:100%;padding:7px;border:1px solid #ddd;border-radius:6px">
                     <option value="">—</option><option value="1">1</option><option value="2">2</option>
@@ -371,6 +383,82 @@ function calcHours(el) {
     if (!rate || rate <= 0) return;
     hoursEl.value = (Math.round((qty / rate) * 10) / 10).toString();
 }
+
+/* ── свободные окна + % загрузки в форме заказа ── */
+(function () {
+  var cache = [];
+  function loadFree() {
+    fetch('/api/planning/machine-load', { headers: { Accept: 'application/json' } })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (!d || !d.ok) return;
+        cache = d.machines || [];
+        annotateMachines();
+        showFree();
+      })
+      .catch(function () {});
+  }
+  function annotateMachines() {
+    var byId = {};
+    cache.forEach(function (m) { byId[m.id] = m; });
+    document.querySelectorAll('select.stage-machine').forEach(function (sel) {
+      Array.prototype.forEach.call(sel.options, function (opt) {
+        if (!opt.value) return;
+        var m = byId[opt.value];
+        if (!m) return;
+        var rate = opt.getAttribute('data-rate') || '';
+        var extra = rate ? ' · ' + rate : '';
+        opt.textContent = m.name + ' — ' + m.day_pct + '%' + extra;
+        opt.style.color = m.day_pct > 100 ? '#c0392b' : (m.day_pct >= 80 ? '#e67e22' : '');
+      });
+    });
+  }
+  function showFree() {
+    var box = document.getElementById('orderFreeSlots');
+    if (!box) return;
+    var sel = document.querySelector('select.stage-machine');
+    var dateEl = document.querySelector('input.stage-date');
+    var mid = sel && sel.value;
+    var m = cache.filter(function (x) { return String(x.id) === String(mid); })[0];
+    if (!m || !m.free_slots || !m.free_slots.length) {
+      box.innerHTML = '<span style="color:#888;font-size:11px">{{ _('Select a machine to see free windows') }}</span>';
+      return;
+    }
+    box.innerHTML =
+      '<b style="font-size:11px;color:#2c3e50">📅 {{ _("Free windows") }} ' + m.name + ':</b> ' +
+      m.free_slots.map(function (s) {
+        return '<button type="button" class="free-slot-btn" data-date="' + s.date + '" ' +
+          'style="margin:2px 4px;border:1px solid #27ae60;background:#eafaf1;border-radius:999px;padding:4px 10px;font-size:11px;cursor:pointer">' +
+          s.dow + ' ' + s.date.slice(5) + ' · ' + s.free_h + 'h</button>';
+      }).join('');
+    box.querySelectorAll('.free-slot-btn').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var d = b.getAttribute('data-date');
+        /* ВСЕ поля даты стадий (первая и остальные) + модалка переноса */
+        document.querySelectorAll('input.stage-date, form input[name="prod_date"]').forEach(function (inp) {
+          inp.value = d;
+          inp.dispatchEvent(new Event('change', { bubbles: true }));
+        });
+        showFree();
+      });
+    });
+    if (dateEl && m.free_slots.length) {
+      var hit = m.free_slots.filter(function (s) { return s.date === dateEl.value; })[0];
+      if (hit && hit.pct >= 80) {
+        box.innerHTML += ' <span style="color:#c0392b;font-weight:700">⚠️ {{ _("day is") }} ' + hit.pct + '%</span>';
+      }
+    }
+  }
+  document.addEventListener('DOMContentLoaded', function () {
+    loadFree();
+    document.addEventListener('change', function (e) {
+      if (e.target && (e.target.classList.contains('stage-machine') || e.target.classList.contains('stage-date'))) {
+        showFree();
+      }
+    });
+  });
+})();
+
 function openReassign(stageId) {
     const modal = document.getElementById('reassignModal');
     modal.style.display = 'flex';

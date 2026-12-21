@@ -281,6 +281,14 @@
 
         <!-- Step 2: code entry -->
         <div id="imStep2" style="display:none;margin-top:16px">
+            <!-- Сторона — всегда видна перед подтверждением -->
+            <div id="imSideWrap2" style="margin-bottom:12px">
+                <label style="font-weight:600;font-size:12px;display:block;margin-bottom:4px">{{ _('Side') }}</label>
+                <div style="display:flex;gap:8px">
+                    <button type="button" onclick="imSetSide('left')" id="imBtnLeft2" class="btn" style="flex:1;background:#3498db;color:white;padding:12px">⬅ {{ _('Left') }}</button>
+                    <button type="button" onclick="imSetSide('right')" id="imBtnRight2" class="btn" style="flex:1;background:#eee;padding:12px">➡ {{ _('Right') }}</button>
+                </div>
+            </div>
             <label style="font-weight:600;font-size:12px;display:block;margin-bottom:4px" id="imCodeLabel">{{ _('Scan or enter cylinder number') }}</label>
               <!-- Выбор со склада кликом (без сканера) -->
               <div id="imStockPicker" style="margin-bottom:10px">
@@ -339,11 +347,11 @@
             {% set _if = [] %}{% for c in n2_cylinders if c.status == 'full' and c.installed_at %}{% if _if.append(c) %}{% endif %}{% endfor %}
             <div style="font-weight:700;color:#27ae60;margin-bottom:4px">{{ _('Full') }}: {{ _full|length }}</div>
             {% for cyl in _full %}
-            <div class="cylinder-card" data-id="{{ cyl.id }}" data-type="nitrogen" data-num="{{ cyl.cylinder_number }}" data-status="full" style="cursor:pointer;padding:3px 6px;border-radius:3px;border:1px solid #27ae60;background:#f0fff0;font-size:9px;margin-bottom:3px;display:flex;justify-content:space-between;align-items:center"><b>{{ cyl.cylinder_number }}</b><span style="background:#27ae60;color:#fff;padding:0 4px;border-radius:2px;font-size:8px">{{ _('Full') }}</span></div>
+            <div class="cylinder-card" data-id="{{ cyl.id }}" data-type="nitrogen" data-num="{{ cyl.cylinder_number }}" data-status="full" data-side="{{ cyl.side or '' }}" style="cursor:pointer;padding:3px 6px;border-radius:3px;border:1px solid #27ae60;background:#f0fff0;font-size:9px;margin-bottom:3px;display:flex;justify-content:space-between;align-items:center"><b>{{ cyl.cylinder_number }}</b><span style="background:#27ae60;color:#fff;padding:0 4px;border-radius:2px;font-size:8px">{{ _('Full') }}</span></div>
             {% endfor %}
             <div style="font-weight:700;color:#e65100;margin:10px 0 4px">{{ _('Installed') }}: {{ (_iu|length + _if|length) if (_iu|length + _if|length) <= 2 else 2 }}</div>
             {% for cyl in _iu %}
-            <div class="cylinder-card" data-id="{{ cyl.id }}" data-type="nitrogen" data-num="{{ cyl.cylinder_number }}" data-status="in_use" style="cursor:pointer;padding:3px 6px;border-radius:3px;border:1px solid #f39c12;background:#fff8f0;font-size:9px;margin-bottom:3px;display:flex;justify-content:space-between;align-items:center"><b>{{ cyl.cylinder_number }}</b><span style="background:#f39c12;color:#fff;padding:0 4px;border-radius:2px;font-size:8px">{{ (cyl.side[:1]|upper if cyl.side else 'L') }} · {{ _('In use') }}</span></div>
+            <div class="cylinder-card" data-id="{{ cyl.id }}" data-type="nitrogen" data-num="{{ cyl.cylinder_number }}" data-status="in_use" data-side="{{ cyl.side or '' }}" style="cursor:pointer;padding:3px 6px;border-radius:3px;border:1px solid #f39c12;background:#fff8f0;font-size:9px;margin-bottom:3px;display:flex;justify-content:space-between;align-items:center"><b>{{ cyl.cylinder_number }}</b><span style="background:#f39c12;color:#fff;padding:0 4px;border-radius:2px;font-size:8px">{{ (cyl.side[:1]|upper if cyl.side else 'L') }} · {{ _('In use') }}</span></div>
             {% endfor %}
             {% for cyl in _if %}
             <div class="cylinder-card" data-id="{{ cyl.id }}" data-type="nitrogen" data-num="{{ cyl.cylinder_number }}" data-status="full" style="cursor:pointer;padding:3px 6px;border-radius:3px;border:1px solid #f39c12;background:#fff8f0;font-size:9px;margin-bottom:3px;display:flex;justify-content:space-between;align-items:center"><b>{{ cyl.cylinder_number }}</b><span style="background:#f39c12;color:#fff;padding:0 4px;border-radius:2px;font-size:8px">{{ (cyl.side[:1]|upper if cyl.side else 'R') }} · {{ _('Full waiting') }}</span></div>
@@ -391,7 +399,7 @@
                 {% else %}
                 <rect class="cylinder-card" data-id="{{ A[0].id if A[0] else 0 }}" data-num="{{ A[0].cylinder_number if A[0] else '' }}" data-type="nitrogen" data-status="{{ 'in_use' if L else 'full' }}" x="107" y="112" width="16" height="9" rx="2" fill="#90a4ae" stroke="#607d8b" style="cursor:pointer"/>
                 <rect x="104" y="119" width="22" height="11" rx="3" fill="#cfd8dc" stroke="#78909c" style="cursor:pointer"/>
-                <rect class="cylinder-card" data-id="{{ A[0].id if A[0] else 0 }}" data-num="{{ A[0].cylinder_number if A[0] else '' }}" data-type="nitrogen" data-status="{{ 'in_use' if L else 'full' }}" x="88" y="128" width="54" height="95" rx="16" fill="{{ '#fff8f0' if L else '#f0fff0' }}" stroke="{{ '#f39c12' if L else '#27ae60' }}" stroke-width="2" style="cursor:pointer"/>
+                <rect class="cylinder-card" data-id="{{ A[0].id if A[0] else 0 }}" data-num="{{ A[0].cylinder_number if A[0] else '' }}" data-type="nitrogen" data-side="{{ A[0].side if A[0] else '' }}" data-status="{{ 'in_use' if L else 'full' }}" x="88" y="128"width="54" height="95" rx="16" fill="{{ '#fff8f0' if L else '#f0fff0' }}" stroke="{{ '#f39c12' if L else '#27ae60' }}" stroke-width="2" style="cursor:pointer"/>
                 <rect x="88" y="138" width="54" height="5" rx="2" fill="{{ '#f39c12' if L else '#27ae60' }}" opacity="0.25"/>
                 <text pointer-events="none" x="115" y="165" text-anchor="middle" font-size="11" fill="#2196f3" font-weight="bold">N2</text>
                 <text pointer-events="none" x="115" y="182" text-anchor="middle" font-size="9" fill="{{ '#f39c12' if L else '#27ae60' }}" font-weight="bold">{{ 'USE' if L else 'FULL' }}</text>
@@ -403,7 +411,7 @@
                 </g>
                 <rect x="257" y="112" width="16" height="9" rx="2" fill="#90a4ae" stroke="#607d8b" style="cursor:pointer"/>
                 <rect x="254" y="119" width="22" height="11" rx="3" fill="#cfd8dc" stroke="#78909c" style="cursor:pointer"/>
-                <rect class="cylinder-card" data-id="{{ A[1].id if A[1] else 0 }}" data-num="{{ A[1].cylinder_number if A[1] else '' }}" data-type="nitrogen" data-status="{{ 'in_use' if R else 'full' }}" x="238" y="128" width="54" height="95" rx="16" fill="{{ '#fff8f0' if R else '#f0fff0' }}" stroke="{{ '#f39c12' if R else '#27ae60' }}" stroke-width="2" style="cursor:pointer"/>
+                <rect class="cylinder-card" data-id="{{ A[1].id if A[1] else 0 }}" data-num="{{ A[1].cylinder_number if A[1] else '' }}" data-type="nitrogen" data-side="{{ A[1].side if A[1] else '' }}" data-status="{{ 'in_use' if R else 'full' }}" x="238" y="128" width="54" height="95" rx="16" fill="{{ '#fff8f0' if R else '#f0fff0' }}" stroke="{{ '#f39c12' if R else '#27ae60' }}" stroke-width="2" style="cursor:pointer"/>
                 <rect x="238" y="138" width="54" height="5" rx="2" fill="{{ '#f39c12' if R else '#27ae60' }}" opacity="0.25"/>
                 <text pointer-events="none" x="265" y="165" text-anchor="middle" font-size="11" fill="#2196f3" font-weight="bold">N2</text>
                 <text pointer-events="none" x="265" y="182" text-anchor="middle" font-size="9" fill="{{ '#f39c12' if R else '#27ae60' }}" font-weight="bold">{{ 'USE' if R else 'FULL' }}</text>
@@ -429,11 +437,11 @@
             {% set _if = [] %}{% for c in co2_cylinders if c.status == 'full' and c.installed_at %}{% if _if.append(c) %}{% endif %}{% endfor %}
             <div style="font-weight:700;color:#27ae60;margin-bottom:4px">{{ _('Full') }}: {{ _full|length }}</div>
             {% for cyl in _full %}
-            <div class="cylinder-card" data-id="{{ cyl.id }}" data-type="co2" data-num="{{ cyl.cylinder_number }}" data-status="full" style="cursor:pointer;padding:3px 6px;border-radius:3px;border:1px solid #27ae60;background:#f0fff0;font-size:9px;margin-bottom:3px;display:flex;justify-content:space-between;align-items:center"><b>{{ cyl.cylinder_number }}</b><span style="background:#27ae60;color:#fff;padding:0 4px;border-radius:2px;font-size:8px">{{ _('Full') }}</span></div>
+            <div class="cylinder-card" data-id="{{ cyl.id }}" data-type="co2" data-num="{{ cyl.cylinder_number }}" data-status="full" data-side="{{ cyl.side or '' }}" style="cursor:pointer;padding:3px 6px;border-radius:3px;border:1px solid #27ae60;background:#f0fff0;font-size:9px;margin-bottom:3px;display:flex;justify-content:space-between;align-items:center"><b>{{ cyl.cylinder_number }}</b><span style="background:#27ae60;color:#fff;padding:0 4px;border-radius:2px;font-size:8px">{{ _('Full') }}</span></div>
             {% endfor %}
             <div style="font-weight:700;color:#e65100;margin:10px 0 4px">{{ _('Installed') }}: {{ (_iu|length + _if|length) if (_iu|length + _if|length) <= 2 else 2 }}</div>
             {% for cyl in _iu %}
-            <div class="cylinder-card" data-id="{{ cyl.id }}" data-type="co2" data-num="{{ cyl.cylinder_number }}" data-status="in_use" style="cursor:pointer;padding:3px 6px;border-radius:3px;border:1px solid #f39c12;background:#fff8f0;font-size:9px;margin-bottom:3px;display:flex;justify-content:space-between;align-items:center"><b>{{ cyl.cylinder_number }}</b><span style="background:#f39c12;color:#fff;padding:0 4px;border-radius:2px;font-size:8px">{{ (cyl.side[:1]|upper if cyl.side else 'L') }} · {{ _('In use') }}</span></div>
+            <div class="cylinder-card" data-id="{{ cyl.id }}" data-type="co2" data-num="{{ cyl.cylinder_number }}" data-status="in_use" data-side="{{ cyl.side or '' }}" style="cursor:pointer;padding:3px 6px;border-radius:3px;border:1px solid #f39c12;background:#fff8f0;font-size:9px;margin-bottom:3px;display:flex;justify-content:space-between;align-items:center"><b>{{ cyl.cylinder_number }}</b><span style="background:#f39c12;color:#fff;padding:0 4px;border-radius:2px;font-size:8px">{{ (cyl.side[:1]|upper if cyl.side else 'L') }} · {{ _('In use') }}</span></div>
             {% endfor %}
             {% for cyl in _if %}
             <div class="cylinder-card" data-id="{{ cyl.id }}" data-type="co2" data-num="{{ cyl.cylinder_number }}" data-status="full" style="cursor:pointer;padding:3px 6px;border-radius:3px;border:1px solid #f39c12;background:#fff8f0;font-size:9px;margin-bottom:3px;display:flex;justify-content:space-between;align-items:center"><b>{{ cyl.cylinder_number }}</b><span style="background:#f39c12;color:#fff;padding:0 4px;border-radius:2px;font-size:8px">{{ (cyl.side[:1]|upper if cyl.side else 'R') }} · {{ _('Full waiting') }}</span></div>
@@ -481,7 +489,7 @@
                 {% else %}
                 <rect class="cylinder-card" data-id="{{ A[0].id if A[0] else 0 }}" data-num="{{ A[0].cylinder_number if A[0] else '' }}" data-type="co2" data-status="{{ 'in_use' if L else 'full' }}" x="107" y="112" width="16" height="9" rx="2" fill="#90a4ae" stroke="#607d8b" style="cursor:pointer"/>
                 <rect x="104" y="119" width="22" height="11" rx="3" fill="#cfd8dc" stroke="#78909c" style="cursor:pointer"/>
-                <rect class="cylinder-card" data-id="{{ A[0].id if A[0] else 0 }}" data-num="{{ A[0].cylinder_number if A[0] else '' }}" data-type="co2" data-status="{{ 'in_use' if L else 'full' }}" x="88" y="128" width="54" height="95" rx="16" fill="{{ '#fff8f0' if L else '#f0fff0' }}" stroke="{{ '#f39c12' if L else '#27ae60' }}" stroke-width="2" style="cursor:pointer"/>
+                <rect class="cylinder-card" data-id="{{ A[0].id if A[0] else 0 }}" data-num="{{ A[0].cylinder_number if A[0] else '' }}" data-type="co2" data-side="{{ A[0].side if A[0] else '' }}" data-status="{{ 'in_use' if L else 'full' }}" x="88" y="128" width="54" height="95" rx="16" fill="{{ '#fff8f0' if L else '#f0fff0' }}" stroke="{{ '#f39c12' if L else '#27ae60' }}" stroke-width="2" style="cursor:pointer"/>
                 <rect x="88" y="138" width="54" height="5" rx="2" fill="{{ '#f39c12' if L else '#27ae60' }}" opacity="0.25"/>
                 <text pointer-events="none" x="115" y="165" text-anchor="middle" font-size="11" fill="#e53935" font-weight="bold">CO2</text>
                 <text pointer-events="none" x="115" y="182" text-anchor="middle" font-size="9" fill="{{ '#f39c12' if L else '#27ae60' }}" font-weight="bold">{{ 'USE' if L else 'FULL' }}</text>
@@ -493,7 +501,7 @@
                 </g>
                 <rect x="257" y="112" width="16" height="9" rx="2" fill="#90a4ae" stroke="#607d8b" style="cursor:pointer"/>
                 <rect x="254" y="119" width="22" height="11" rx="3" fill="#cfd8dc" stroke="#78909c" style="cursor:pointer"/>
-                <rect class="cylinder-card" data-id="{{ A[1].id if A[1] else 0 }}" data-num="{{ A[1].cylinder_number if A[1] else '' }}" data-type="co2" data-status="{{ 'in_use' if R else 'full' }}" x="238" y="128" width="54" height="95" rx="16" fill="{{ '#fff8f0' if R else '#f0fff0' }}" stroke="{{ '#f39c12' if R else '#27ae60' }}" stroke-width="2" style="cursor:pointer"/>
+                <rect class="cylinder-card" data-id="{{ A[1].id if A[1] else 0 }}" data-num="{{ A[1].cylinder_number if A[1] else '' }}" data-type="co2" data-side="{{ A[1].side if A[1] else '' }}" data-status="{{ 'in_use' if R else 'full' }}" x="238" y="128" width="54" height="95" rx="16" fill="{{ '#fff8f0' if R else '#f0fff0' }}" stroke="{{ '#f39c12' if R else '#27ae60' }}" stroke-width="2" style="cursor:pointer"/>
                 <rect x="238" y="138" width="54" height="5" rx="2" fill="{{ '#f39c12' if R else '#27ae60' }}" opacity="0.25"/>
                 <text pointer-events="none" x="265" y="165" text-anchor="middle" font-size="11" fill="#e53935" font-weight="bold">CO2</text>
                 <text pointer-events="none" x="265" y="182" text-anchor="middle" font-size="9" fill="{{ '#f39c12' if R else '#27ae60' }}" font-weight="bold">{{ 'USE' if R else 'FULL' }}</text>
@@ -530,19 +538,19 @@
       <div>
         <b style="color:#27ae60">{{ _('Full') }}</b>
         {% for c in _cyls if c.status == 'full' %}
-        <div class="cylinder-card" data-id="{{ c.id }}" data-type="{{ gt }}" data-num="{{ c.cylinder_number }}" data-status="full" style="cursor:pointer;padding:1px 5px;border:1px solid #27ae60;background:#f0fff0;border-radius:3px;margin:2px 0">{{ c.cylinder_number }}</div>
+        <div class="cylinder-card" data-id="{{ c.id }}" data-type="{{ gt }}" data-num="{{ c.cylinder_number }}" data-status="full" data-side="{{ c.side or '' }}" style="cursor:pointer;padding:1px 5px;border:1px solid #27ae60;background:#f0fff0;border-radius:3px;margin:2px 0">{{ c.cylinder_number }}</div>
         {% endfor %}
       </div>
       <div>
         <b style="color:#e65100">{{ _('In use') }}</b>
         {% for c in _cyls if c.status == 'in_use' %}
-        <div class="cylinder-card" data-id="{{ c.id }}" data-type="{{ gt }}" data-num="{{ c.cylinder_number }}" data-status="in_use" style="cursor:pointer;padding:1px 5px;border:1px solid #f39c12;background:#fff8f0;border-radius:3px;margin:2px 0">{{ c.cylinder_number }}</div>
+        <div class="cylinder-card" data-id="{{ c.id }}" data-type="{{ gt }}" data-num="{{ c.cylinder_number }}" data-status="in_use" data-side="{{ c.side or '' }}" style="cursor:pointer;padding:1px 5px;border:1px solid #f39c12;background:#fff8f0;border-radius:3px;margin:2px 0">{{ c.cylinder_number }}{% if c.side %} <span style="color:#b35c00;font-size:9px;font-weight:700">{{ 'L' if c.side == 'left' else 'R' }}</span>{% endif %}</div>
         {% endfor %}
       </div>
       <div>
         <b style="color:#3498db">{{ _('Full waiting') }}</b>
         {% for c in _cyls if c.status == 'full' and c.installed_at %}
-        <div class="cylinder-card" data-id="{{ c.id }}" data-type="{{ gt }}" data-num="{{ c.cylinder_number }}" data-status="full" style="cursor:pointer;padding:1px 5px;border:1px solid #3498db;background:#eaf3ff;border-radius:3px;margin:2px 0">{{ c.cylinder_number }}</div>
+        <div class="cylinder-card" data-id="{{ c.id }}" data-type="{{ gt }}" data-num="{{ c.cylinder_number }}" data-status="full" data-side="{{ c.side or '' }}" style="cursor:pointer;padding:1px 5px;border:1px solid #3498db;background:#eaf3ff;border-radius:3px;margin:2px 0">{{ c.cylinder_number }}{% if c.side %} <span style="color:#1a5fa8;font-size:9px;font-weight:700">{{ 'L' if c.side == 'left' else 'R' }}</span>{% endif %}</div>
         {% endfor %}
       </div>
     </div>
@@ -569,9 +577,13 @@
     <div style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);background:white;border-radius:12px;padding:20px;min-width:260px;max-width:90vw;box-shadow:0 10px 30px rgba(0,0,0,0.3)">
         <h3 id="cylTitle" style="margin:0 0 10px;font-size:15px"></h3>
         <div id="cylStatus" style="margin-bottom:10px;padding:6px;background:#f8f9fa;border-radius:6px;font-size:12px"></div>
+        <div id="cylSide" style="margin:-4px 0 10px;padding:6px 8px;background:#eaf3ff;border:1px solid #b3d4f5;border-radius:6px;font-size:12px;display:none"></div>
         <div style="display:flex;flex-direction:column;gap:5px">
             {% if can_operate() %}<button onclick="setCylinderStatus('full')" style="padding:8px;border:2px solid #27ae60;background:white;border-radius:6px;cursor:pointer;font-size:12px;font-weight:700;color:#27ae60">🟢 {{ _('Full') }}</button>{% endif %}
-            {% if can_operate() %}<button onclick="setCylinderStatus('in_use')" style="padding:8px;border:2px solid #f39c12;background:white;border-radius:6px;cursor:pointer;font-size:12px;font-weight:700;color:#f39c12">🟠 {{ _('In Use') }}</button>{% endif %}
+            {% if can_operate() %}<div style="display:flex;gap:5px">
+                <button onclick="setCylinderStatus('in_use','left')" style="flex:1;padding:8px;border:2px solid #f39c12;background:white;border-radius:6px;cursor:pointer;font-size:12px;font-weight:700;color:#f39c12">⬅ {{ _('Left') }} · {{ _('In Use') }}</button>
+                <button onclick="setCylinderStatus('in_use','right')" style="flex:1;padding:8px;border:2px solid #f39c12;background:white;border-radius:6px;cursor:pointer;font-size:12px;font-weight:700;color:#f39c12">➡ {{ _('Right') }} · {{ _('In Use') }}</button>
+            </div>{% endif %}
             {% if can_operate() %}<button onclick="setCylinderStatus('empty')" style="padding:8px;border:2px solid #c0392b;background:white;border-radius:6px;cursor:pointer;font-size:12px;font-weight:700;color:#c0392b">🔴 {{ _('Empty') }}</button>{% endif %}
         </div>
         <div style="display:flex;gap:6px;margin-top:10px">
@@ -585,6 +597,15 @@
 <script src="/static/js/scanner-common.js"></script>
 <script>
 var currentCylId = null;
+// Пары для умного выбора стороны при установке
+window.__n2Pair = {
+    left: {{ 'true' if n2_pair[0] else 'false' }},
+    right: {{ 'true' if n2_pair[1] else 'false' }}
+};
+window.__co2Pair = {
+    left: {{ 'true' if co2_pair[0] else 'false' }},
+    right: {{ 'true' if co2_pair[1] else 'false' }}
+};
 document.addEventListener('click', function(e) {
     var el = e.target; var card = el.closest ? el.closest('.cylinder-card') : (el.parentNode && el.parentNode.closest ? el.parentNode.closest('.cylinder-card') : null); if (!card && el.correspondingElement) { card = el.correspondingElement.closest('.cylinder-card'); }
     if (!card) return;
@@ -593,13 +614,27 @@ document.addEventListener('click', function(e) {
     document.getElementById('cylTitle').textContent = gas + ' — ' + card.dataset.num;
     var s = card.dataset.status, c = s==='in_use'?'#f39c12':s==='full'?'#27ae60':'#c0392b';
     document.getElementById('cylStatus').innerHTML = '<b style="color:' + c + '">' + s.toUpperCase().replace('_',' ') + '</b>';
+    // Сторона установки в карточке баллона
+    var sideEl = document.getElementById('cylSide');
+    if (sideEl) {
+        var sd = card.dataset.side || '';
+        if (sd === 'left' || sd === 'right') {
+            sideEl.style.display = '';
+            sideEl.innerHTML = '<b>{{ _('Side') }}:</b> ' + (sd === 'left' ? '⬅ {{ _('Left') }}' : '➡ {{ _('Right') }}');
+        } else {
+            sideEl.style.display = 'none';
+            sideEl.innerHTML = '';
+        }
+    }
     document.getElementById('cylEditLink').href = '/gas/cylinders/' + currentCylId + '/edit';
     document.getElementById('cylinderMenu').style.display = 'block';
 });
 function closeCylMenu() { document.getElementById('cylinderMenu').style.display = 'none'; currentCylId = null; }
-function setCylinderStatus(status) {
+function setCylinderStatus(status, side) {
     if (!currentCylId) return;
-    csrfFetch('/gas/cylinders/' + currentCylId + '/status', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({status:status})})
+    var payload = {status: status};
+    if (status === 'in_use') payload.side = side || 'left';
+    csrfFetch('/gas/cylinders/' + currentCylId + '/status', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)})
     .then(function(r) { return r.json(); })
     .then(function(d) { if (d.ok) { closeCylMenu(); location.reload(); } })
     .catch(function(e) { alert('Error'); });
@@ -613,12 +648,25 @@ var imInput = 'scan';
 var imLastCode = '';
 
 function openInstallModal() {
-      imLoadStockChips();
+    imLoadStockChips();
     document.getElementById('installModal').style.display = 'block';
     imStep1();
     imSetAction('install');
-    imSetSide('left');
-    imSetInput('scan');
+    imSetSide(imDefaultSide());
+    imSetInput('scan', true);  // задать режим, НЕ перепрыгивать на шаг 2
+}
+/** Свободная сторона рампы: если left занята — предлагаем right, и наоборот. */
+function imDefaultSide() {
+    try {
+        var sel = document.getElementById('imGas');
+        var gas = (sel && sel.value) ? sel.value : 'nitrogen';
+        var pair = (gas === 'co2') ? window.__co2Pair : (gas === 'mixed' ? null : window.__n2Pair);
+        if (!pair) return 'left';
+        var L = pair.left, R = pair.right;
+        if (L && !R) return 'right';
+        if (R && !L) return 'left';
+    } catch (e) {}
+    return 'left';
 }
 function closeInstallModal() {
     imStopScanner();
@@ -640,20 +688,33 @@ function imSetAction(a) {
     document.getElementById('imBtnStock').style.background = isInstall ? '#eee' : '#3498db';
     document.getElementById('imBtnStock').style.color = isInstall ? '#333' : 'white';
     document.getElementById('imSideWrap').style.display = isInstall ? '' : 'none';
+    var w2 = document.getElementById('imSideWrap2');
+    if (w2) w2.style.display = isInstall ? '' : 'none';
 }
 function imSetSide(s) {
     imSide = s;
-    document.getElementById('imBtnLeft').style.background = s === 'left' ? '#3498db' : '#eee';
-    document.getElementById('imBtnLeft').style.color = s === 'left' ? 'white' : '#333';
-    document.getElementById('imBtnRight').style.background = s === 'right' ? '#3498db' : '#eee';
-    document.getElementById('imBtnRight').style.color = s === 'right' ? 'white' : '#333';
+    ['imBtnLeft', 'imBtnLeft2'].forEach(function(id) {
+        var b = document.getElementById(id);
+        if (!b) return;
+        b.style.background = s === 'left' ? '#3498db' : '#eee';
+        b.style.color = s === 'left' ? 'white' : '#333';
+    });
+    ['imBtnRight', 'imBtnRight2'].forEach(function(id) {
+        var b = document.getElementById(id);
+        if (!b) return;
+        b.style.background = s === 'right' ? '#3498db' : '#eee';
+        b.style.color = s === 'right' ? 'white' : '#333';
+    });
+    var w2 = document.getElementById('imSideWrap2');
+    if (w2) w2.style.display = (imAction === 'install') ? '' : 'none';
 }
-function imSetInput(m) {
+function imSetInput(m, stayOnStep1) {
     imInput = m;
     document.getElementById('imBtnScan').style.background = m === 'scan' ? '#27ae60' : '#eee';
     document.getElementById('imBtnScan').style.color = m === 'scan' ? 'white' : '#333';
     document.getElementById('imBtnManual').style.background = m === 'manual' ? '#f39c12' : '#eee';
     document.getElementById('imBtnManual').style.color = m === 'manual' ? 'white' : '#333';
+    if (stayOnStep1) return;
     // go to step 2
     document.getElementById('imStep1').style.display = 'none';
     document.getElementById('imStep1Close').style.display = 'none';
@@ -930,7 +991,10 @@ function imPickStock(num) {
     }
 }
 document.addEventListener('change', function(e) {
-    if (e.target && e.target.id === 'imGas') imLoadStockChips();
+    if (e.target && e.target.id === 'imGas') {
+        imLoadStockChips();
+        imSetSide(imDefaultSide());
+    }
 });
 </script>
 
