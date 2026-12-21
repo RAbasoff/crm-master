@@ -734,3 +734,11 @@ PDF/архиве/reports-advanced. См. СЕССИЯ_2026-12-20.txt
 Второй баллон пары выбирался по id и затирал side свежего.
 Scoring: opposite side > demoted > has side. QA: work/_qa_gas_side.py ALL PASS.
 См. СЕССИЯ_2026-12-21_НОЧЬ.txt
+
+2026-12-21 — gas side L/R + planner load/dnd + PWA mobile + schedule empty + PA deploy
+f6cb874 8845dbc 5d9983f 4401235 60637d8
+Газ: сторона установки/отображение; Планер: живая загрузка, drag&drop,
+заказы в план, мощность 8-16ч, strict mode; PWA /sw.js scope;
+График: empty cell + восстановление WorkSchedule; PA автобэкап БД
+перед деплоем; файл восстановления ВОССТАНОВЛЕНИЕ/ (авто-дата/версия,
+оставить 5). См. СЕССИЯ_2026-12-21.txt

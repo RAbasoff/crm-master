@@ -162,7 +162,24 @@ def write_guide(date: str, version: str) -> Path:
     path = OUT_DIR / FILENAME_TPL.format(date=date, version=version)
     path.write_text(TEMPLATE.format(date=date, version=version), encoding="utf-8")
     print("guide written:", path)
+    prune_guides()
     return path
+
+
+def prune_guides(keep: int = 5):
+    """Оставить только 5 последних файлов восстановления."""
+    files = sorted(
+        OUT_DIR.glob("ВОССТАНОВЛЕНИЕ ЕСЛИ ЧТО ТО НЕ ТАК НА *.txt"),
+        key=lambda p: p.stat().st_mtime,
+        reverse=True,
+    )
+    for old in files[keep:]:
+        try:
+            old.unlink()
+            print("pruned:", old.name)
+        except OSError as e:
+            print("prune failed:", old.name, e)
+    print(f"guides kept: {min(len(files), keep)}")
 
 
 def copy_to_pa(path: Path) -> bool:
