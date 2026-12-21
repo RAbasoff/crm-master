@@ -99,6 +99,11 @@
             <input type="checkbox" name="count_in_load" value="1" style="margin-left:4px;transform:scale(1.2)"
                    {% if not edit or edit.count_in_load != false %}checked{% endif %}>
         </div>
+        <div class="form-group" style="margin:0">
+            <label style="font-size:11px" title="{{ _('In strict mode this overrides the block') }}">{{ _('Force') }}</label>
+            <input type="hidden" name="force" value="0">
+            <input type="checkbox" name="force" value="1" style="margin-left:4px;transform:scale(1.2)">
+        </div>
         <button type="submit" class="btn btn-primary btn-sm">{{ _('Save') }}</button>
         {% if edit %}<a href="/planning/production" class="btn btn-sm" style="background:#eee">{{ _('Cancel') }}</a>{% endif %}
     </form>
@@ -355,6 +360,17 @@
         "🔴 {{ _('Overload') }}: " + m.name + " — " + projected.toFixed(1) + "h / " + cap +
         "h (" + pct + "%) {{ _('on') }} " + (m.day || "") +
         ". {{ _('Choose another day or machine.') }}";
+    } else if ((m.faults || 0) > 0 || (m.to || 0) > 0) {
+      warn.style.display = "";
+      warn.style.background = "#fdecea";
+      warn.style.borderColor = "#e74c3c";
+      warn.style.color = "#c0392b";
+      var why = [];
+      if (m.faults) why.push("🔧 " + m.faults);
+      if (m.to) why.push("🔩 " + m.to);
+      warn.innerHTML =
+        "⚠️ {{ _('Machine is limited that day') }}: " + m.name + " — " + why.join(" · ") +
+        ". {{ _('Broken or in maintenance — plan will be saved, but capacity is reduced.') }}";
     } else if (pct >= 80) {
       warn.style.display = "";
       warn.style.background = "#fff3cd";

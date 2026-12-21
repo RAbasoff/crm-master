@@ -25,7 +25,17 @@
         <a class="btn btn-sm" href="/planning/load?d={{ week_start.isoformat() }}&cap={{ c }}"
            style="background:{{ '#e74c3c;color:#fff' if (day_cap or capacity) == c else '#eee' }};padding:4px 10px;font-size:11px">{{ c }}h</a>
         {% endfor %}
-        <span style="font-size:11px;color:#888">{{ _('per day — planning load against this capacity') }}</span>
+        <span style="font-size:11px;color:#888">{{ _('per day') }}</span>
+        <label style="margin-left:16px;font-size:11px;font-weight:700;cursor:pointer;display:flex;align-items:center;gap:6px"
+               title="{{ _('If on — cannot save plan on a day with breakdown / TO') }}">
+            <input type="checkbox" id="strictMode" {% if strict_mode %}checked{% endif %}
+                   onchange="toggleStrict(this.checked)"
+                   style="transform:scale(1.2)">
+            🔒 {{ _('Strict mode') }}
+            <span id="strictState" style="font-weight:400;color:{{ '#c0392b' if strict_mode else '#888' }}">
+                {{ _('block broken/TO days') if strict_mode else _('warn only') }}
+            </span>
+        </label>
     </div>
 </div>
 
@@ -123,6 +133,21 @@
     {{ _('One conflict day removes one shift (8h) from capacity.') }}
 </p>
 <script>
+function toggleStrict(on) {
+  csrfFetch('/planning/strict', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ on: !!on })
+  }).then(function (r) { return r.json(); }).then(function (d) {
+    if (d && d.ok) {
+      var st = document.getElementById('strictState');
+      if (st) {
+        st.textContent = d.strict ? '{{ _("block broken/TO days") }}' : '{{ _("warn only") }}';
+        st.style.color = d.strict ? '#c0392b' : '#888';
+      }
+    }
+  }).catch(function () {});
+}
 (function () {
   var dragPid = null;
   var touchPid = null;
@@ -143,7 +168,12 @@
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify(body)
     }).then(function (r) { return r.json(); }).then(function (d) {
-      if (d && d.ok) location.reload();
+      if (d && d.ok) {
+        if (d.warning) {
+          alert("⚠️ " + d.warning + "\n{{ _('Plan is saved, but the machine is not fully available.') }}");
+        }
+        location.reload();
+      }
       else alert('Move failed');
     }).catch(function () { alert('Move failed'); });
   }

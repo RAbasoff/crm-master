@@ -8,7 +8,7 @@ planning blueprint — модуль планирования (сырьё → п�
 from datetime import datetime, timedelta
 
 from flask import (Blueprint, render_template, request, redirect, url_for,
-                   flash, send_file, jsonify)
+                   flash, send_file, jsonify, session)
 from flask_login import login_required, current_user
 from flask_babel import gettext as _
 
@@ -232,7 +232,8 @@ def planning_production():
                            f_status=f_status, f_search=f_search,
                            f_machine=f_machine,
                            f_from=f_from.strftime('%Y-%m-%d') if f_from else '',
-                           f_to=f_to.strftime('%Y-%m-%d') if f_to else '')
+                           f_to=f_to.strftime('%Y-%m-%d') if f_to else '',
+                           strict_mode=_strict_mode())
 
 
 @bp.route('/planning/production/save', methods=['POST'])
@@ -269,6 +270,21 @@ def planning_production_save():
     item.notes = (request.form.get('notes') or '').strip()
     # Явный флаг «в загрузке станков» (0/1 из формы)
     item.count_in_load = (request.form.get('count_in_load') or '0') not in ('0', '', 'false', 'False')
+
+    # Поломка / ТО: warning всегда; в strict-режиме — жёсткая отмена (если не force)
+    force = (request.form.get('force') or '') in ('1', 'on', 'true')
+    if item.machine_id and item.count_in_load and item.prod_date:
+        conflicts = _day_conflict_labels(item.machine_id, item.prod_date)
+        if conflicts:
+            if _strict_mode() and not force:
+                flash(_('Cannot plan: machine is not available that day') + ' — ' +
+                      '; '.join(conflicts) + '. ' +
+                      _('Strict mode is on. Choose another day or tick Force.'),
+                      'error')
+                return redirect(url_for('planning.planning_production'))
+            flash(_('Warning: machine is not available that day') + ' — ' + '; '.join(conflicts),
+                  'warning')
+
     if not pid:
         db.session.add(item)
     if not safe_commit():
@@ -568,6 +584,34 @@ def _day_available(machine_id, day, day_tags, capacity=None):
     return max(0.0, cap - BLOCKED_HOURS_PER_CONFLICT_DAY * len(set(tags)))
 
 
+def _day_conflict_labels(machine_id, day):
+    """Что мешает работать станку в этот день: ['Breakdown: …', 'TO: …']."""
+    if not machine_id or not day:
+        return []
+    d = day.date() if hasattr(day, 'date') else day
+    ws, we = _week_bounds(d)
+    day_tags, alerts = _week_conflicts(ws, we)
+    tags = (day_tags.get(machine_id) or {}).get(d) or []
+    if not tags:
+        return []
+    al = alerts.get(machine_id) or {}
+    labels = []
+    if 'fault' in tags:
+        labels.extend(['Breakdown: ' + x for x in (al.get('faults') or ['?'])[:3]])
+    if 'to' in tags or 'mro' in tags:
+        labels.extend(['TO: ' + x for x in (al.get('to') or ['?'])[:3]])
+    return labels or ['maintenance']
+
+
+def _strict_mode():
+    """Строгий режим планера (session): нельзя грузить поломанный/ТО станок."""
+    return bool(session.get('planning_strict'))
+
+
+def _set_strict_mode(on):
+    session['planning_strict'] = bool(on)
+
+
 def _week_conflicts(week_start, week_end):
     """Конфликты «машина × день»: поломка (заявка) и ТО (план).
 
@@ -727,7 +771,22 @@ def planning_load():
                            week_start=week_start, week_end=week_end,
                            prev_d=(week_start - timedelta(days=1)).isoformat(),
                            next_d=(week_end + timedelta(days=1)).isoformat(),
-                           capacity=cap, day_cap=cap)
+                           capacity=cap, day_cap=cap,
+                           strict_mode=_strict_mode())
+
+
+@bp.route('/planning/strict', methods=['POST'])
+@login_required
+@role_required('admin', 'director', 'planner')
+def planning_strict_toggle():
+    """Переключатель строгого режима: запрет плана на поломке/ТО."""
+    data = request.get_json() or {}
+    on = data.get('on')
+    if on is None:
+        on = not _strict_mode()
+    _set_strict_mode(bool(on))
+    log_audit('update', 'planning_strict', 0, f'strict={bool(on)}')
+    return jsonify({'ok': True, 'strict': bool(on)})
 
 
 @bp.route('/api/planning/production/<int:item_id>/move', methods=['POST'])
@@ -752,6 +811,15 @@ def api_planning_move(item_id):
     fname = (data.get('machine_name') or '').strip()
     if fname and not item.machine_id:
         item.machine_name = fname[:120]
+    # Перенос: warning; в strict-режиме — 409 (если не force)
+    warn = []
+    if item.machine_id and item.prod_date:
+        warn = _day_conflict_labels(item.machine_id, item.prod_date)
+        if warn and _strict_mode() and not data.get('force'):
+            return jsonify({'ok': False, 'error': 'machine_unavailable',
+                            'message': 'Machine is not available that day',
+                            'conflicts': warn,
+                            'strict': True}), 409
     if not safe_commit():
         return jsonify({'ok': False, 'error': 'save failed'}), 500
     log_audit('update', 'plan_production', item.id,
@@ -759,7 +827,8 @@ def api_planning_move(item_id):
     return jsonify({'ok': True, 'id': item.id,
                     'prod_date': item.prod_date.isoformat() if item.prod_date else None,
                     'machine_id': item.machine_id,
-                    'machine_name': item.machine_name})
+                    'machine_name': item.machine_name,
+                    'warning': ('; '.join(warn) if warn else None)})
 
 
 # ──────────────────── прогноз загрузки станков ────────────────────
@@ -1329,6 +1398,10 @@ def api_planning_machine_load():
                     used += float(p.hours or 0)
             free = avail - used
             if free >= 2:
+                tags = (day_tags.get(m.id) or {}).get(d) or []
+                # поломка/ТО — день не предлагаем для плана
+                if tags:
+                    continue
                 free_slots.append({
                     'date': d.isoformat(),
                     'dow': d.strftime('%a'),
