@@ -42,30 +42,31 @@ def ensure_person():
 
 
 def ensure_user(p):
-    u = User.query.filter_by(username="dina").first()
+    u = User.query.filter(User.username.ilike("dina")).first()
     if not u:
         u = User.query.filter_by(person_id=p.id).first()
     if not u:
         u = User(
-            username="dina",
+            username="Dina",
             display_name="Dina",
             role="user",
             access_level="floor",
             person_id=p.id,
             is_active_user=True,
         )
-        u.set_password("dina")
+        u.set_password("Dina123")
         db.session.add(u)
         db.session.flush()
         print("user created", u.id, u.username)
     else:
+        u.username = "Dina"
         u.is_active_user = True
         u.access_level = "floor"
         u.role = "user"
         if not u.person_id:
             u.person_id = p.id
-        u.set_password("dina")
-        print("user exists", u.id, u.username, "password reset to 'dina'")
+        u.set_password("Dina123")
+        print("user exists", u.id, u.username, "password set to Dina123")
     return u
 
 
@@ -113,4 +114,4 @@ with app.app_context():
     db.session.commit()
     print("OK:", u.username, u.role, u.access_level, "person", p.id,
           "section", sec.name if sec else None)
-    print("LOGIN: username=dina password=dina")
+    print("LOGIN: username=Dina / dina password=Dina123")
