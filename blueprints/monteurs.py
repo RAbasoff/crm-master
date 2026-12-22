@@ -16,7 +16,11 @@ bp = Blueprint('monteurs', __name__)
 @login_required
 @role_required('admin')
 def monteurs_list():
-    monteurs = User.query.filter_by(role='technician').order_by(User.display_name).all()
+    monteurs = (User.query.filter_by(role='technician')
+                .options(db.joinedload(User.worker_profile),
+                         db.joinedload(User.assigned_machines),
+                         db.joinedload(User.allowed_sections))
+                .order_by(User.display_name).all())
     machines = Machine.query.order_by(Machine.name).all()
     return render_template('monteurs.html', monteurs=monteurs, machines=machines, section_keys=SECTION_KEYS)
 

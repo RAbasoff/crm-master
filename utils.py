@@ -130,13 +130,21 @@ WORK_SHIFT_TYPES = ('full', 'morning', 'afternoon', 'early', 'day', 'late')
 OFF_SHIFT_TYPES = ('off', 'sick', 'dayoff', 'vacation')
 
 
+_BUILTIN_SHIFTS_ENSURED = {'ts': 0.0}
+
+
 def ensure_builtin_shift_definitions():
-    """Завести три стандартные смены в shift_definition (идемпотентно)."""
+    """Завести три стандартные смены в shift_definition (идемпотентно, кэш 60с)."""
+    import time as _t
+    now = _t.time()
+    if now - _BUILTIN_SHIFTS_ENSURED['ts'] < _SHIFT_DEFS_TTL:
+        return
     try:
         from models import ShiftDefinition, db
     except Exception:
         return
     try:
+        changed = False
         for i, code in enumerate(SHIFT_PRESET_ORDER):
             p = SHIFT_PRESETS[code]
             row = ShiftDefinition.query.filter_by(code=code).first()
@@ -151,16 +159,22 @@ def ensure_builtin_shift_definitions():
                 sort_order=(i + 1) * 10,
                 is_builtin=True, is_active=True,
             ))
-        safe_commit()
+            changed = True
+        if changed:
+            safe_commit()
+        _BUILTIN_SHIFTS_ENSURED['ts'] = now
     except Exception:
         pass
 
 
 def list_shift_definitions(include_inactive=False):
-    """Активные шаблоны смен по sort_order, затем name.
-
-    Если таблица пуста/недоступна — возвращает три SHIFT_PRESETS.
-    """
+    """Активные шаблоны смен по sort_order, затем name. Кэш 60с."""
+    import time as _t
+    key = 'all' if include_inactive else 'active'
+    now = _t.time()
+    cache = _SHIFT_DEFS_CACHE.get('list_' + key)
+    if cache and now - cache[0] < _SHIFT_DEFS_TTL:
+        return cache[1]
     ensure_builtin_shift_definitions()
     try:
         from models import ShiftDefinition
@@ -169,6 +183,7 @@ def list_shift_definitions(include_inactive=False):
             q = q.filter_by(is_active=True)
         rows = q.order_by(ShiftDefinition.sort_order, ShiftDefinition.name).all()
         if rows:
+            _SHIFT_DEFS_CACHE['list_' + key] = (now, rows)
             return rows
     except Exception:
         pass
@@ -193,17 +208,51 @@ def list_shift_definitions(include_inactive=False):
     return out
 
 
+# ── кэш шаблонов смен (TTL 60с) — иначе каждый день графика = SQL ──
+_SHIFT_DEFS_CACHE = {'ts': 0.0, 'by_code': {}}
+_SHIFT_DEFS_TTL = 60.0
+_SCHED_CACHE = {}   # user_id -> (ts, WorkSchedule|None)
+_SCHED_TTL = 30.0
+
+
+def invalidate_shift_cache():
+    """Сбросить кэш шаблонов/графиков (после сохранения смен)."""
+    _SHIFT_DEFS_CACHE['ts'] = 0.0
+    _SHIFT_DEFS_CACHE['by_code'] = {}
+    _SHIFT_DEFS_CACHE.pop('list_active', None)
+    _SHIFT_DEFS_CACHE.pop('list_all', None)
+    _BUILTIN_SHIFTS_ENSURED['ts'] = 0.0
+    _SCHED_CACHE.clear()
+
+
+def _load_shift_defs_cached():
+    import time as _t
+    now = _t.time()
+    if now - _SHIFT_DEFS_CACHE['ts'] < _SHIFT_DEFS_TTL and _SHIFT_DEFS_CACHE['by_code']:
+        return _SHIFT_DEFS_CACHE['by_code']
+    by_code = {}
+    try:
+        from models import ShiftDefinition
+        for row in ShiftDefinition.query.all():
+            by_code[row.code] = row
+    except Exception:
+        pass
+    if not by_code:
+        for code in SHIFT_PRESETS:
+            by_code[code] = None  # маркер «есть в пресетах»
+    _SHIFT_DEFS_CACHE['ts'] = now
+    _SHIFT_DEFS_CACHE['by_code'] = by_code
+    return by_code
+
+
 def get_shift_definition(code):
     """Шаблон смены по коду (ShiftDefinition или фолбэк SHIFT_PRESETS)."""
     if not code:
         return None
-    try:
-        from models import ShiftDefinition
-        row = ShiftDefinition.query.filter_by(code=code).first()
-        if row:
-            return row
-    except Exception:
-        pass
+    cached = _load_shift_defs_cached()
+    row = cached.get(code)
+    if row is not None:
+        return row
     if code in SHIFT_PRESETS:
         class _V:
             pass
@@ -248,8 +297,15 @@ def get_day_shift(user_id, date):
 
 
 def get_active_schedule(user_id):
+    import time as _t
+    now = _t.time()
+    ent = _SCHED_CACHE.get(user_id)
+    if ent and now - ent[0] < _SCHED_TTL:
+        return ent[1]
     from models import WorkSchedule
-    return WorkSchedule.query.filter_by(user_id=user_id, is_active=True).first()
+    row = WorkSchedule.query.filter_by(user_id=user_id, is_active=True).first()
+    _SCHED_CACHE[user_id] = (now, row)
+    return row
 
 
 def rotation_week_slot(date):
@@ -288,6 +344,11 @@ def get_effective_shift(user_id, date):
     либо None, если смена не определена.
     """
     shift = get_day_shift(user_id, date)
+    return _effective_shift_from(shift, user_id, date, get_active_schedule(user_id))
+
+
+def _effective_shift_from(shift, user_id, date, sched):
+    """То же, что get_effective_shift, но с уже загруженными объектами."""
     if shift and shift.shift_type in OFF_SHIFT_TYPES:
         return None
     code = None
@@ -296,7 +357,7 @@ def get_effective_shift(user_id, date):
         code = shift.shift_type
         source = 'mark'
     else:
-        code = get_rotation_shift_code(user_id, date)
+        code = _rotation_code_from(sched, date)
         if code and is_working_shift_type(code):
             source = 'rotation'
         else:
@@ -315,6 +376,44 @@ def get_effective_shift(user_id, date):
         'color': sdef.color or '#27ae60',
         'source': source,
     }
+
+
+def _rotation_code_from(sched, date):
+    if not sched or date is None:
+        return None
+    slot = rotation_week_slot(date)
+    if slot == 1:
+        return (sched.rotation_w1 or '').strip() or None
+    if slot == 2:
+        return (sched.rotation_w2 or '').strip() or None
+    return None
+
+
+def get_effective_shifts_bulk(user_ids, days, shift_map, user_schedules):
+    """Пакетный расчёт effective-смен — без N+1 на (user × day).
+
+    shift_map: {(user_id, date): WeekendShift} — уже загруженные отметки.
+    user_schedules: {user_id: WorkSchedule} — уже загруженные графики.
+    Возвращает {(user_id, date): dict} только там, где смена определена.
+    """
+    defs = {}
+    try:
+        for sdef in list_shift_definitions() or []:
+            code = getattr(sdef, 'code', None)
+            if code:
+                defs[code] = sdef
+    except Exception:
+        pass
+    out = {}
+    for uid in user_ids:
+        sched = user_schedules.get(uid)
+        for d in days:
+            date = d['date'] if isinstance(d, dict) else d
+            shift = shift_map.get((uid, date))
+            eff = _effective_shift_from(shift, uid, date, sched)
+            if eff:
+                out[(uid, date)] = eff
+    return out
 
 
 def is_work_date(user_id, date):

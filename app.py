@@ -1118,6 +1118,7 @@ def log_request_activity(response):
 
 
 _reminder_cache = {'at': 0.0, 'val': 0}
+_users_cache = {'at': 0.0, 'val': []}
 _license_cache = {'at': 0.0, 'ok': True, 'info': None}
 _users_list_cache = {'at': 0.0, 'val': []}
 
@@ -1181,9 +1182,20 @@ def inject_section_access():
     _users_list = []
     if current_user.is_authenticated and (current_user.has_role('admin') or session.get('impersonate_admin_id')):
         try:
-            # Только в рамках запроса: кешировать ORM-объекты между запросами
-            # нельзя — они «отвязываются» от сессии (DetachedInstanceError).
-            _users_list = User.query.filter(User.is_active_user == True).order_by(User.display_name, User.username).all()
+            import time as _t
+            global _users_cache
+            now_ts = _t.time()
+            if now_ts - _users_cache['at'] > 30:
+                # только id/display/username/role — без ORM-объектов и lazy-join
+                rows = (db.session.query(User.id, User.display_name, User.username, User.role)
+                        .filter(User.is_active_user == True)
+                        .order_by(User.display_name, User.username).all())
+                _users_cache['at'] = now_ts
+                _users_cache['val'] = [
+                    {'id': r[0], 'display_name': r[1], 'username': r[2], 'role': r[3]}
+                    for r in rows
+                ]
+            _users_list = _users_cache['val']
         except Exception:
             _users_list = []
 
@@ -2099,14 +2111,21 @@ def index():
     }
     recent = Opdracht.query.order_by(Opdracht.aangemaakt.desc()).limit(10).all()
     laag = VoorraadItem.query.filter(VoorraadItem.hoeveelheid <= VoorraadItem.minimum).all()
-    
+
     recent_faults = []
     if current_user.has_role('admin', 'director', 'technician'):
-        recent_faults = FaultReport.query.order_by(FaultReport.created_at.desc()).limit(5).all()
+        recent_faults = (FaultReport.query
+                         .options(db.joinedload(FaultReport.machine), db.joinedload(FaultReport.reporter))
+                         .order_by(FaultReport.created_at.desc()).limit(5).all())
     else:
-        recent_faults = FaultReport.query.filter_by(reporter_id=current_user.id).order_by(FaultReport.created_at.desc()).limit(5).all()
-    
-    users = User.query.order_by(User.id).all() if current_user.has_role('admin') else []
+        recent_faults = (FaultReport.query
+                         .filter_by(reporter_id=current_user.id)
+                         .options(db.joinedload(FaultReport.machine))
+                         .order_by(FaultReport.created_at.desc()).limit(5).all())
+
+    users = (User.query
+             .options(db.joinedload(User.worker_profile), db.joinedload(User.person))
+             .order_by(User.id).all()) if current_user.has_role('admin') else []
 
     # Качество газа — для админа / директора / механиков / с допуском
     gas_quality = None
@@ -2182,7 +2201,7 @@ def index():
         dashboard_stats['wo_total_active'] = (
             dashboard_stats['wo_open'] + dashboard_stats['wo_progress'] + dashboard_stats['wo_ready'])
 
-        # ── Charts data (last 6 months) ─────────────────────
+        # ── Charts data (last 6 months) — 2 агрегата вместо 12 COUNT ──
         today = now_local().date()
         months = []
         for i in range(5, -1, -1):
@@ -2193,26 +2212,28 @@ def index():
                 y -= 1
             months.append((y, mo))
         labels = [f'{mo:02d}.{y % 100:02d}' for y, mo in months]
+        first_m = datetime(months[0][0], months[0][1], 1).date()
+        # один запрос на faults, один на TO (группировка в Python — работает и в MySQL)
+        f_dates = db.session.query(FaultReport.created_at).filter(
+            FaultReport.created_at >= first_m).all()
+        f_map = {}
+        for (dt,) in f_dates:
+            if dt:
+                key = dt.strftime('%Y-%m')
+                f_map[key] = f_map.get(key, 0) + 1
+        t_dates = db.session.query(MaintenanceRecord.date_performed).filter(
+            MaintenanceRecord.date_performed >= first_m).all()
+        t_map = {}
+        for (dt,) in t_dates:
+            if dt:
+                key = dt.strftime('%Y-%m')
+                t_map[key] = t_map.get(key, 0) + 1
         faults_by_month = []
         to_by_month = []
         for y, mo in months:
-            start = datetime(y, mo, 1).date()
-            if mo == 12:
-                end = datetime(y + 1, 1, 1).date()
-            else:
-                end = datetime(y, mo + 1, 1).date()
-            faults_by_month.append(
-                FaultReport.query.filter(
-                    FaultReport.created_at >= start,
-                    FaultReport.created_at < end
-                ).count()
-            )
-            to_by_month.append(
-                MaintenanceRecord.query.filter(
-                    MaintenanceRecord.date_performed >= start,
-                    MaintenanceRecord.date_performed < end
-                ).count()
-            )
+            key = f'{y:04d}-{mo:02d}'
+            faults_by_month.append(f_map.get(key, 0))
+            to_by_month.append(t_map.get(key, 0))
         dashboard_stats['chart_labels'] = labels
         dashboard_stats['chart_faults'] = faults_by_month
         dashboard_stats['chart_to'] = to_by_month

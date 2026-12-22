@@ -54,6 +54,7 @@ def get_unread_count(user_id):
     """Count unread messages across all rooms for a user.
 
     Кэш 20 сек: вызывается на каждом рендере страницы (бейдж в sidebar).
+    Один запрос вместо N+1 по комнатам.
     """
     import time as _time
     now = _time.time()
@@ -61,14 +62,18 @@ def get_unread_count(user_id):
     if hit and hit[0] > now:
         return hit[1]
     total = 0
-    participations = ChatParticipant.query.filter_by(user_id=user_id).all()
-    for p in participations:
-        unread = ChatMessage.query.filter(
-            ChatMessage.room_id == p.room_id,
-            ChatMessage.sender_id != user_id,
-            ChatMessage.created_at > (p.last_read_at or datetime.min)
-        ).count()
-        total += unread
+    try:
+        from sqlalchemy import func, and_
+        # join participant -> message, unread = created_at > last_read_at
+        q = (db.session.query(func.count(ChatMessage.id))
+             .join(ChatParticipant,
+                   and_(ChatParticipant.room_id == ChatMessage.room_id,
+                        ChatParticipant.user_id == user_id))
+             .filter(ChatMessage.sender_id != user_id,
+                     ChatMessage.created_at > func.coalesce(ChatParticipant.last_read_at, datetime.min)))
+        total = int(q.scalar() or 0)
+    except Exception:
+        total = 0
     if len(_unread_cache) > 500:
         _unread_cache.clear()
     _unread_cache[user_id] = (now + 20, total)

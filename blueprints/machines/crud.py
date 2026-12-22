@@ -37,15 +37,29 @@ def machines_list():
             ))
         return query
 
+    from models import FaultReport as _FR
     if current_user.has_role('admin', 'director', 'technician', 'architect') or \
             (current_user.username or '').lower() == 'architekt':
         # все машины одним списком + поиск — иначе новые станки «теряются»
         # на последней странице пагинации (случай Meat slicer MBC 330)
-        pagination = _filtered(Machine.query.order_by(Machine.name)).paginate(page=page, per_page=200, error_out=False)
+        pagination = _filtered(
+            Machine.query.options(db.joinedload(Machine.section))
+            .order_by(Machine.name)
+        ).paginate(page=page, per_page=200, error_out=False)
+        machines = pagination.items
     else:
         machines = current_user.assigned_machines
-        return render_template('machines.html', machines=machines, pagination=None, q=q)
-    return render_template('machines.html', machines=pagination.items, pagination=pagination, q=q)
+        pagination = None
+    # счётчик заявок ОДНИМ запросом (вместо N+1 по m.faults)
+    fault_counts = {}
+    if machines:
+        ids = [m.id for m in machines]
+        rows = db.session.query(_FR.machine_id, db.func.count()).filter(
+            _FR.machine_id.in_(ids)).group_by(_FR.machine_id).all()
+        fault_counts = {int(k): int(v) for k, v in rows if k is not None}
+    for m in machines:
+        m._fault_count = fault_counts.get(m.id, 0)
+    return render_template('machines.html', machines=machines, pagination=pagination, q=q)
 
 
 @bp.route('/3d')

@@ -16,7 +16,8 @@ from utils import (get_belgian_holidays, role_required, safe_commit, safe_int,
                    SHIFT_PRESETS, SHIFT_PRESET_ORDER,
                    list_shift_definitions, get_shift_definition,
                    is_working_shift_type, ensure_builtin_shift_definitions,
-                   rotation_week_slot, get_rotation_shift_code, get_effective_shift)
+                   rotation_week_slot, get_rotation_shift_code, get_effective_shift,
+                   get_effective_shifts_bulk, invalidate_shift_cache)
 from security import director_only
 
 bp = Blueprint('schedule', __name__)
@@ -200,24 +201,32 @@ def _schedule_default_code(sched):
     return _match_shift_by_times(sched.shift_start, sched.shift_end) or DEFAULT_WORK_CODE
 
 
-def _normalize_work_code(code):
+def _normalize_work_code(code, shift_defs_map=None):
     """Легаси/неизвестные рабочие коды приводим к колонкам сводки."""
     if not code:
         return DEFAULT_WORK_CODE
     code = LEGACY_WORK_CODES.get(code, code)
     if code == DEFAULT_WORK_CODE:
         return DEFAULT_WORK_CODE
-    sdef = get_shift_definition(code)
+    sdef = (shift_defs_map or {}).get(code) if shift_defs_map is not None else get_shift_definition(code)
     return sdef.code if sdef is not None else DEFAULT_WORK_CODE
 
 
-def _hours_summary(users, days, effective, shift_map, user_schedules):
+def _hours_summary(users, days, effective, shift_map, user_schedules, shift_defs_map=None):
     """Сводка часов и дней по сменам за месяц (под графиком).
 
     Часы: итоговая смена (effective) → шаблон WorkSchedule (в т.ч. по времени).
     Неизвестные рабочие коды (full и т.п.) попадают в Work, а не теряются.
     Отсутствия (off/sick/dayoff/vacation) считаются днями, без часов.
+    shift_defs_map: {code: ShiftDefinition} — кэш, чтобы не было N+1.
     """
+    defs = shift_defs_map or {}
+    def _sdef(code):
+        if not code:
+            return None
+        if code in defs:
+            return defs[code]
+        return get_shift_definition(code)
     def _hours_for_code(code, sdef, sched):
         if sdef:
             return _shift_duration_hours(sdef['start'], sdef['end'], sdef.get('break_minutes') or 0)
@@ -287,7 +296,7 @@ def _hours_summary(users, days, effective, shift_map, user_schedules):
 
             eff = effective.get((u.id, date))
             if eff:
-                code = _normalize_work_code(eff.get('code') or default_code)
+                code = _normalize_work_code(eff.get('code') or default_code, defs)
                 if code not in hours_by:
                     hours_by[code] = 0.0
                     days_by[code] = 0
@@ -301,7 +310,7 @@ def _hours_summary(users, days, effective, shift_map, user_schedules):
                 continue
 
             if mark_type and is_working_shift_type(mark_type):
-                sdef = get_shift_definition(mark_type)
+                sdef = _sdef(mark_type)
                 payload = None
                 if sdef is not None:
                     payload = {
@@ -310,7 +319,8 @@ def _hours_summary(users, days, effective, shift_map, user_schedules):
                         'break_minutes': sdef.break_minutes or 60,
                     }
                 code = _normalize_work_code(
-                    (sdef.code if sdef is not None else mark_type) or default_code
+                    (sdef.code if sdef is not None else mark_type) or default_code,
+                    defs
                 )
                 if code not in hours_by:
                     hours_by[code] = 0.0
@@ -434,6 +444,7 @@ def shift_def_new():
         flash(_('Save failed'), 'error')
     else:
         flash(_('Shift saved'), 'success')
+        invalidate_shift_cache()
         log_audit('shift_def_create', 'shift_definition', None, f'{code} {name} {start}-{end}')
     return redirect(url_for('schedule.shift_defs_page'))
 
@@ -466,6 +477,7 @@ def shift_def_update(item_id):
         flash(_('Save failed'), 'error')
     else:
         flash(_('Shift saved'), 'success')
+        invalidate_shift_cache()
         log_audit('shift_def_update', 'shift_definition', s.id, f'{s.code} {s.name} {s.start}-{s.end}')
     return redirect(url_for('schedule.shift_defs_page'))
 
@@ -486,6 +498,7 @@ def shift_def_delete(item_id):
         flash(_('Save failed'), 'error')
     else:
         flash(_('Shift deleted'), 'success')
+        invalidate_shift_cache()
         log_audit('shift_def_delete', 'shift_definition', item_id, code)
     return redirect(url_for('schedule.shift_defs_page'))
 
@@ -606,6 +619,7 @@ def schedule_item_update(item_id):
         flash(_('Save failed'), 'error')
     else:
         flash(_('Schedule saved'), 'success')
+        invalidate_shift_cache()
     return redirect(url_for('schedule.schedule_user', user_id=s.user_id))
 
 
@@ -621,6 +635,7 @@ def schedule_item_delete(item_id):
         flash(_('Save failed'), 'error')
     else:
         flash(_('Schedule deleted'), 'success')
+        invalidate_shift_cache()
     return redirect(url_for('schedule.schedule_user', user_id=uid))
 
 
@@ -640,7 +655,9 @@ def schedule_monthly():
     else:
         last_day = datetime(year, month + 1, 1).date() - timedelta(days=1)
 
-    all_monteurs = Monteur.query.filter_by(actief=True).order_by(Monteur.naam).all()
+    all_monteurs = (Monteur.query.filter_by(actief=True)
+                    .options(db.joinedload(Monteur.user).joinedload(User.worker_profile))
+                    .order_by(Monteur.naam).all())
     # Only monteurs with linked user accounts can appear in schedule
     # Exclude workers fired before the start of the displayed month
     all_users = [m.user for m in all_monteurs if m.user and m.user.is_active_user
@@ -688,22 +705,29 @@ def schedule_monthly():
         })
         current += timedelta(days=1)
 
-    # Итоговые смены на месяц (отметка > ротация) для цветного отображения
-    effective = {}
-    for u in users:
-        for d in days:
-            eff = get_effective_shift(u.id, d['date'])
-            if eff:
-                effective[(u.id, d['date'])] = eff
+    # Кэш шаблонов смен — 1 запрос вместо десятков get_shift_definition
+    shift_defs_map = {}
+    try:
+        for sdef in list_shift_definitions() or []:
+            c = getattr(sdef, 'code', None)
+            if c:
+                shift_defs_map[c] = sdef
+    except Exception:
+        pass
+
+    # Итоговые смены на месяц (отметка > ротация) — ПАКЕТНО, 0 SQL на ячейку
+    effective = get_effective_shifts_bulk(
+        [u.id for u in users], days, shift_map, user_schedules)
 
     # Сводка часов по сменам — под таблицей
-    hours_summary = _hours_summary(users, days, effective, shift_map, user_schedules)
+    hours_summary = _hours_summary(users, days, effective, shift_map, user_schedules,
+                                   shift_defs_map=shift_defs_map)
 
     # Код смены по умолчанию (из WorkSchedule) — для цветных ячеек графика
     user_default_shift = {}
     for u in users:
         code = _schedule_default_code(user_schedules.get(u.id))
-        sdef = get_shift_definition(code) if code != DEFAULT_WORK_CODE else None
+        sdef = shift_defs_map.get(code) if code != DEFAULT_WORK_CODE else None
         if sdef is not None:
             name, color = sdef.name, (sdef.color or '#27ae60')
             letter = (sdef.name[:1] or 'W').upper()
