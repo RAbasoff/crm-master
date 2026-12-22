@@ -114,6 +114,59 @@
       });
     },
 
+    /* ---------- loopback self-test (без второго пользователя) ---------- */
+    selfTest: function (video) {
+      // создаём два RTCPeerConnection в одном браузере и соединяем их —
+      // это проверяет микрофон, кодек и ICE (host/srflx/relay)
+      const result = { mic: false, connected: false, candidates: { host: 0, srflx: 0, relay: 0 }, error: null };
+      let pc1 = null, pc2 = null, stream = null;
+      const done = () => {
+        try { if (pc1) pc1.close(); } catch (e) {}
+        try { if (pc2) pc2.close(); } catch (e) {}
+        if (stream) stream.getTracks().forEach((t) => { try { t.stop(); } catch (e) {} });
+        return result;
+      };
+      return this._getMedia(!!video).then((s) => {
+        stream = s;
+        result.mic = true;
+        const cfg = { iceServers: ICE_SERVERS };
+        pc1 = new RTCPeerConnection(cfg);
+        pc2 = new RTCPeerConnection(cfg);
+        const gather = (pc, tag) => {
+          pc.onicecandidate = (e) => {
+            if (!e.candidate) return;
+            const c = e.candidate.candidate || '';
+            if (c.indexOf('typ host') >= 0) result.candidates.host++;
+            else if (c.indexOf('typ srflx') >= 0) result.candidates.srflx++;
+            else if (c.indexOf('typ relay') >= 0) result.candidates.relay++;
+            if (tag === 1) {
+              try { pc2.addIceCandidate(e.candidate); } catch (err) {}
+            } else {
+              try { pc1.addIceCandidate(e.candidate); } catch (err) {}
+            }
+          };
+        };
+        gather(pc1, 1);
+        gather(pc2, 2);
+        pc1.onconnectionstatechange = () => {
+          if (pc1.connectionState === 'connected') result.connected = true;
+        };
+        stream.getTracks().forEach((t) => pc1.addTrack(t, stream));
+        return pc1.createOffer({ offerToReceiveAudio: true });
+      }).then((offer) => {
+        return pc1.setLocalDescription(offer).then(() => pc2.setRemoteDescription(offer));
+      }).then(() => {
+        return pc2.createAnswer();
+      }).then((answer) => {
+        return pc2.setLocalDescription(answer).then(() => pc1.setRemoteDescription(answer));
+      }).then(() => {
+        return new Promise((resolve) => setTimeout(() => resolve(done()), 2500));
+      }).catch((err) => {
+        result.error = String(err && err.message ? err.message : err);
+        return done();
+      });
+    },
+
     /* ---------- media ---------- */
     _getMedia: function (video) {
       const constraints = {

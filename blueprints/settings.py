@@ -190,6 +190,21 @@ def settings():
         })
     push_users.sort(key=lambda r: (r['subs'] > 0, r['name'] or ''))
 
+    # Системные проверки: уведомления + ночная оптимизация
+    from models import AppSetting
+    def _st(key):
+        try:
+            r = AppSetting.query.get(key)
+            return r.value if r else None
+        except Exception:
+            return None
+    system_checks = {
+        'notify_status': _st('notify_daily_check') or '—',
+        'notify_at': _st('notify_daily_check_at') or '—',
+        'optimize_status': _st('night_optimize_report') or '—',
+        'optimize_at': _st('night_optimize_at') or '—',
+    }
+
     return render_template('settings.html', users=users, mechanics=mechanics, sections=sections, groups=groups,
         responsible=responsible, responsible_list=responsible_list,
         responsible_access=responsible_access, machines=machines,
@@ -197,7 +212,21 @@ def settings():
         top_machines_faults=top_machines_faults,
         sections_tree=SECTIONS_TREE, factory_sections=factory_sections, all_machines=all_machines,
         access_json=access_json, push_users=push_users,
-        license_info=license_info)
+        license_info=license_info, system_checks=system_checks)
+
+
+@bp.route('/settings/run-optimize', methods=['POST'])
+@login_required
+@role_required('admin')
+def settings_run_optimize():
+    """Запустить ночную оптимизацию вручную и показать отчёт."""
+    try:
+        from night_optimize import run_night_optimize
+        report = run_night_optimize(force=True)
+        flash(_('Optimization report: {}').format(report or '—'), 'success')
+    except Exception as e:
+        flash(_('Optimization failed: {}').format(e), 'error')
+    return redirect(url_for('settings.settings'))
 
 
 @bp.route('/settings/backup', methods=['POST'])

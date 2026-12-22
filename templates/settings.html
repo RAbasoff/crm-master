@@ -599,6 +599,36 @@
             {% endif %}
         </div>
 
+        <!-- System checks: notify + night optimization -->
+        <div class="card">
+            <h2 style="margin:0 0 12px">🩺 {{ _('System checks') }}</h2>
+            <table style="width:100%;font-size:12px;border-collapse:collapse">
+                <tr>
+                    <td style="padding:5px 0;color:#888;width:38%">{{ _('Notification check') }}</td>
+                    <td style="padding:5px 0;font-family:monospace;word-break:break-all">{{ system_checks.notify_status if system_checks else '—' }}</td>
+                </tr>
+                <tr>
+                    <td style="padding:5px 0;color:#888">{{ _('Last check') }}</td>
+                    <td style="padding:5px 0">{{ system_checks.notify_at if system_checks else '—' }}</td>
+                </tr>
+                <tr>
+                    <td style="padding:5px 0;color:#888">{{ _('Night optimization') }}</td>
+                    <td style="padding:5px 0;font-family:monospace;word-break:break-all">{{ system_checks.optimize_status if system_checks else '—' }}</td>
+                </tr>
+                <tr>
+                    <td style="padding:5px 0;color:#888">{{ _('Last optimization') }}</td>
+                    <td style="padding:5px 0">{{ system_checks.optimize_at if system_checks else '—' }}</td>
+                </tr>
+            </table>
+            <form method="POST" action="/settings/run-optimize" style="margin-top:10px;display:inline">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="btn btn-sm" style="background:#8e44ad;color:#fff">⚡ {{ _('Run optimization now') }}</button>
+            </form>
+            <div style="font-size:11px;color:#888;margin-top:8px">
+                {{ _('Report is also sent as a notification to admins. Log: backups/night_optimize.log') }}
+            </div>
+        </div>
+
         <!-- Updates -->
         <div class="card">
             <h2 style="margin:0 0 12px">🔄 {{ _('Updates') }}</h2>
