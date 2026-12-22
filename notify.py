@@ -275,6 +275,12 @@ def start_daily_check(initial_delay=120):
                         nightly_self_check()
                     except Exception as e:
                         log.warning('SCHEDULED BACKUP: %s', e)
+                    try:
+                        # ночная оптимизация БД + отчёт (как проверка уведомлений)
+                        from night_optimize import run_night_optimize
+                        run_night_optimize()
+                    except Exception as e:
+                        log.warning('NIGHT OPTIMIZE: %s', e)
             except Exception as e:
                 log.warning('daily check ctx: %s', e)
             time.sleep(60 * 10)

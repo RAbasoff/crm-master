@@ -2609,3 +2609,43 @@ class MoeskroenLineVertex(db.Model):
     seq = db.Column(db.Integer, nullable=False, default=0)
     map_x = db.Column(db.Float, nullable=False)
     map_y = db.Column(db.Float, nullable=False)
+
+
+class UserCallPresence(db.Model):
+    """Онлайн-статус для WebRTC-звонков."""
+    __tablename__ = 'user_call_presence'
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False, unique=True, index=True)
+    last_seen = db.Column(db.DateTime, default=now_local, index=True)
+    in_call = db.Column(db.Boolean, default=False)
+    call_with = db.Column(db.Integer, nullable=True)
+    client = db.Column(db.String(20), default='web')  # web | mobile
+    user = db.relationship('User', backref=db.backref('call_presence', uselist=False))
+
+
+class CallSignal(db.Model):
+    """Сигналинг WebRTC (offer/answer/ICE/hangup) — в БД, т.к. воркеров несколько."""
+    __tablename__ = 'call_signal'
+    id = db.Column(db.Integer, primary_key=True)
+    call_id = db.Column(db.String(40), nullable=False, index=True)
+    from_user = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False, index=True)
+    to_user = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False, index=True)
+    kind = db.Column(db.String(20), nullable=False)  # offer|answer|ice|ring|accept|reject|hangup|busy
+    payload = db.Column(db.Text)  # JSON
+    created_at = db.Column(db.DateTime, default=now_local, index=True)
+    delivered_at = db.Column(db.DateTime, nullable=True)
+
+
+class CallLog(db.Model):
+    """История звонков."""
+    __tablename__ = 'call_log'
+    id = db.Column(db.Integer, primary_key=True)
+    call_id = db.Column(db.String(40), nullable=False, index=True)
+    from_user = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False, index=True)
+    to_user = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False, index=True)
+    kind = db.Column(db.String(20), default='audio')  # audio|video
+    status = db.Column(db.String(20), default='completed')  # completed|missed|rejected|failed|busy
+    started_at = db.Column(db.DateTime, default=now_local)
+    ended_at = db.Column(db.DateTime, nullable=True)
+    duration_sec = db.Column(db.Integer, default=0)
+    note = db.Column(db.Text)

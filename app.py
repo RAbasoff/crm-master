@@ -198,6 +198,8 @@ from blueprints.offline import bp as offline_bp, remember_mutation, find_mutatio
 app.register_blueprint(offline_bp)
 from blueprints.push import bp as push_api_bp
 app.register_blueprint(push_api_bp)
+from blueprints.calls import bp as calls_bp
+app.register_blueprint(calls_bp)
 
 csrf = CSRFProtect(app)
 try:

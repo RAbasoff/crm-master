@@ -1,0 +1,207 @@
+# -*- coding: utf-8 -*-
+"""
+calls.py — WebRTC-звонки между пользователями CRM (LAN + интернет).
+
+Сигналинг хранится в БД (call_signal), т.к. на PA несколько uWSGI-воркеров.
+Голос идёт напрямую peer-to-peer (WebRTC), сервер только сводит адреса.
+"""
+import json
+from datetime import datetime, timedelta
+
+from flask import Blueprint, request, render_template, jsonify
+from flask_login import login_required, current_user
+from flask_babel import gettext as _
+
+from models import db, User, UserCallPresence, CallSignal, CallLog, now_local
+from utils import resolve_user_id, safe_commit, safe_int, role_required
+
+bp = Blueprint('calls', __name__)
+
+
+def _uid():
+    return resolve_user_id() or getattr(current_user, 'id', None)
+
+
+def _touch_presence(user_id, in_call=None, call_with=None, client='web'):
+    row = UserCallPresence.query.filter_by(user_id=user_id).first()
+    if not row:
+        row = UserCallPresence(user_id=user_id)
+        db.session.add(row)
+    row.last_seen = now_local()
+    row.client = client or row.client or 'web'
+    if in_call is not None:
+        row.in_call = bool(in_call)
+        row.call_with = call_with
+    return row
+
+
+@bp.route('/calls')
+@login_required
+def calls_page():
+    """Страница звонков: онлайн, история, виджет вызова."""
+    return render_template('calls.html')
+
+
+@bp.route('/calls/api/users')
+@login_required
+def api_users():
+    """Список пользователей + онлайн-статус."""
+    me = _uid()
+    now = now_local()
+    online_rows = {
+        p.user_id: p for p in UserCallPresence.query.filter(
+            UserCallPresence.last_seen >= now - timedelta(seconds=45)
+        ).all()
+    }
+    out = []
+    for u in User.query.filter(User.is_active_user == True).order_by(User.display_name, User.username).all():
+        if u.id == me:
+            continue
+        pres = online_rows.get(u.id)
+        out.append({
+            'id': u.id,
+            'name': u.display_name or u.username,
+            'role': u.role,
+            'online': bool(pres),
+            'in_call': bool(pres and pres.in_call),
+            'call_with': pres.call_with if pres else None,
+            'last_seen': pres.last_seen.isoformat(timespec='seconds') if pres else None,
+        })
+    # история последних 30
+    history = []
+    try:
+        rows = (CallLog.query
+                .filter((CallLog.from_user == me) | (CallLog.to_user == me))
+                .order_by(CallLog.started_at.desc()).limit(30).all())
+        names = {u.id: (u.display_name or u.username) for u in User.query.all()}
+        for c in rows:
+            other = c.to_user if c.from_user == me else c.from_user
+            history.append({
+                'id': c.id,
+                'call_id': c.call_id,
+                'with': names.get(other, '?'),
+                'direction': 'out' if c.from_user == me else 'in',
+                'kind': c.kind,
+                'status': c.status,
+                'started_at': c.started_at.isoformat(timespec='seconds') if c.started_at else None,
+                'duration_sec': c.duration_sec or 0,
+            })
+    except Exception:
+        pass
+    return jsonify({'ok': True, 'users': out, 'history': history, 'me': me})
+
+
+@bp.route('/calls/api/heartbeat', methods=['POST'])
+@login_required
+def api_heartbeat():
+    """Пульс присутствия (раз в ~20с)."""
+    data = request.get_json(silent=True) or {}
+    me = _uid()
+    _touch_presence(me, in_call=data.get('in_call'), call_with=data.get('call_with'),
+                    client=data.get('client') or 'web')
+    if not safe_commit():
+        return jsonify({'ok': False}), 500
+    return jsonify({'ok': True, 'now': now_local().isoformat(timespec='seconds')})
+
+
+@bp.route('/calls/api/signal', methods=['POST'])
+@login_required
+def api_signal_send():
+    """Отправить сигнал (offer/answer/ice/ring/accept/reject/hangup/busy)."""
+    data = request.get_json(silent=True) or {}
+    me = _uid()
+    to_user = safe_int(data.get('to_user'))
+    kind = (data.get('kind') or '').strip()
+    call_id = (data.get('call_id') or '').strip()
+    if not to_user or kind not in ('offer', 'answer', 'ice', 'ring', 'accept', 'reject', 'hangup', 'busy'):
+        return jsonify({'ok': False, 'error': 'bad request'}), 400
+    if not call_id:
+        call_id = 'c%d_%d' % (me or 0, int(datetime.utcnow().timestamp() * 1000) % 10**9)
+    payload = data.get('payload')
+    if payload is not None and not isinstance(payload, str):
+        payload = json.dumps(payload, ensure_ascii=False)
+    sig = CallSignal(call_id=call_id, from_user=me, to_user=to_user, kind=kind, payload=payload)
+    db.session.add(sig)
+    # статус звонка в presence
+    if kind in ('offer', 'ring'):
+        _touch_presence(me, in_call=True, call_with=to_user)
+    elif kind == 'hangup':
+        _touch_presence(me, in_call=False, call_with=None)
+    if not safe_commit():
+        return jsonify({'ok': False}), 500
+    return jsonify({'ok': True, 'call_id': call_id, 'id': sig.id})
+
+
+@bp.route('/calls/api/signal')
+@login_required
+def api_signal_poll():
+    """Получить новые сигналы для текущего пользователя."""
+    me = _uid()
+    since = safe_int(request.args.get('since_id')) or 0
+    rows = (CallSignal.query
+            .filter(CallSignal.to_user == me, CallSignal.id > since)
+            .order_by(CallSignal.id.asc()).limit(50).all())
+    names = {u.id: (u.display_name or u.username) for u in User.query.all()}
+    out = []
+    for s in rows:
+        try:
+            payload = json.loads(s.payload) if s.payload else None
+        except Exception:
+            payload = s.payload
+        out.append({
+            'id': s.id,
+            'call_id': s.call_id,
+            'from_user': s.from_user,
+            'from_name': names.get(s.from_user, '?'),
+            'kind': s.kind,
+            'payload': payload,
+            'at': s.created_at.isoformat(timespec='seconds') if s.created_at else None,
+        })
+        s.delivered_at = now_local()
+    if rows:
+        safe_commit()
+    return jsonify({'ok': True, 'signals': out, 'now': now_local().isoformat(timespec='seconds')})
+
+
+@bp.route('/calls/api/log', methods=['POST'])
+@login_required
+def api_call_log():
+    """Записать завершённый/пропущенный звонок."""
+    data = request.get_json(silent=True) or {}
+    me = _uid()
+    other = safe_int(data.get('to_user') or data.get('from_user'))
+    call_id = (data.get('call_id') or '').strip() or ('c%d' % int(datetime.utcnow().timestamp()))
+    if not other:
+        return jsonify({'ok': False, 'error': 'no user'}), 400
+    status = (data.get('status') or 'completed').strip()
+    if status not in ('completed', 'missed', 'rejected', 'failed', 'busy'):
+        status = 'completed'
+    rec = CallLog(
+        call_id=call_id,
+        from_user=me if data.get('direction', 'out') == 'out' else other,
+        to_user=other if data.get('direction', 'out') == 'out' else me,
+        kind=(data.get('kind') or 'audio'),
+        status=status,
+        duration_sec=safe_int(data.get('duration_sec')) or 0,
+        ended_at=now_local(),
+    )
+    db.session.add(rec)
+    # сбросить in_call
+    _touch_presence(me, in_call=False, call_with=None)
+    if not safe_commit():
+        return jsonify({'ok': False}), 500
+    return jsonify({'ok': True, 'id': rec.id})
+
+
+@bp.route('/calls/api/cleanup', methods=['POST'])
+@login_required
+def api_cleanup():
+    """Удалить старые сигналы (держать таблицу чистой)."""
+    me = _uid()
+    if not current_user.has_role('admin'):
+        return jsonify({'ok': False}), 403
+    days = safe_int((request.get_json(silent=True) or {}).get('days')) or 2
+    cutoff = now_local() - timedelta(days=days)
+    n = CallSignal.query.filter(CallSignal.created_at < cutoff).delete()
+    safe_commit()
+    return jsonify({'ok': True, 'deleted': n})
