@@ -4,7 +4,7 @@
 Проект: D:\ИИ\CRM_Мастерская
 PA: https://rabasoff.pythonanywhere.com — всё задеплоено и проверено
 Локальный сервер: http://127.0.0.1:8080 — перезапущен и синхронизирован с PA
-Коммиты: 47ce0c1, d894151, 44defb1, 5561987
+Коммиты: 47ce0c1, d894151, 44defb1, 5561987, 487d525, 1ac7fef, 862eb40
 ================================================================================
 
 ЗАДАЧИ СЕССИИ
@@ -14,6 +14,8 @@ PA: https://rabasoff.pythonanywhere.com — всё задеплоено и пр�
 4. Проверить и исправить все ошибки расчёта часов в Maandplanning и PDF
 5. Добавить оплачиваемые часы (Betaald с учётом Ziek и Vakantie) и столбцы пауз
 6. Добавить переключатели оплаты больничного и отпуска в карточке работника
+7. Убрать блок баллонов из Maintenance checklists у станков, перевести страницу
+   станка на нидерландский и очистить флажки газа у ProSeal (PA)
 
 --------------------------------------------------------------------------------
 1. ПРИЧИНЫ СЛЕТА ГРАФИКА И ВОССТАНОВЛЕНИЕ (PA И ЛОКАЛЬНЫЙ :8080)
@@ -114,7 +116,46 @@ _hours_summary и PDF):
 - Локальный :8080 перезапущен, sw.js = promaster-v15, /workers и /login — 200 OK.
 
 --------------------------------------------------------------------------------
-6. ОТКРЫТЫЕ ВОПРОСЫ / НАПОМИНАНИЯ
+6. УДАЛЕНИЕ БЛОКА БАЛЛОНОВ ИЗ ЧЕК-ЛИСТОВ ТО, NL-ПЕРЕВОД, PROSEAL (862eb40)
+--------------------------------------------------------------------------------
+СИМПТОМ
+- На карточке станка ProSeal (PA, id=33) в блоке «✅ Maintenance checklists»
+  отображалась плашка «🧪 Gas cylinders — installation side» с общими для всего
+  завода баллонами N₂ (57910720 / 57742579) и CO₂ (54598181 / 54601346) на
+  английском языке.
+
+ПРИЧИНА
+- В blueprints/machines/crud.py:154-165 и templates/machine_detail.html:152-174
+  при наличии флагов gas_nitrogen / gas_co2 у станка в чек-листы ТО подтягивались
+  общие установленные баллоны (без привязки к конкретному станку).
+- В PA БД у ProSeal (id=33) стояли gas_nitrogen=1 и gas_co2=1 (при пустых
+  расходах nitrogen_usage_m3h / co2_usage_m3h, тогда как локально 0/0).
+- В translations/nl/LC_MESSAGES/messages.po отсутствовали 8 строк страницы
+  станка (Maintenance checklists, Auto-inserted into TWO..., No items и др.).
+
+ФИКС
+- blueprints/machines/crud.py, templates/machine_detail.html: полностью удалён
+  блок «Gas cylinders — installation side» из Maintenance checklists у всех станков.
+- translations/nl/LC_MESSAGES/messages.po + messages.mo (пересобран через Babel):
+  добавлены нидерландские переводы (Maintenance checklists → Onderhoudschecklists,
+  Auto-inserted into TWO... → Wordt automatisch toegevoegd aan TWO..., No items →
+  Geen punten, Not installed → Niet geïnstalleerd, Saved acts → Opgeslagen akten,
+  Water → Water, In use → In gebruik, Gas cylinders — installation side → Gasflessen —
+  installatiezijde).
+- PA БД: у ProSeal (id=33) выставлено gas_nitrogen=0, gas_co2=0 (запись в audit_log;
+  бэкап PA перед деплоем: backups/werkplaats_20261223_2113_predeploy.db).
+- У CAVECO - 1 (id=39, расход 1.5/0.7 m³/u) и Vriestoennel (id=68, gas_nitrogen=1)
+  флажки оставлены без изменений до уточнения владельца.
+
+ТЕСТ И КОММИТ
+- Локально: GET /machines/33 → 200 OK, блока баллонов нет, Onderhoudschecklists NL.
+- PA: задеплоен и запушен 862eb40, /machines/33 (ProSeal), /machines/39 (CAVECO - 1),
+  /machines/68 (Vriestoennel) → 200 OK, has_gas_to_block=False, has_en_checklists=False,
+  has_nl_checklists=True; https://rabasoff.pythonanywhere.com/login → 200 OK.
+- Локальный :8080 перезапущен (PID 34372), /login → 200 OK, дерево git чистое.
+
+--------------------------------------------------------------------------------
+7. ОТКРЫТЫЕ ВОПРОСЫ / НАПОМИНАНИЯ
 --------------------------------------------------------------------------------
 - Ярлык на ПК «ProMaster CRM - TechnicheDienst.lnk» по-прежнему открывает локальный
   http://127.0.0.1:8080 (отдельная локальная БД). Обе базы синхронизированы, но при
@@ -122,9 +163,10 @@ _hours_summary и PDF):
   решить переключить ярлык напрямую на https://rabasoff.pythonanywhere.com.
 - Владелец планирует сам выставить переключатели «Ziekte betalen» / «Vakantie betalen»
   по каждому работнику в разделе Werknemers → Bewerken.
+- У Vriestoennel (PA, id=68) остался флажок gas_nitrogen=1 — уточнить у владельца,
+  нужно ли его также отключить.
 - Версия программы осталась 2.20.11.01 (следующий плановый релиз через release.py
   можно провести по команде владельца).
-- Переход в проект D:\ИИ\cnc-belgium (по команде владельца).
 
 ================================================================================
 Сессия сохранена.
