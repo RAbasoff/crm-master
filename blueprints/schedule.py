@@ -839,17 +839,17 @@ def schedule_monthly():
                 'text': f"Voor monteur '{worker_names.get(u.id) or u.display_name or u.username}' ontbreekt een actief werkrooster (WorkSchedule).",
             })
     active_uids = {u.id for u in all_users}
-    orphan_uids = sorted({s.user_id for s in shifts if s.user_id not in active_uids})
+    orphan_uids = []
+    for ouid in sorted({s.user_id for s in shifts if s.user_id not in active_uids}):
+        ou = User.query.get(ouid)
+        if ou and ou.role in ('admin', 'director'):
+            continue
+        orphan_uids.append((ou.display_name or ou.username) if ou else f'#{ouid}')
     if orphan_uids and not filter_user:
-        orphan_names = []
-        for ouid in orphan_uids:
-            ou = User.query.get(ouid)
-            orphan_names.append((ou.display_name or ou.username) if ou else f'#{ouid}')
         schedule_warnings.append({
             'kind': 'orphan_shifts',
-            'uids': orphan_uids,
-            'name': ', '.join(orphan_names),
-            'text': f"Deze maand ({month:02d}-{year}) bevat ingeplande shifts voor gebruiker(s) buiten de actieve monteurslijst: {', '.join(orphan_names)}.",
+            'name': ', '.join(orphan_uids),
+            'text': f"Deze maand ({month:02d}-{year}) bevat ingeplande shifts voor gebruiker(s) buiten de actieve monteurslijst: {', '.join(orphan_uids)}.",
         })
 
     # Get Belgian holidays
