@@ -149,29 +149,6 @@
     <h2>✅ {{ _('Maintenance checklists') }}</h2>
     <p style="font-size:12px;color:#888;margin-bottom:10px">{{ _('Auto-inserted into TWO when TO is scheduled. Collapsed on screen — full on print.') }}</p>
 
-    {% set _has_gas_cyls = (gas_installed.nitrogen or gas_installed.co2) %}
-    {% if machine.gas_nitrogen or machine.gas_co2 or _has_gas_cyls %}
-    <div style="margin-bottom:12px;padding:10px 12px;background:#eaf3ff;border:1px solid #b3d4f5;border-radius:8px;font-size:12px">
-        <div style="font-weight:700;margin-bottom:6px">🧪 {{ _('Gas cylinders — installation side') }}</div>
-        {% for gt, label, color in [('nitrogen', 'N₂', '#1a5fa8'), ('co2', 'CO₂', '#b03a2e')] %}
-        {% set rows = (gas_installed or {}).get(gt) or [] %}
-        <div style="margin-bottom:4px">
-            <b style="color:{{ color }}">{{ label }}</b>
-            {% if rows %}
-                {% for c in rows %}
-                <span style="display:inline-block;margin:2px 6px 2px 0;padding:2px 8px;background:white;border:1px solid #cfe3f7;border-radius:99px">
-                    {% if c.side == 'left' %}⬅ {{ _('Left') }}{% elif c.side == 'right' %}➡ {{ _('Right') }}{% else %}—{% endif %}
-                    · <b style="font-family:monospace">{{ c.cylinder_number }}</b>
-                    · {{ _('In use') if c.status == 'in_use' else _('Full') }}
-                </span>
-                {% endfor %}
-            {% else %}
-                <span style="color:#888">{{ _('Not installed') }}</span>
-            {% endif %}
-        </div>
-        {% endfor %}
-    </div>
-    {% endif %}
     {% for key, title in (to_periods or {}).items() %}
     {% set items = (checklist_by_period or {}).get(key) or [] %}
     <details class="to-chk" style="border:1px solid #e8ecf1;border-radius:8px;margin-bottom:8px;overflow:hidden">

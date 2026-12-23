@@ -8472,3 +8472,27 @@ msgstr "Machinelijst is nog niet geladen"
 
 msgid "Replace machines placed from the catalog"
 msgstr "Machines uit de catalogus vervangen"
+
+msgid "Maintenance checklists"
+msgstr "Onderhoudschecklists"
+
+msgid "Auto-inserted into TWO when TO is scheduled. Collapsed on screen — full on print."
+msgstr "Wordt automatisch toegevoegd aan TWO bij het plannen van onderhoud. Ingeklapt op scherm — volledig bij afdrukken."
+
+msgid "No items"
+msgstr "Geen punten"
+
+msgid "Gas cylinders — installation side"
+msgstr "Gasflessen — installatiezijde"
+
+msgid "Not installed"
+msgstr "Niet geïnstalleerd"
+
+msgid "Saved acts"
+msgstr "Opgeslagen akten"
+
+msgid "Water"
+msgstr "Water"
+
+msgid "In use"
+msgstr "In gebruik"
