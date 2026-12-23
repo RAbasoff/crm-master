@@ -89,6 +89,12 @@ def _fmt_hours_filter(val):
     return _fmt_hours(val)
 
 
+@app.template_filter('fmt_minutes')
+def _fmt_minutes_filter(val):
+    from blueprints.schedule import _fmt_minutes
+    return _fmt_minutes(val)
+
+
 @app.template_filter('workers_for_user')
 def _workers_for_user(workers, user=None):
     """Имена механиков: своё имя первым, напарник через / (Iqbal/Aristidis)."""
