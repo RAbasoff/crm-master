@@ -743,6 +743,8 @@ class Monteur(db.Model):
     hire_date = db.Column(db.Date)
     fire_date = db.Column(db.Date)
     actief = db.Column(db.Boolean, default=True)
+    sick_paid = db.Column(db.Boolean, default=True, nullable=False)
+    vacation_paid = db.Column(db.Boolean, default=True, nullable=False)
     user_id = db.Column(db.Integer, db.ForeignKey('user.id'))
     group_id = db.Column(db.Integer, db.ForeignKey('responsible_group.id'))
     opdrachten = db.relationship('Opdracht', backref='monteur', lazy=True)

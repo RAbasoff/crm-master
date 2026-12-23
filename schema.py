@@ -1004,6 +1004,8 @@ def ensure_schema():
         ("client.force_change_password", "ALTER TABLE client ADD COLUMN force_change_password BOOLEAN DEFAULT 0"),
         ("worker.hire_date", "ALTER TABLE worker ADD COLUMN hire_date DATE"),
         ("worker.fire_date", "ALTER TABLE worker ADD COLUMN fire_date DATE"),
+        ("worker.sick_paid", "ALTER TABLE worker ADD COLUMN sick_paid BOOLEAN DEFAULT 1"),
+        ("worker.vacation_paid", "ALTER TABLE worker ADD COLUMN vacation_paid BOOLEAN DEFAULT 1"),
         ("gas_cylinder.barcode", "ALTER TABLE gas_cylinder ADD COLUMN barcode VARCHAR(100)"),
         ("machine_part.next_replacement", "ALTER TABLE machine_part ADD COLUMN next_replacement DATE"),
         ("machine_part.next_maintenance", "ALTER TABLE machine_part ADD COLUMN next_maintenance DATE"),

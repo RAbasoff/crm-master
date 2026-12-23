@@ -60,7 +60,7 @@
     </span>
     <span style="display:inline-flex;align-items:center;gap:4px">
         <span style="display:inline-block;width:22px;height:18px;border-radius:4px;background:#bdc3c7;color:#2c3e50;font-size:9px;font-weight:800;line-height:18px;text-align:center">⬜</span>
-        <span style="color:#555">{{ _('Empty') }} — {{ _('no work day') }}</span>
+        <span style="color:#555">Leeg — geen werkdag</span>
     </span>
     <span style="color:#888">{{ _('Click to select') }} → {{ _('assign below') }}</span>
     <a href="/schedule/shifts" style="color:#3498db;font-weight:600">⚙ {{ _('Shift templates') }}</a>
@@ -86,7 +86,7 @@
 {% if schedule_warnings %}
 <div id="noPrint" style="background:#fff3cd;border:1px solid #ffeeba;border-left:4px solid #f39c12;border-radius:6px;padding:8px 12px;margin-bottom:8px;font-size:12px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
     <div>
-        <strong style="color:#856404">⚠ {{ _('Schedule check') }} ({{ schedule_warnings|length }}):</strong>
+        <strong style="color:#856404">⚠ Roostercontrole ({{ schedule_warnings|length }}):</strong>
         <ul style="margin:4px 0 0 18px;padding:0;color:#664d03">
             {% for w in schedule_warnings %}
             <li>{{ w.text }}</li>
@@ -96,16 +96,16 @@
     <form method="POST" action="/schedule/repair" style="margin:0">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <input type="hidden" name="next" value="/schedule/monthly?year={{ year }}&month={{ month }}{% if filter_user %}&user={{ filter_user }}{% endif %}">
-        <button type="submit" class="btn btn-sm" style="background:#27ae60;color:white;padding:6px 12px;font-weight:700">🔧 {{ _('Repair & lock schedule') }}</button>
+        <button type="submit" class="btn btn-sm" style="background:#27ae60;color:white;padding:6px 12px;font-weight:700">🔧 Rooster herstellen &amp; vastzetten</button>
     </form>
 </div>
 {% else %}
 <div id="noPrint" style="background:#eafaf1;border:1px solid #c3e6cb;border-left:4px solid #27ae60;border-radius:6px;padding:5px 10px;margin-bottom:8px;font-size:11px;color:#1e7e34;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px">
-    <span>🛡 {{ _('Schedule protected: all active mechanics have a linked login and active work schedule.') }}</span>
+    <span>🛡 Rooster beveiligd: alle actieve monteurs hebben een gekoppelde login en actief werkrooster.</span>
     <form method="POST" action="/schedule/repair" style="margin:0">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <input type="hidden" name="next" value="/schedule/monthly?year={{ year }}&month={{ month }}{% if filter_user %}&user={{ filter_user }}{% endif %}">
-        <button type="submit" style="background:transparent;border:1px solid #27ae60;color:#1e7e34;border-radius:4px;padding:2px 8px;font-size:10px;cursor:pointer">🔄 {{ _('Verify') }}</button>
+        <button type="submit" style="background:transparent;border:1px solid #27ae60;color:#1e7e34;border-radius:4px;padding:2px 8px;font-size:10px;cursor:pointer">🔄 Controleer</button>
     </form>
 </div>
 {% endif %}
@@ -189,9 +189,20 @@
                     </th>
                     {% endfor %}
                     {% for a in hours_summary.absence_defs %}
-                    <th style="text-align:center;padding:5px 6px;border-bottom:2px solid #2c3e50;background:{{ a.color }};color:white;font-size:10px;min-width:52px" title="{{ a.name }}">{{ a.name }}</th>
+                    <th style="text-align:center;padding:5px 6px;border-bottom:2px solid #2c3e50;background:{{ a.color }};color:white;font-size:10px;min-width:{{ 66 if a.code == 'dayoff' else 62 }}px" title="{% if a.paid %}{{ a.name }} (betaalde uren){% else %}{{ a.name }} (dagen){% endif %}">
+                        {{ a.name }}
+                        {% if a.paid %}<br><span style="font-size:8px;opacity:.9">betaald</span>{% endif %}
+                    </th>
                     {% endfor %}
-                    <th style="text-align:center;padding:5px 8px;border-bottom:2px solid #2c3e50;background:#2c3e50;color:white;font-size:10px">{{ _('Total') }}</th>
+                    <th style="text-align:center;padding:5px 8px;border-bottom:2px solid #2c3e50;background:#2c3e50;color:white;font-size:10px;min-width:74px">
+                        Gewerkt<br><span style="font-size:8px;opacity:.85">uren (dagen)</span>
+                    </th>
+                    <th style="text-align:center;padding:5px 8px;border-bottom:2px solid #2c3e50;background:#16a085;color:white;font-size:10px;min-width:74px" title="Betaalde uren inclusief ziekte en vakantie">
+                        Betaald<br><span style="font-size:8px;opacity:.9">incl. ziek &amp; vak.</span>
+                    </th>
+                    <th style="text-align:center;padding:5px 8px;border-bottom:2px solid #2c3e50;background:#34495e;color:white;font-size:10px;min-width:86px" title="Totale pauzetijd en aantal pauzes">
+                        Pauzes<br><span style="font-size:8px;opacity:.9">tijd (aantal)</span>
+                    </th>
                 </tr>
             </thead>
             <tbody>
@@ -207,12 +218,36 @@
                     {% endfor %}
                     {% for a in hours_summary.absence_defs %}
                     {% set ad = r.absence_by.get(a.code, 0) %}
-                    <td style="padding:5px 6px;border-bottom:1px solid #eee;text-align:center;{% if ad %}background:{{ a.color }}22;font-weight:700;color:{{ a.color }}{% else %}color:#bbb{% endif %}">
-                        {% if ad %}{{ ad }}{% else %}·{% endif %}
+                    {% set ah = r.absence_hours_by.get(a.code, 0) %}
+                    {% set w_paid = r.sick_paid if a.code == 'sick' else (r.vacation_paid if a.code == 'vacation' else false) %}
+                    <td style="padding:5px 6px;border-bottom:1px solid #eee;text-align:center;{% if a.paid and (not w_paid) and ad %}background:#f4f6f7;font-weight:600;color:#7f8c8d{% elif a.paid and (ah or ad) %}background:{{ a.color }}22;font-weight:700;color:{{ a.color }}{% elif (not a.paid) and ad %}background:{{ a.color }}22;font-weight:700;color:{{ a.color }}{% else %}color:#bbb{% endif %}"
+                        title="{% if a.paid and (not w_paid) %}{{ a.name }}: {{ ad }} dag(en) (onbetaald){% elif a.paid %}{{ a.name }}: {{ ah|fmt_hours }}u betaald ({{ ad }} dagen){% else %}{{ a.name }}: {{ ad }} dagen{% endif %}">
+                        {% if a.paid %}
+                            {% if not w_paid %}
+                                {% if ad %}0.0<span style="font-size:9px;opacity:.8"> ({{ ad }})</span>{% else %}·{% endif %}
+                            {% elif ah or ad %}
+                                {{ ah|fmt_hours }}<span style="font-size:9px;opacity:.75"> ({{ ad }})</span>
+                            {% else %}·{% endif %}
+                        {% else %}
+                            {% if ad %}{{ ad }}{% else %}·{% endif %}
+                        {% endif %}
                     </td>
                     {% endfor %}
-                    <td style="padding:5px 8px;border-bottom:1px solid #eee;text-align:center;font-weight:800;background:#f8f9fa">
+                    <td style="padding:5px 8px;border-bottom:1px solid #eee;text-align:center;font-weight:700;background:#f8f9fa">
                         {{ r.total_hours|fmt_hours }}<span style="font-size:9px;opacity:.75"> ({{ r.total_days }})</span>
+                    </td>
+                    <td style="padding:5px 8px;border-bottom:1px solid #eee;text-align:center;font-weight:800;background:#e8f8f5;color:#0e6655"
+                        title="Gewerkt {{ r.total_hours|fmt_hours }}u + Ziek {{ r.absence_hours_by.get('sick', 0)|fmt_hours }}u + Vakantie {{ r.absence_hours_by.get('vacation', 0)|fmt_hours }}u">
+                        {{ r.paid_hours|fmt_hours }}u
+                        {% if r.absence_paid_hours > 0 %}<span style="font-size:9px;font-weight:600;opacity:.8">(+{{ r.absence_paid_hours|fmt_hours }})</span>{% endif %}
+                    </td>
+                    <td style="padding:5px 8px;border-bottom:1px solid #eee;text-align:center;font-weight:700;background:#f4f6f9;color:#2c3e50;white-space:nowrap"
+                        title="Totaal: {{ r.break_minutes_total }} minuten ({{ r.break_count }} pauzes)">
+                        {% if r.break_count > 0 or r.break_minutes_total > 0 %}
+                            {{ r.break_label }}<span style="font-size:9px;opacity:.8"> ({{ r.break_count }}×)</span>
+                        {% else %}
+                            ·
+                        {% endif %}
                     </td>
                 </tr>
                 {% endfor %}
@@ -227,19 +262,30 @@
                     {% endfor %}
                     {% for a in hours_summary.absence_defs %}
                     {% set ad = hours_summary.totals_absence.get(a.code, 0) %}
+                    {% set ah = hours_summary.totals_absence_hours.get(a.code, 0) %}
                     <td style="padding:6px 6px;border-top:2px solid #2c3e50;text-align:center;font-weight:800;background:{{ a.color }}33;color:{{ a.color }}">
-                        {% if ad %}{{ ad }}{% else %}·{% endif %}
+                        {% if a.paid %}
+                            {% if ah or ad %}{{ ah|fmt_hours }}<span style="font-size:9px;opacity:.75"> ({{ ad }})</span>{% else %}·{% endif %}
+                        {% else %}
+                            {% if ad %}{{ ad }}{% else %}·{% endif %}
+                        {% endif %}
                     </td>
                     {% endfor %}
-                    <td style="padding:6px 8px;border-top:2px solid #2c3e50;text-align:center;font-weight:800;background:#2c3e50;color:white">
-                        {{ hours_summary.grand_hours|fmt_hours }}<span style="font-size:9px;opacity:.85"> ({{ hours_summary.grand_days }})</span>
+                    <td style="padding:6px 8px;border-top:2px solid #2c3e50;text-align:center;font-weight:800;background:#eef1f4">
+                        {{ hours_summary.grand_hours|fmt_hours }}<span style="font-size:9px;opacity:.75"> ({{ hours_summary.grand_days }})</span>
+                    </td>
+                    <td style="padding:6px 8px;border-top:2px solid #2c3e50;text-align:center;font-weight:800;background:#16a085;color:white">
+                        {{ hours_summary.grand_paid_hours|fmt_hours }}u
+                    </td>
+                    <td style="padding:6px 8px;border-top:2px solid #2c3e50;text-align:center;font-weight:800;background:#34495e;color:white;white-space:nowrap">
+                        {{ hours_summary.grand_break_label }}<span style="font-size:9px;opacity:.9"> ({{ hours_summary.grand_break_count }}×)</span>
                     </td>
                 </tr>
             </tbody>
         </table>
     </div>
     <div style="margin-top:6px;font-size:10px;color:#888">
-        {{ _('Hours = shift end − start − break') }} · ({{ _('days') }}) · {{ _('absences counted as days, no hours') }} · {{ _('Belgian public holidays excluded unless explicitly assigned') }}
+        Uren = einde − start − pauze · Betaald = gewerkte uren + betaalde ziekte-/vakantiedagen (instelbaar bij elke medewerker onder Werknemers) · Pauzes = totale pauzetijd (aantal) · Belgische feestdagen uitgesloten tenzij expliciet ingepland.
     </div>
 </div>
 {% endif %}

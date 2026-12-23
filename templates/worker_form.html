@@ -41,9 +41,23 @@
             </select>
             <small style="color:#888;font-size:12px">{{ _('Assign worker to a responsible group') }}</small>
         </div>
-        {% if worker %}
-        <div class="form-group"><label><input type="checkbox" name="actief" {% if worker.actief %}checked{% endif %}> {{ _('Active') }}</label></div>
-        {% endif %}
+        <div class="form-group" style="display:flex;gap:20px;flex-wrap:wrap;margin-top:8px">
+            {% if worker %}
+            <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer">
+                <input type="checkbox" name="actief" {% if worker.actief %}checked{% endif %}> {{ _('Active') }}
+            </label>
+            {% endif %}
+            <input type="hidden" name="sick_paid_present" value="1">
+            <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer" title="Betaalde uren toekennen bij ziekte (Ziek)">
+                <input type="checkbox" name="sick_paid" {% if (not worker) or (worker.sick_paid is none) or worker.sick_paid %}checked{% endif %}>
+                Ziekte betalen <span style="color:#888;font-size:12px">(doorbetaling bij ziekte)</span>
+            </label>
+            <input type="hidden" name="vacation_paid_present" value="1">
+            <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer" title="Betaalde uren toekennen bij vakantie (Vakantie)">
+                <input type="checkbox" name="vacation_paid" {% if (not worker) or (worker.vacation_paid is none) or worker.vacation_paid %}checked{% endif %}>
+                Vakantie betalen <span style="color:#888;font-size:12px">(doorbetaling bij vakantie)</span>
+            </label>
+        </div>
         <button type="submit" class="btn btn-primary">{{ _('Save') }}</button>
         <a href="/workers" class="btn" style="background:#eee">{{ _('Cancel') }}</a>
         {% if worker and current_user.has_role('admin') %}

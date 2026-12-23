@@ -22,7 +22,17 @@
             <td>{% if w.resp_group %}{{ w.resp_group.name }}{% else %}—{% endif %}</td>
             <td>€{{ "%.0f"|format(w.tarief_per_uur) }}/h</td>
             <td>{{ w.opdrachten|length }}</td>
-            <td>{% if w.actief %}<span class="badge badge-gereed">{{ _('Active') }}</span>{% else %}<span class="badge badge-geannuleerd">{{ _('Inactive') }}</span>{% endif %}</td>
+            <td>
+                {% if w.actief %}<span class="badge badge-gereed">{{ _('Active') }}</span>{% else %}<span class="badge badge-geannuleerd">{{ _('Inactive') }}</span>{% endif %}
+                <div style="margin-top:3px;display:flex;gap:3px;flex-wrap:wrap">
+                    {% if w.sick_paid is sameas false %}
+                    <span style="font-size:10px;padding:1px 5px;border-radius:4px;background:#fdecea;color:#c0392b;font-weight:600" title="Ziekte wordt niet doorbetaald">Ziek onbetaald</span>
+                    {% endif %}
+                    {% if w.vacation_paid is sameas false %}
+                    <span style="font-size:10px;padding:1px 5px;border-radius:4px;background:#f4ecf7;color:#8e44ad;font-weight:600" title="Vakantie wordt niet doorbetaald">Vak. onbetaald</span>
+                    {% endif %}
+                </div>
+            </td>
             <td>
                 <div style="display:flex;gap:4px">
                     {% if is_admin %}<a href="/workers/{{ w.id }}/edit" class="btn btn-sm btn-primary">{{ _('Edit') }}</a>{% endif %}

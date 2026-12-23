@@ -53,6 +53,8 @@ def worker_new():
                     tarief_per_uur=safe_float(request.form.get('tarief_per_uur'), 0),
                     hire_date=(d := safe_date(request.form.get('hire_date'))) and d.date() or None,
                     fire_date=(d := safe_date(request.form.get('fire_date'))) and d.date() or None,
+                    sick_paid=('sick_paid' in request.form) if 'sick_paid_present' in request.form else True,
+                    vacation_paid=('vacation_paid' in request.form) if 'vacation_paid_present' in request.form else True,
                     user_id=safe_int(request.form.get('user_id')) or None,
                     group_id=safe_int(request.form.get('group_id')) or None)
         db.session.add(w)
@@ -79,6 +81,10 @@ def worker_edit(worker_id):
         w.hire_date = (d := safe_date(request.form.get('hire_date'))) and d.date() or w.hire_date
         w.fire_date = (d := safe_date(request.form.get('fire_date'))) and d.date() or None
         w.actief = 'actief' in request.form
+        if 'sick_paid_present' in request.form:
+            w.sick_paid = 'sick_paid' in request.form
+        if 'vacation_paid_present' in request.form:
+            w.vacation_paid = 'vacation_paid' in request.form
         if w.actief and w.fire_date and w.fire_date < datetime.today().date():
             w.fire_date = None
         w.user_id = safe_int(request.form.get('user_id')) or None
