@@ -83,6 +83,12 @@ app = Flask(__name__)
 # на страницу раньше ждал лишний круг запроса)
 app.url_map.strict_slashes = False
 
+@app.template_filter('fmt_hours')
+def _fmt_hours_filter(val):
+    from blueprints.schedule import _fmt_hours
+    return _fmt_hours(val)
+
+
 @app.template_filter('workers_for_user')
 def _workers_for_user(workers, user=None):
     """Имена механиков: своё имя первым, напарник через / (Iqbal/Aristidis)."""

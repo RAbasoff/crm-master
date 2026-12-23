@@ -78,7 +78,7 @@
             </td>
             <td><input type="time" name="shift_start" value="{{ s.shift_start }}" style="padding:4px;border:1px solid #ddd;border-radius:6px;font-size:12px"></td>
             <td><input type="time" name="shift_end" value="{{ s.shift_end }}" style="padding:4px;border:1px solid #ddd;border-radius:6px;font-size:12px"></td>
-            <td><input type="number" name="break_minutes" value="{{ s.break_minutes or 60 }}" min="0" style="width:70px;padding:4px;border:1px solid #ddd;border-radius:6px;font-size:12px"></td>
+            <td><input type="number" name="break_minutes" value="{{ 60 if s.break_minutes is none else s.break_minutes }}" min="0" style="width:70px;padding:4px;border:1px solid #ddd;border-radius:6px;font-size:12px"></td>
             <td>
                 {% for d, dn in [(1,'Mon'),(2,'Tue'),(3,'Wed'),(4,'Thu'),(5,'Fri'),(6,'Sat'),(7,'Sun')] %}
                 <label style="font-size:10px;margin-right:2px"><input type="checkbox" name="work_days" value="{{ d }}" {% if d|string in (s.work_days or '').split(',') %}checked{% endif %} style="width:12px;height:12px"> {{ dn }}</label>

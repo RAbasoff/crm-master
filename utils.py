@@ -170,13 +170,14 @@ def ensure_builtin_shift_definitions():
 def _snap_shift_def(row):
     """Plain-value snapshot of ShiftDefinition (safe to cache across requests)."""
     from types import SimpleNamespace
+    bm = getattr(row, 'break_minutes', None)
     return SimpleNamespace(
         id=getattr(row, 'id', None),
         code=row.code,
         name=row.name,
         start=row.start,
         end=row.end,
-        break_minutes=int(row.break_minutes or 60),
+        break_minutes=60 if bm is None else int(bm),
         color=row.color or '#27ae60',
         sort_order=int(getattr(row, 'sort_order', 100) or 100),
         is_builtin=bool(getattr(row, 'is_builtin', False)),
@@ -298,7 +299,7 @@ def get_shift_definition(code):
             name=BUILTIN_SHIFT_NAMES.get(code, code),
             start=p['start'],
             end=p['end'],
-            break_minutes=p['break_minutes'],
+            break_minutes=int(p['break_minutes']),
             color=BUILTIN_SHIFT_COLORS.get(code, '#27ae60'),
             sort_order=100,
             is_builtin=True,
@@ -385,16 +386,28 @@ def get_effective_shift(user_id, date):
     return _effective_shift_from(shift, user_id, date, get_active_schedule(user_id))
 
 
-def _effective_shift_from(shift, user_id, date, sched):
+def _effective_shift_from(shift, user_id, date, sched, is_holiday=False, hire=None, fire=None):
     """То же, что get_effective_shift, но с уже загруженными объектами."""
-    if shift and shift.shift_type in OFF_SHIFT_TYPES:
+    if shift and (shift.shift_type in OFF_SHIFT_TYPES or shift.shift_type == 'empty'):
         return None
-    code = None
-    source = None
     if shift and is_working_shift_type(shift.shift_type):
         code = shift.shift_type
         source = 'mark'
     else:
+        # Для ротации проверяем даты приёма/увольнения и праздник
+        if is_holiday:
+            return None
+        if hire and date and date < hire:
+            return None
+        if fire and date and date > fire:
+            return None
+        if sched and date is not None:
+            try:
+                wdays = [int(x) for x in str(sched.work_days or '1,2,3,4,5').split(',') if x.strip().isdigit()]
+            except ValueError:
+                wdays = [1, 2, 3, 4, 5]
+            if (date.weekday() + 1) not in wdays:
+                return None
         code = _rotation_code_from(sched, date)
         if code and is_working_shift_type(code):
             source = 'rotation'
@@ -405,12 +418,13 @@ def _effective_shift_from(shift, user_id, date, sched):
     sdef = get_shift_definition(code)
     if not sdef:
         return None
+    bm = getattr(sdef, 'break_minutes', None)
     return {
         'code': code,
         'name': sdef.name,
         'start': sdef.start,
         'end': sdef.end,
-        'break_minutes': sdef.break_minutes or 60,
+        'break_minutes': 60 if bm is None else int(bm),
         'color': sdef.color or '#27ae60',
         'source': source,
     }
@@ -427,28 +441,27 @@ def _rotation_code_from(sched, date):
     return None
 
 
-def get_effective_shifts_bulk(user_ids, days, shift_map, user_schedules):
+def get_effective_shifts_bulk(user_ids, days, shift_map, user_schedules,
+                              holidays=None, worker_dates=None):
     """Пакетный расчёт effective-смен — без N+1 на (user × day).
 
-    shift_map: {(user_id, date): WeekendShift} — уже загруженные отметки.
-    user_schedules: {user_id: WorkSchedule} — уже загруженные графики.
-    Возвращает {(user_id, date): dict} только там, где смена определена.
+    Приоритет: WeekendShift (включая off/sick/dayoff/vacation/empty) > ротация (в work_days, не в праздник).
     """
-    defs = {}
-    try:
-        for sdef in list_shift_definitions() or []:
-            code = getattr(sdef, 'code', None)
-            if code:
-                defs[code] = sdef
-    except Exception:
-        pass
+    hols = holidays or {}
+    wdates = worker_dates or {}
     out = {}
     for uid in user_ids:
         sched = user_schedules.get(uid)
+        hire, fire = wdates.get(uid, (None, None))
         for d in days:
-            date = d['date'] if isinstance(d, dict) else d
+            if isinstance(d, dict):
+                date = d['date']
+                is_hol = bool(d.get('is_holiday') or date in hols)
+            else:
+                date = d
+                is_hol = date in hols
             shift = shift_map.get((uid, date))
-            eff = _effective_shift_from(shift, uid, date, sched)
+            eff = _effective_shift_from(shift, uid, date, sched, is_holiday=is_hol, hire=hire, fire=fire)
             if eff:
                 out[(uid, date)] = eff
     return out
@@ -461,9 +474,19 @@ def is_work_date(user_id, date):
     (early/day/late, свои смены, ранее full/morning/afternoon) —
     назначает начальник ТС / админ.
     """
+    from models import Vacation
     shift = get_day_shift(user_id, date)
-    if shift and shift.shift_type in OFF_SHIFT_TYPES:
+    if shift and (shift.shift_type in OFF_SHIFT_TYPES or shift.shift_type == 'empty'):
         return False
+    if not shift:
+        vac = Vacation.query.filter(
+            Vacation.user_id == user_id,
+            Vacation.status == 'approved',
+            Vacation.date_from <= date,
+            Vacation.date_to >= date,
+        ).first()
+        if vac:
+            return False
     if shift and is_working_shift_type(shift.shift_type):
         return True
 
@@ -490,8 +513,8 @@ def get_work_hours(user_id, date=None):
         return None
     shift = get_day_shift(user_id, date)
     schedule = get_active_schedule(user_id)
-    default_start = _parse_hhmm('08:00', now_local().replace(hour=8, minute=0).time())
-    default_end = _parse_hhmm('17:00', now_local().replace(hour=17, minute=0).time())
+    default_start = _parse_hhmm('09:00', now_local().replace(hour=9, minute=0).time())
+    default_end = _parse_hhmm('18:00', now_local().replace(hour=18, minute=0).time())
     if shift:
         sdef = get_shift_definition(shift.shift_type)
         if sdef is not None:
@@ -1089,12 +1112,14 @@ def get_easter(year):
 
 
 def get_belgian_holidays(year):
-    """Return dict of {date: name} for Belgian public holidays."""
+    """Return dict of {date: name} for Belgian statutory public holidays.
+
+    Note: Goede Vrijdag (Good Friday) is NOT a statutory public holiday in Belgium.
+    """
     holidays = {}
     for (m, d), name in BELGIAN_HOLIDAYS_FIXED.items():
         holidays[datetime(year, m, d).date()] = name
     easter = get_easter(year)
-    holidays[easter - timedelta(days=2)] = "Goede Vrijdag / Vendredi saint"
     holidays[easter] = "Pasen / Pâques"
     holidays[easter + timedelta(days=1)] = "Paasmaandag / Lundi de Pâques"
     holidays[easter + timedelta(days=39)] = "Hemelvaart / Ascension"

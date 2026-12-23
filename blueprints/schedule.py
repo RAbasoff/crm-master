@@ -144,6 +144,16 @@ def _parse_hhmm(value, fallback=None):
         return fallback
 
 
+def _safe_break_minutes(val, default=60):
+    """Safe break_minutes accessor: preserves explicit 0 instead of coercing to 60."""
+    if val is None or val == '':
+        return int(default)
+    try:
+        return max(0, int(val))
+    except (ValueError, TypeError):
+        return int(default)
+
+
 def _shift_duration_hours(start_str, end_str, break_minutes=0):
     """Рабочие часы смены: (конец − начало − перерыв). Ночная смена — через полночь."""
     start = _parse_hhmm(start_str)
@@ -152,9 +162,60 @@ def _shift_duration_hours(start_str, end_str, break_minutes=0):
         return 0.0
     start_m = start.hour * 60 + start.minute
     end_m = end.hour * 60 + end.minute
-    if end_m <= start_m:
+    if start_m == end_m:
+        return 0.0
+    if end_m < start_m:
         end_m += 24 * 60
-    br = int(break_minutes or 0)
+    br = _safe_break_minutes(break_minutes, 0)
+    return max(0.0, round((end_m - start_m - br) / 60.0, 2))
+
+
+def _fmt_hours(val):
+    """Consistent hour formatting for UI & PDF (1 decimal for tenths, 2 for hundredths like 7.25)."""
+    try:
+        v = round(float(val or 0.0), 2)
+    except (ValueError, TypeError):
+        return '0.0'
+    if abs(v - round(v, 1)) < 1e-6:
+        return f"{v:.1f}"
+    return f"{v:.2f}"
+
+
+def _shifts_for_tpl():
+    """Шаблоны смен для шаблонов страниц (активные, по порядку)."""
+    rows = list_shift_definitions()
+    out = []
+    for s in rows:
+        bm = _safe_break_minutes(getattr(s, 'break_minutes', None), 60)
+        net = _shift_duration_hours(s.start, s.end, bm)
+        out.append({
+            'id': getattr(s, 'id', None),
+            'code': s.code,
+            'name': s.name,
+            'start': s.start,
+            'end': s.end,
+            'break_minutes': bm,
+            'net_hours': net,
+            'hours_label': _fmt_hours(net),
+            'color': s.color or '#27ae60',
+            'is_builtin': bool(getattr(s, 'is_builtin', False)),
+        })
+    return out
+
+
+def _shift_duration_hours(start_str, end_str, break_minutes=0):
+    """Рабочие часы смены: (конец − начало − перерыв). Ночная смена — через полночь."""
+    start = _parse_hhmm(start_str)
+    end = _parse_hhmm(end_str)
+    if not start or not end:
+        return 0.0
+    start_m = start.hour * 60 + start.minute
+    end_m = end.hour * 60 + end.minute
+    if start_m == end_m:
+        return 0.0
+    if end_m < start_m:
+        end_m += 24 * 60
+    br = _safe_break_minutes(break_minutes, 0)
     return max(0.0, round((end_m - start_m - br) / 60.0, 2))
 
 
@@ -256,34 +317,30 @@ LEGACY_WORK_CODES = {
 }
 
 
-def _match_shift_by_times(start_str, end_str):
-    """Подобрать шаблон смены по интервалу WorkSchedule (точно, затем по началу)."""
+def _match_shift_by_times(start_str, end_str, shift_defs=None):
+    """Подобрать шаблон смены по точному интервалу WorkSchedule (start, end)."""
     if not start_str or not end_str:
         return None
     start_str = str(start_str).strip()
     end_str = str(end_str).strip()
-    same_start = None
-    for sdef in (list_shift_definitions() or []):
+    defs = list(shift_defs.values()) if isinstance(shift_defs, dict) else (shift_defs if shift_defs is not None else (list_shift_definitions() or []))
+    for sdef in defs:
         code = getattr(sdef, 'code', None)
         if not code:
             continue
-        if sdef.start == start_str and sdef.end == end_str:
+        if str(sdef.start).strip() == start_str and str(sdef.end).strip() == end_str:
             return code
-        if same_start is None and sdef.start == start_str:
-            same_start = code
-    if same_start:
-        return same_start
     # Стандартный старый шаблон 08:00–17:00 → дневная смена
     if start_str == '08:00' and end_str == '17:00':
         return 'day'
     return None
 
 
-def _schedule_default_code(sched):
-    """Код смены по умолчанию из WorkSchedule (или work)."""
+def _schedule_default_code(sched, shift_defs_map=None):
+    """Код смены по умолчанию из WorkSchedule (точное совпадение с шаблоном, иначе 'work')."""
     if not sched:
         return DEFAULT_WORK_CODE
-    return _match_shift_by_times(sched.shift_start, sched.shift_end) or DEFAULT_WORK_CODE
+    return _match_shift_by_times(sched.shift_start, sched.shift_end, shift_defs_map) or DEFAULT_WORK_CODE
 
 
 def _is_default_workday(sched, d_date, weekday, hire=None, fire=None):
@@ -301,6 +358,29 @@ def _is_default_workday(sched, d_date, weekday, hire=None, fire=None):
     return (weekday + 1) in wdays
 
 
+def _load_approved_vacations(user_ids, first_day, last_day):
+    """Утверждённые заявки из модуля Vacations -> {(user_id, date): 'vacation'|'sick'|'dayoff'}."""
+    if not user_ids:
+        return {}
+    vacs = (Vacation.query
+            .filter(Vacation.user_id.in_(user_ids),
+                    Vacation.status == 'approved',
+                    Vacation.date_from <= last_day,
+                    Vacation.date_to >= first_day)
+            .all())
+    out = {}
+    for v in vacs:
+        st = VACATION_TYPE_MAP.get(v.vacation_type)
+        if not st or not v.date_from or not v.date_to:
+            continue
+        cur = max(v.date_from, first_day)
+        end = min(v.date_to, last_day)
+        while cur <= end:
+            out[(v.user_id, cur)] = st
+            cur += timedelta(days=1)
+    return out
+
+
 def _normalize_work_code(code, shift_defs_map=None):
     """Легаси/неизвестные рабочие коды приводим к колонкам сводки."""
     if not code:
@@ -312,49 +392,169 @@ def _normalize_work_code(code, shift_defs_map=None):
     return sdef.code if sdef is not None else DEFAULT_WORK_CODE
 
 
-def _hours_summary(users, days, effective, shift_map, user_schedules, shift_defs_map=None, worker_names=None):
+def _sdef_cell(sdef, source='mark'):
+    bm = _safe_break_minutes(getattr(sdef, 'break_minutes', None), 60)
+    h = _shift_duration_hours(sdef.start, sdef.end, bm)
+    letter = (sdef.name[:1] or 'W').upper()
+    br_txt = f", pauze {bm}′" if bm > 0 else ", geen pauze"
+    return {
+        'kind': 'shift',
+        'code': sdef.code,
+        'name': sdef.name,
+        'start': sdef.start,
+        'end': sdef.end,
+        'break_minutes': bm,
+        'hours': h,
+        'hours_label': _fmt_hours(h),
+        'color': sdef.color or '#27ae60',
+        'letter': letter,
+        'title': f"{sdef.name} {sdef.start}–{sdef.end} ({_fmt_hours(h)}u{br_txt})",
+        'source': source,
+    }
+
+
+def _work_cell(sched=None, source='default'):
+    if sched and sched.shift_start and sched.shift_end:
+        st, en = sched.shift_start, sched.shift_end
+        bm = _safe_break_minutes(getattr(sched, 'break_minutes', None), 60)
+    else:
+        st, en, bm = '09:00', '18:00', 60
+    h = _shift_duration_hours(st, en, bm)
+    br_txt = f", pauze {bm}′" if bm > 0 else ", geen pauze"
+    return {
+        'kind': 'work',
+        'code': DEFAULT_WORK_CODE,
+        'name': _('Work'),
+        'start': st,
+        'end': en,
+        'break_minutes': bm,
+        'hours': h,
+        'hours_label': _fmt_hours(h),
+        'color': '#27ae60',
+        'letter': '✓',
+        'title': f"{_('Work')} {st}–{en} ({_fmt_hours(h)}u{br_txt})",
+        'source': source,
+    }
+
+
+def _resolve_day_cell(u, d, sched, mark, vac_type, eff, shift_defs_map, hire, fire):
+    """Единый источник правды для одной ячейки графика (HTML, сводка часов и PDF)."""
+    defs = shift_defs_map or {}
+    date = d['date']
+
+    # 1. Явная ручная отметка WeekendShift — высший приоритет
+    if mark is not None:
+        mt = mark.shift_type or ''
+        if mt in OFF_SHIFT_TYPES:
+            labels = {'off': (_('Off'), '✗', '#e74c3c'), 'sick': (_('Sick'), 'Z', '#f39c12'),
+                      'dayoff': (_('Day off'), 'F', '#16a085'), 'vacation': (_('Vacation'), 'V', '#8e44ad')}
+            nm, lt, col = labels[mt]
+            return {'kind': mt, 'code': '', 'name': nm, 'start': '', 'end': '', 'break_minutes': 0,
+                    'hours': 0.0, 'hours_label': '0.0', 'color': col, 'letter': lt, 'title': nm, 'source': 'mark'}
+        if mt == EMPTY_SHIFT_TYPE:
+            return {'kind': 'empty', 'code': '', 'name': _('Empty day'), 'start': '', 'end': '', 'break_minutes': 0,
+                    'hours': 0.0, 'hours_label': '0.0', 'color': '', 'letter': '', 'title': _('Empty day'), 'source': 'mark'}
+        # Легаси-отметки full / morning / afternoon
+        if mt == 'morning':
+            if 'early' in defs:
+                return _sdef_cell(defs['early'], source='mark')
+            return {'kind': 'work', 'code': 'early', 'name': _('Early Shift'), 'start': '06:00', 'end': '14:00',
+                    'break_minutes': 60, 'hours': 7.0, 'hours_label': '7.0', 'color': '#e67e22', 'letter': 'E',
+                    'title': f"{_('Early Shift')} 06:00–14:00 (7.0u, pauze 60′)", 'source': 'mark'}
+        if mt == 'afternoon':
+            if 'late' in defs:
+                return _sdef_cell(defs['late'], source='mark')
+            return {'kind': 'work', 'code': 'late', 'name': _('Late Shift'), 'start': '14:00', 'end': '22:00',
+                    'break_minutes': 60, 'hours': 7.0, 'hours_label': '7.0', 'color': '#2980b9', 'letter': 'L',
+                    'title': f"{_('Late Shift')} 14:00–22:00 (7.0u, pauze 60′)", 'source': 'mark'}
+        if mt == 'full':
+            # Если у работника есть конкретная именованная смена по WorkSchedule — считаем в неё, не в пустой Werk
+            def_code = _schedule_default_code(sched, defs) if sched else DEFAULT_WORK_CODE
+            if def_code != DEFAULT_WORK_CODE and def_code in defs:
+                return _sdef_cell(defs[def_code], source='mark')
+            return _work_cell(sched, source='mark')
+        # Именованная смена (early/day/late/c04/...)
+        sdef = defs.get(mt) or get_shift_definition(mt)
+        if sdef is not None:
+            return _sdef_cell(sdef, source='mark')
+        return _work_cell(sched, source='mark')
+
+    # 2. Утверждённый отпуск / больничный / отгул из модуля Vacations
+    if vac_type and vac_type in OFF_SHIFT_TYPES:
+        labels = {'off': (_('Off'), '✗', '#e74c3c'), 'sick': (_('Sick'), 'Z', '#f39c12'),
+                  'dayoff': (_('Day off'), 'F', '#16a085'), 'vacation': (_('Vacation'), 'V', '#8e44ad')}
+        nm, lt, col = labels[vac_type]
+        return {'kind': vac_type, 'code': '', 'name': nm, 'start': '', 'end': '', 'break_minutes': 0,
+                'hours': 0.0, 'hours_label': '0.0', 'color': col, 'letter': lt, 'title': f"{nm} ({_('approved')})",
+                'source': 'vacation'}
+
+    # 3. Вне дат приёма / увольнения
+    if (hire and date < hire) or (fire and date > fire):
+        return {'kind': 'offday', 'code': '', 'name': '', 'start': '', 'end': '', 'break_minutes': 0,
+                'hours': 0.0, 'hours_label': '0.0', 'color': '', 'letter': '·', 'title': '', 'source': 'range'}
+
+    # 4. Итоговая смена из ротации / effective_shifts
+    if eff:
+        ecode = eff.get('code')
+        sdef = defs.get(ecode) if ecode else None
+        if sdef is not None:
+            return _sdef_cell(sdef, source=eff.get('source', 'rotation'))
+        if eff.get('start') and eff.get('end'):
+            bm = _safe_break_minutes(eff.get('break_minutes'), 60)
+            h = _shift_duration_hours(eff['start'], eff['end'], bm)
+            return {'kind': 'shift', 'code': ecode or DEFAULT_WORK_CODE, 'name': eff.get('name') or _('Work'),
+                    'start': eff['start'], 'end': eff['end'], 'break_minutes': bm, 'hours': h, 'hours_label': _fmt_hours(h),
+                    'color': eff.get('color') or '#27ae60', 'letter': (eff.get('name') or 'W')[:1].upper(),
+                    'title': f"{eff.get('name') or _('Work')} {eff['start']}–{eff['end']} ({_fmt_hours(h)}u)", 'source': eff.get('source', 'rotation')}
+
+    # 5. Бельгийский государственный праздник
+    if d.get('is_holiday'):
+        return {'kind': 'holiday', 'code': '', 'name': d.get('holiday_name') or '', 'start': '', 'end': '', 'break_minutes': 0,
+                'hours': 0.0, 'hours_label': '0.0', 'color': '', 'letter': '🎉', 'title': d.get('holiday_name') or '', 'source': 'holiday'}
+
+    # 6. Обычный рабочий день по WorkSchedule
+    if _is_default_workday(sched, date, d['weekday'], hire, fire):
+        def_code = _schedule_default_code(sched, defs)
+        if def_code != DEFAULT_WORK_CODE and def_code in defs:
+            return _sdef_cell(defs[def_code], source='default')
+        return _work_cell(sched, source='default')
+
+    # 7. Выходной
+    return {'kind': 'offday', 'code': '', 'name': '', 'start': '', 'end': '', 'break_minutes': 0,
+            'hours': 0.0, 'hours_label': '0.0', 'color': '', 'letter': '·', 'title': '', 'source': 'offday'}
+
+
+def _hours_summary(users, days, effective, shift_map, user_schedules, shift_defs_map=None, worker_names=None, vacation_map=None):
     """Сводка часов и дней по сменам за месяц (под графиком).
 
-    Часы: итоговая смена (effective) → шаблон WorkSchedule (в т.ч. по времени).
-    Неизвестные рабочие коды (full и т.п.) попадают в Work, а не теряются.
-    Отсутствия (off/sick/dayoff/vacation) считаются днями, без часов.
-    shift_defs_map: {code: ShiftDefinition} — кэш, чтобы не было N+1.
+    Расчёт полностью согласован с сеткой Maandplanning и PDF через _resolve_day_cell:
+    - Часы = shift end − start − break_minutes (смена через полночь поддерживается, start==end -> 0).
+    - Отсутствия (off/sick/dayoff/vacation, включая утверждённые заявки Vacations) считаются днями, без часов.
+    - Пустая колонка 'Werk' выводится только если в ней есть часы.
     """
     defs = shift_defs_map or {}
-    def _sdef(code):
-        if not code:
-            return None
-        if code in defs:
-            return defs[code]
-        return get_shift_definition(code)
-    def _hours_for_code(code, sdef, sched):
-        if sdef:
-            return _shift_duration_hours(sdef['start'], sdef['end'], sdef.get('break_minutes') or 0)
-        if sched:
-            return _shift_duration_hours(sched.shift_start, sched.shift_end, sched.break_minutes or 0)
-        return 0.0
+    vac_map = vacation_map or {}
 
-    shift_cols = []
+    base_shift_cols = []
     seen_codes = set()
     for sdef in (list_shift_definitions() or []):
         code = getattr(sdef, 'code', None)
         if not code or code in seen_codes:
             continue
         seen_codes.add(code)
-        shift_cols.append({
+        bm = _safe_break_minutes(getattr(sdef, 'break_minutes', None), 60)
+        net = _shift_duration_hours(sdef.start, sdef.end, bm)
+        br_note = f"−{bm}′" if bm > 0 else '0′'
+        base_shift_cols.append({
             'code': code,
             'name': sdef.name,
             'color': sdef.color or '#27ae60',
             'start': sdef.start,
             'end': sdef.end,
-        })
-    if DEFAULT_WORK_CODE not in seen_codes:
-        shift_cols.append({
-            'code': DEFAULT_WORK_CODE,
-            'name': _('Work'),
-            'color': '#27ae60',
-            'start': '',
-            'end': '',
+            'break_minutes': bm,
+            'net_hours': net,
+            'hours_label': _fmt_hours(net),
+            'br_note': br_note,
         })
 
     absence_defs = [
@@ -365,101 +565,59 @@ def _hours_summary(users, days, effective, shift_map, user_schedules, shift_defs
     ]
 
     rows = []
-    totals_hours = {c['code']: 0.0 for c in shift_cols}
-    totals_days = {c['code']: 0 for c in shift_cols}
+    totals_hours = {c['code']: 0.0 for c in base_shift_cols}
+    totals_days = {c['code']: 0 for c in base_shift_cols}
     totals_absence = {code: 0 for code, _n, _c in absence_defs}
+    work_col_used = False
+    work_time_hints = set()
     grand_hours = 0.0
     grand_days = 0
 
     for u in users:
         sched = user_schedules.get(u.id)
-        default_code = _schedule_default_code(sched)
         hire, fire = _worker_dates(u)
-        hours_by = {c['code']: 0.0 for c in shift_cols}
-        days_by = {c['code']: 0 for c in shift_cols}
+        hours_by = {c['code']: 0.0 for c in base_shift_cols}
+        days_by = {c['code']: 0 for c in base_shift_cols}
         absence_by = {code: 0 for code, _n, _c in absence_defs}
         total_hours = 0.0
         total_days = 0
 
         for d in days:
             date = d['date']
-            mark = shift_map.get((u.id, date))
-            mark_type = mark.shift_type if mark else ''
-
-            if mark_type in OFF_SHIFT_TYPES:
-                if mark_type in absence_by:
-                    absence_by[mark_type] += 1
-                continue
-
-            if mark_type == EMPTY_SHIFT_TYPE:
-                # явно очищенный день — без часов и без отметки
-                continue
-
-            eff = effective.get((u.id, date))
-            if eff:
-                code = _normalize_work_code(eff.get('code') or default_code, defs)
-                if code not in hours_by:
-                    hours_by[code] = 0.0
-                    days_by[code] = 0
-                    totals_hours.setdefault(code, 0.0)
-                    totals_days.setdefault(code, 0)
-                h = _hours_for_code(code, eff, None)
-                hours_by[code] += h
-                days_by[code] += 1
-                total_hours += h
-                total_days += 1
-                continue
-
-            if mark_type and is_working_shift_type(mark_type):
-                sdef = _sdef(mark_type)
-                payload = None
-                if sdef is not None:
-                    payload = {
-                        'start': sdef.start,
-                        'end': sdef.end,
-                        'break_minutes': sdef.break_minutes or 60,
-                    }
-                code = _normalize_work_code(
-                    (sdef.code if sdef is not None else mark_type) or default_code,
-                    defs
-                )
-                if code not in hours_by:
-                    hours_by[code] = 0.0
-                    days_by[code] = 0
-                    totals_hours.setdefault(code, 0.0)
-                    totals_days.setdefault(code, 0)
-                # Нет шаблона смены (full/morning/…) — часы из WorkSchedule
-                h = _hours_for_code(code, payload, sched)
-                hours_by[code] += h
-                days_by[code] += 1
-                total_hours += h
-                total_days += 1
-                continue
-
-            is_workday = (
-                not d['is_holiday']
-                and _is_default_workday(sched, date, d['weekday'], hire, fire)
+            cell = _resolve_day_cell(
+                u, d, sched, shift_map.get((u.id, date)), vac_map.get((u.id, date)),
+                effective.get((u.id, date)), defs, hire, fire
             )
-            if is_workday:
-                code = default_code
-                if code not in hours_by:
-                    hours_by[code] = 0.0
-                    days_by[code] = 0
-                    totals_hours.setdefault(code, 0.0)
-                    totals_days.setdefault(code, 0)
-                # Часы всегда из WorkSchedule (фактический интервал сотрудника)
-                h = _hours_for_code(code, None, sched)
-                hours_by[code] += h
-                days_by[code] += 1
-                total_hours += h
-                total_days += 1
+            kind = cell['kind']
+            if kind in OFF_SHIFT_TYPES:
+                if kind in absence_by:
+                    absence_by[kind] += 1
+                continue
+            if kind in ('empty', 'holiday', 'offday'):
+                continue
 
-        for code in hours_by:
-            totals_hours[code] = totals_hours.get(code, 0.0) + hours_by[code]
+            code = cell['code'] or DEFAULT_WORK_CODE
+            h = round(float(cell['hours'] or 0.0), 2)
+            if code == DEFAULT_WORK_CODE:
+                work_col_used = True
+                if cell['start'] and cell['end']:
+                    work_time_hints.add(f"{cell['start']}–{cell['end']}")
+            if code not in hours_by:
+                hours_by[code] = 0.0
+                days_by[code] = 0
+                totals_hours.setdefault(code, 0.0)
+                totals_days.setdefault(code, 0)
+            hours_by[code] = round(hours_by[code] + h, 2)
+            days_by[code] += 1
+            total_hours = round(total_hours + h, 2)
+            total_days += 1
+
+        for code in list(hours_by.keys()):
+            totals_hours[code] = round(totals_hours.get(code, 0.0) + hours_by[code], 2)
             totals_days[code] = totals_days.get(code, 0) + days_by[code]
         for code in absence_by:
             totals_absence[code] += absence_by[code]
-        grand_hours += total_hours
+        grand_hours = round(grand_hours + total_hours, 2)
         grand_days += total_days
 
         rows.append({
@@ -469,17 +627,42 @@ def _hours_summary(users, days, effective, shift_map, user_schedules, shift_defs
             'days_by': days_by,
             'absence_by': absence_by,
             'total_hours': round(total_hours, 2),
+            'total_hours_label': _fmt_hours(total_hours),
             'total_days': total_days,
         })
+
+    shift_cols = list(base_shift_cols)
+    if work_col_used:
+        w_hint = ', '.join(sorted(work_time_hints)) if work_time_hints else ''
+        shift_cols.append({
+            'code': DEFAULT_WORK_CODE,
+            'name': _('Work'),
+            'color': '#27ae60',
+            'start': w_hint,
+            'end': '',
+            'break_minutes': None,
+            'net_hours': None,
+            'hours_label': '',
+            'br_note': '',
+        })
+    else:
+        # Remove unused 'work' bucket so totals only reflect displayed columns
+        totals_hours.pop(DEFAULT_WORK_CODE, None)
+        totals_days.pop(DEFAULT_WORK_CODE, None)
+        for r in rows:
+            r['hours_by'].pop(DEFAULT_WORK_CODE, None)
+            r['days_by'].pop(DEFAULT_WORK_CODE, None)
 
     return {
         'shift_cols': shift_cols,
         'absence_defs': [{'code': c, 'name': n, 'color': col} for c, n, col in absence_defs],
         'rows': rows,
         'totals_hours': {k: round(v, 2) for k, v in totals_hours.items()},
+        'totals_hours_labels': {k: _fmt_hours(v) for k, v in totals_hours.items()},
         'totals_days': totals_days,
         'totals_absence': totals_absence,
         'grand_hours': round(grand_hours, 2),
+        'grand_hours_label': _fmt_hours(grand_hours),
         'grand_days': grand_days,
     }
 
@@ -720,7 +903,7 @@ def schedule_item_update(item_id):
     s.name = (request.form.get('name') or s.name or '').strip() or s.name
     s.shift_start = request.form.get('shift_start') or s.shift_start
     s.shift_end = request.form.get('shift_end') or s.shift_end
-    s.break_minutes = safe_int(request.form.get('break_minutes'), s.break_minutes or 60)
+    s.break_minutes = safe_int(request.form.get('break_minutes'), _safe_break_minutes(s.break_minutes, 60))
     days = request.form.getlist('work_days')
     if days:
         s.work_days = ','.join(days)
@@ -883,30 +1066,52 @@ def schedule_monthly():
     except Exception:
         pass
 
-    # Итоговые смены на месяц (отметка > ротация) — ПАКЕТНО, 0 SQL на ячейку
+    # Утверждённые отпуска/больничные/отгулы из модуля Vacations за этот месяц
+    vacation_map = _load_approved_vacations([u.id for u in users], first_day, last_day)
+
+    # Итоговые смены на месяц (отметка > ротация в work_days и не в праздник) — ПАКЕТНО
+    worker_dates = {u.id: _worker_dates(u) for u in users}
     effective = get_effective_shifts_bulk(
-        [u.id for u in users], days, shift_map, user_schedules)
+        [u.id for u in users], days, shift_map, user_schedules,
+        holidays=holidays, worker_dates=worker_dates)
 
-    # Сводка часов по сменам — под таблицей
+    # Сводка часов по сменам — под таблицей (полностью согласована с ячейками!)
     hours_summary = _hours_summary(users, days, effective, shift_map, user_schedules,
-                                   shift_defs_map=shift_defs_map, worker_names=worker_names)
+                                   shift_defs_map=shift_defs_map, worker_names=worker_names,
+                                   vacation_map=vacation_map)
 
-    # Код смены по умолчанию (из WorkSchedule) — для цветных ячеек графика
+    # Код смены по умолчанию (из WorkSchedule) — для подписи слева от имени
     user_default_shift = {}
     for u in users:
-        code = _schedule_default_code(user_schedules.get(u.id))
-        sdef = shift_defs_map.get(code) if code != DEFAULT_WORK_CODE else None
-        if sdef is not None:
-            name, color = sdef.name, (sdef.color or '#27ae60')
-            letter = (sdef.name[:1] or 'W').upper()
+        sc = user_schedules.get(u.id)
+        code = _schedule_default_code(sc, shift_defs_map)
+        if code != DEFAULT_WORK_CODE and code in shift_defs_map:
+            cell_info = _sdef_cell(shift_defs_map[code], source='default')
         else:
-            name, color, letter = _('Work'), '#27ae60', '✓'
+            cell_info = _work_cell(sc, source='default')
         user_default_shift[u.id] = {
-            'code': code,
-            'name': name,
-            'color': color,
-            'letter': letter,
+            'code': cell_info['code'],
+            'name': cell_info['name'],
+            'color': cell_info['color'],
+            'letter': cell_info['letter'],
+            'start': cell_info['start'],
+            'end': cell_info['end'],
+            'break_minutes': cell_info['break_minutes'],
+            'hours': cell_info['hours'],
+            'hours_label': cell_info['hours_label'],
         }
+
+    # Предрасчитанные ячейки (u.id, d.date) -> dict, чтобы HTML, сводка часов и PDF совпадали 1-в-1
+    day_cells = {}
+    for u in users:
+        sc = user_schedules.get(u.id)
+        hire, fire = worker_dates.get(u.id, (None, None))
+        for d in days:
+            key = (u.id, d['date'])
+            day_cells[key] = _resolve_day_cell(
+                u, d, sc, shift_map.get(key), vacation_map.get(key),
+                effective.get(key), shift_defs_map, hire, fire
+            )
 
     return render_template('schedule_monthly.html',
         users=users, days=days, year=year, month=month,
@@ -917,6 +1122,9 @@ def schedule_monthly():
         absence_periods=absence_periods,
         shift_defs=_shifts_for_tpl(),
         effective_shifts=effective,
+        vacation_map=vacation_map,
+        worker_dates=worker_dates,
+        day_cells=day_cells,
         hours_summary=hours_summary,
         user_default_shift=user_default_shift)
 
@@ -1161,18 +1369,24 @@ def schedule_monthly_pdf():
         })
         current += timedelta(days=1)
 
-    effective = get_effective_shifts_bulk([u.id for u in users], days, shift_map, user_schedules)
+    shift_defs_map = {}
+    try:
+        for sdef in list_shift_definitions() or []:
+            c = getattr(sdef, 'code', None)
+            if c:
+                shift_defs_map[c] = sdef
+    except Exception:
+        pass
 
-    hours_summary = _hours_summary(users, days, effective, shift_map, user_schedules, worker_names=worker_names)
-    user_default_shift = {}
-    for u in users:
-        code = _schedule_default_code(user_schedules.get(u.id))
-        sdef = get_shift_definition(code) if code != DEFAULT_WORK_CODE else None
-        user_default_shift[u.id] = {
-            'color': (sdef.color if sdef is not None else '#27ae60'),
-            'letter': ((sdef.name[:1] or 'W').upper() if sdef is not None else '✓'),
-            'name': (sdef.name if sdef is not None else _('Work')),
-        }
+    vacation_map = _load_approved_vacations([u.id for u in users], first_day, last_day)
+    worker_dates = {u.id: _worker_dates(u) for u in users}
+    effective = get_effective_shifts_bulk(
+        [u.id for u in users], days, shift_map, user_schedules,
+        holidays=holidays, worker_dates=worker_dates)
+
+    hours_summary = _hours_summary(users, days, effective, shift_map, user_schedules,
+                                   shift_defs_map=shift_defs_map, worker_names=worker_names,
+                                   vacation_map=vacation_map)
 
     from utils import ensure_fpdf, find_pdf_font
     FPDF = ensure_fpdf().FPDF
@@ -1216,7 +1430,6 @@ def schedule_monthly_pdf():
         base_font = 'Helvetica'
     pdf.add_page()
 
-
     def hex_rgb(h):
         h = (h or '#27ae60').lstrip('#')
         if len(h) != 6:
@@ -1251,34 +1464,34 @@ def schedule_monthly_pdf():
     for u in users:
         name = _user_display_name(u, worker_names)
         sched = user_schedules.get(u.id)
-        hire, fire = _worker_dates(u)
-        ubs = user_default_shift.get(u.id) or {}
+        hire, fire = worker_dates.get(u.id, (None, None))
         pdf.set_font(base_font, 'B', 6.5)
         pdf.set_fill_color(255, 255, 255)
         label = name[:18]
         pdf.cell(left_w, row_h, pdf_text(label), border=1, fill=True)
         for d in days:
             key = (u.id, d['date'])
-            mark = shift_map.get(key)
-            mark_type = mark.shift_type if mark else ''
-            eff = effective.get(key)
+            cell = _resolve_day_cell(
+                u, d, sched, shift_map.get(key), vacation_map.get(key),
+                effective.get(key), shift_defs_map, hire, fire
+            )
+            kind = cell['kind']
             letter = ''
             rgb = (250, 250, 250)
-            if mark_type == 'off':
+            if kind == 'off':
                 letter, rgb = 'X', (231, 76, 60)
-            elif mark_type == 'sick':
+            elif kind == 'sick':
                 letter, rgb = 'Z', (243, 156, 18)
-            elif mark_type == 'dayoff':
+            elif kind == 'dayoff':
                 letter, rgb = 'F', (22, 160, 133)
-            elif mark_type == 'vacation':
+            elif kind == 'vacation':
                 letter, rgb = 'V', (142, 68, 173)
-            elif eff:
-                letter = (eff.get('name') or 'W')[:1].upper()
-                rgb = hex_rgb(eff.get('color'))
-            elif not d['is_holiday'] and _is_default_workday(sched, d['date'], d['weekday'], hire, fire):
-                letter = ubs.get('letter') or 'W'
-                rgb = hex_rgb(ubs.get('color'))
-            elif d['is_holiday']:
+            elif kind == 'empty':
+                letter, rgb = '', (250, 250, 250)
+            elif kind in ('shift', 'work'):
+                letter = cell['letter'] or 'W'
+                rgb = hex_rgb(cell['color'])
+            elif kind == 'holiday':
                 letter, rgb = '*', (255, 255, 255)
             pdf.set_fill_color(*rgb)
             if letter in ('X', 'Z', 'F', 'V') or (letter and rgb != (250, 250, 250)):
@@ -1295,52 +1508,74 @@ def schedule_monthly_pdf():
     pdf.cell(0, 6, pdf_text(f"{_('Hours by shift')} — {month_names[month]} {year}"), new_x='LMARGIN', new_y='NEXT')
     pdf.ln(1)
 
-    cols = hours_summary['shift_cols'] + hours_summary['absence_defs']
-    col_w = [30] + [16] * (len(hours_summary['shift_cols'])) + [12] * len(hours_summary['absence_defs']) + [18]
-    pdf.set_font(base_font, 'B', 6)
+    n_shift = len(hours_summary['shift_cols'])
+    n_abs = len(hours_summary['absence_defs'])
+    avail_w = 277.0
+    w_worker = 34.0
+    w_total = 22.0
+    w_abs = max(10.0, min(13.0, (avail_w - w_worker - w_total - max(1, n_shift) * 17.0) / max(1, n_abs)))
+    w_shift = max(13.0, min(24.0, (avail_w - w_worker - w_total - w_abs * n_abs) / max(1, n_shift)))
+    col_w = [w_worker] + [w_shift] * n_shift + [w_abs] * n_abs + [w_total]
+
+    y0 = pdf.get_y()
+    x0 = pdf.get_x()
+    pdf.set_font(base_font, 'B', 5.8)
     pdf.set_fill_color(44, 62, 80)
     pdf.set_text_color(255)
-    pdf.cell(col_w[0], 6, pdf_text(_('Worker')), border=1, fill=True)
+    pdf.cell(col_w[0], 8, pdf_text(_('Worker')), border=1, fill=True)
+    cur_x = x0 + col_w[0]
     for i, c in enumerate(hours_summary['shift_cols']):
+        pdf.set_xy(cur_x, y0)
         pdf.set_fill_color(*hex_rgb(c.get('color')))
-        pdf.cell(col_w[i + 1], 6, pdf_text(c['name'][:12]), border=1, fill=True, align='C')
-    off0 = 1 + len(hours_summary['shift_cols'])
+        hdr = c['name'][:12]
+        if c.get('start') and c.get('end'):
+            if c.get('hours_label'):
+                hdr += f"\n{c['start']}-{c['end']} ({c['hours_label']}u)"
+            else:
+                hdr += f"\n{c['start']}-{c['end']}"
+        pdf.multi_cell(col_w[i + 1], 4.0, pdf_text(hdr), border=1, fill=True, align='C',
+                       new_x='RIGHT', new_y='TOP', max_line_height=4.0)
+        cur_x += col_w[i + 1]
+    off0 = 1 + n_shift
     for j, a in enumerate(hours_summary['absence_defs']):
+        pdf.set_xy(cur_x, y0)
         pdf.set_fill_color(*hex_rgb(a.get('color')))
-        pdf.cell(col_w[off0 + j], 6, pdf_text(a['name'][:8]), border=1, fill=True, align='C')
+        pdf.cell(col_w[off0 + j], 8, pdf_text(a['name'][:9]), border=1, fill=True, align='C')
+        cur_x += col_w[off0 + j]
+    pdf.set_xy(cur_x, y0)
     pdf.set_fill_color(44, 62, 80)
-    pdf.cell(col_w[-1], 6, pdf_text(_('Total')), border=1, fill=True, align='C')
-    pdf.ln()
+    pdf.cell(col_w[-1], 8, pdf_text(_('Total')), border=1, fill=True, align='C')
+    pdf.set_xy(x0, y0 + 8)
 
     pdf.set_font(base_font, '', 6)
     pdf.set_text_color(50)
     for r in hours_summary['rows']:
         pdf.set_fill_color(255, 255, 255)
-        pdf.cell(col_w[0], 5.2, pdf_text(r['name'][:18]), border=1, fill=True)
+        pdf.cell(col_w[0], 5.4, pdf_text(r['name'][:18]), border=1, fill=True)
         for i, c in enumerate(hours_summary['shift_cols']):
             h = r['hours_by'].get(c['code'], 0)
             dn = r['days_by'].get(c['code'], 0)
-            pdf.cell(col_w[i + 1], 5.2, pdf_text(f"{h:.1f} ({dn})" if h else '-'), border=1, align='C')
+            pdf.cell(col_w[i + 1], 5.4, pdf_text(f"{_fmt_hours(h)} ({dn})" if (h or dn) else '-'), border=1, align='C')
         for j, a in enumerate(hours_summary['absence_defs']):
             ad = r['absence_by'].get(a['code'], 0)
-            pdf.cell(col_w[off0 + j], 5.2, pdf_text(str(ad) if ad else '-'), border=1, align='C')
+            pdf.cell(col_w[off0 + j], 5.4, pdf_text(str(ad) if ad else '-'), border=1, align='C')
         pdf.set_font(base_font, 'B', 6)
-        pdf.cell(col_w[-1], 5.2, pdf_text(f"{r['total_hours']:.1f} ({r['total_days']})"), border=1, align='C')
+        pdf.cell(col_w[-1], 5.4, pdf_text(f"{_fmt_hours(r['total_hours'])} ({r['total_days']})"), border=1, align='C')
         pdf.set_font(base_font, '', 6)
         pdf.ln()
 
     # totals
     pdf.set_font(base_font, 'B', 6)
     pdf.set_fill_color(244, 246, 248)
-    pdf.cell(col_w[0], 5.2, pdf_text(_('Total')), border=1, fill=True)
+    pdf.cell(col_w[0], 5.4, pdf_text(_('Total')), border=1, fill=True)
     for i, c in enumerate(hours_summary['shift_cols']):
         h = hours_summary['totals_hours'].get(c['code'], 0)
         dn = hours_summary['totals_days'].get(c['code'], 0)
-        pdf.cell(col_w[i + 1], 5.2, pdf_text(f"{h:.1f} ({dn})" if h else '-'), border=1, fill=True, align='C')
+        pdf.cell(col_w[i + 1], 5.4, pdf_text(f"{_fmt_hours(h)} ({dn})" if (h or dn) else '-'), border=1, fill=True, align='C')
     for j, a in enumerate(hours_summary['absence_defs']):
         ad = hours_summary['totals_absence'].get(a['code'], 0)
-        pdf.cell(col_w[off0 + j], 5.2, pdf_text(str(ad) if ad else '-'), border=1, fill=True, align='C')
-    pdf.cell(col_w[-1], 5.2, pdf_text(f"{hours_summary['grand_hours']:.1f} ({hours_summary['grand_days']})"),
+        pdf.cell(col_w[off0 + j], 5.4, pdf_text(str(ad) if ad else '-'), border=1, fill=True, align='C')
+    pdf.cell(col_w[-1], 5.4, pdf_text(f"{_fmt_hours(hours_summary['grand_hours'])} ({hours_summary['grand_days']})"),
              border=1, fill=True, align='C')
     pdf.ln()
 

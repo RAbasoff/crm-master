@@ -33,9 +33,9 @@
 <div style="display:flex;gap:8px;margin-bottom:8px;font-size:10px;flex-wrap:wrap;align-items:center" id="noPrint">
     <span style="font-weight:700;color:#2c3e50">{{ _('Shifts') }}:</span>
     {% for p in shift_defs %}
-    <span style="display:inline-flex;align-items:center;gap:4px">
+    <span style="display:inline-flex;align-items:center;gap:4px" title="{{ p.start }}–{{ p.end }} · {{ p.hours_label }}u · {{ _('Break') }} {{ p.break_minutes }}′">
         <span style="display:inline-block;width:22px;height:18px;border-radius:4px;background:{{ p.color }};color:white;font-size:9px;font-weight:800;line-height:18px;text-align:center">{{ p.name[:1]|upper }}</span>
-        <span style="color:#555"><strong>{{ p.name }}</strong> {{ p.start }}–{{ p.end }}</span>
+        <span style="color:#555"><strong>{{ p.name }}</strong> {{ p.start }}–{{ p.end }} <span style="color:#27ae60;font-weight:700">({{ p.hours_label }}u)</span></span>
     </span>
     {% endfor %}
     <span style="display:inline-flex;align-items:center;gap:4px">
@@ -70,8 +70,8 @@
 <div id="bulkBar" style="display:none;position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#2c3e50;color:white;padding:8px 16px;border-radius:12px;box-shadow:0 4px 20px rgba(0,0,0,0.3);z-index:100;gap:8px;align-items:center;flex-wrap:wrap">
     <span id="selectedCount" style="font-weight:700;margin-right:6px;font-size:12px"></span>
     {% for p in shift_defs %}
-    <button onclick="bulkSetShift('{{ p.code }}')" title="{{ p.start }}–{{ p.end }} · {{ _('Break') }} {{ p.break_minutes }}′"
-            style="padding:6px 10px;border-radius:6px;border:none;background:{{ p.color }};color:white;font-size:11px;font-weight:600;cursor:pointer">{{ p.name }} {{ p.start }}–{{ p.end }}</button>
+    <button onclick="bulkSetShift('{{ p.code }}')" title="{{ p.start }}–{{ p.end }} · {{ p.hours_label }}u · {{ _('Break') }} {{ p.break_minutes }}′"
+            style="padding:6px 10px;border-radius:6px;border:none;background:{{ p.color }};color:white;font-size:11px;font-weight:600;cursor:pointer">{{ p.name }} {{ p.start }}–{{ p.end }} ({{ p.hours_label }}u)</button>
     {% endfor %}
     <button onclick="bulkSetShift('off')" style="padding:6px 10px;border-radius:6px;border:none;background:#e74c3c;color:white;font-size:11px;font-weight:600;cursor:pointer">✗ {{ _('Off') }}</button>
     <button onclick="bulkSetShift('sick')" style="padding:6px 10px;border-radius:6px;border:none;background:#f39c12;color:white;font-size:11px;font-weight:600;cursor:pointer">🤒 {{ _('Sick') }}</button>
@@ -127,59 +127,39 @@
         <tbody>
             {% for u in users %}
             {% set sched = user_schedules.get(u.id) %}
+            {% set ubs = user_default_shift.get(u.id) if user_default_shift else none %}
             <tr>
                 <td style="position:sticky;left:0;background:white;z-index:1;padding:3px 4px;font-size:10px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-bottom:1px solid #eee">
                     {% set uname = (worker_names.get(u.id) if worker_names else none) or (u.display_name or u.username or (u.worker_profile.naam if u.worker_profile else '') or '?') %}
                     {{ uname }}
-                    {% if sched %}<br><span style="color:#27ae60;font-size:8px">{{ sched.shift_start }}-{{ sched.shift_end }}</span>{% endif %}
+                    {% if ubs and ubs.start and ubs.end %}
+                    <br><span style="color:#27ae60;font-size:8px">{{ ubs.start }}-{{ ubs.end }} · {{ ubs.hours_label }}u</span>
+                    {% elif sched %}
+                    <br><span style="color:#27ae60;font-size:8px">{{ sched.shift_start }}-{{ sched.shift_end }}</span>
+                    {% endif %}
                     <span onclick="deleteUserShifts({{ u.id }},'{{ uname|e }}')" style="float:right;cursor:pointer;color:#e74c3c;font-size:10px;opacity:0.5" title="{{ _('Delete shifts') }}">🗑️</span>
                 </td>
                 {% for d in days %}
                 {% set key = (u.id, d.date) %}
                 {% set shift = shift_map.get(key) %}
-                {% set eff = effective_shifts.get(key) %}
-                {% set hire = (u.worker_profile.hire_date if u.worker_profile and u.worker_profile.hire_date else none) or u.hire_date %}
-                {% set fire = (u.worker_profile.fire_date if u.worker_profile and u.worker_profile.fire_date else none) or u.fire_date %}
-                {% set is_workday = sched and ((d.weekday + 1)|string in (sched.work_days or '1,2,3,4,5').split(',')) and (not hire or d.date >= hire) and (not fire or d.date <= fire) %}
-                {# Visual cell: explicit absence mark > effective shift > default workday #}
+                {% set cell = day_cells.get(key) if day_cells else none %}
                 {% set mark_type = shift.shift_type if shift else '' %}
-                {% if mark_type == 'off' %}
-                    {% set cell_bg = '#e74c3c' %}{% set cell_fg = '#ffffff' %}{% set cell_letter = '✗' %}{% set cell_title = _('Off') %}
-                {% elif mark_type == 'sick' %}
-                    {% set cell_bg = '#f39c12' %}{% set cell_fg = '#ffffff' %}{% set cell_letter = 'Z' %}{% set cell_title = _('Sick') %}
-                {% elif mark_type == 'dayoff' %}
-                    {% set cell_bg = '#16a085' %}{% set cell_fg = '#ffffff' %}{% set cell_letter = 'F' %}{% set cell_title = _('Day off') %}
-                {% elif mark_type == 'vacation' %}
-                    {% set cell_bg = '#8e44ad' %}{% set cell_fg = '#ffffff' %}{% set cell_letter = 'V' %}{% set cell_title = _('Vacation') %}
-                {% elif mark_type == 'empty' %}
-                    {# явно очищенный день — ПУСТАЯ ячейка, без дефолтной смены #}
-                    {% set cell_bg = '' %}{% set cell_fg = '#ccc' %}{% set cell_letter = '' %}{% set cell_title = _('Empty day') %}
-                {% elif eff %}
-                    {% set cell_bg = eff.color %}{% set cell_fg = '#ffffff' %}
-                    {% set cell_letter = eff.name[:1]|upper %}
-                    {% set cell_title = eff.name ~ ' ' ~ eff.start ~ '–' ~ eff.end %}
-                {% elif is_workday and not d.is_holiday %}
-                    {% set ubs = user_default_shift.get(u.id) if user_default_shift else none %}
-                    {% if ubs and ubs.code != 'work' %}
-                    {% set cell_bg = ubs.color %}{% set cell_fg = '#ffffff' %}{% set cell_letter = ubs.letter %}{% set cell_title = ubs.name %}
-                    {% else %}
-                    {% set cell_bg = '#27ae60' %}{% set cell_fg = '#ffffff' %}{% set cell_letter = '✓' %}{% set cell_title = _('Work') %}
-                    {% endif %}
-                {% else %}
-                    {% set cell_bg = '' %}{% set cell_fg = '#bbb' %}{% set cell_letter = '·' %}{% set cell_title = '' %}
-                {% endif %}
+                {% set cell_bg = cell.color if (cell and cell.kind in ('off','sick','dayoff','vacation','shift','work')) else '' %}
+                {% set cell_fg = '#ffffff' if cell_bg else '#bbb' %}
+                {% set cell_letter = cell.letter if cell else '·' %}
+                {% set cell_title = cell.title if cell else '' %}
                 <td class="shift-cell" style="text-align:center;padding:0;cursor:pointer;height:28px;{% if cell_bg %}background:{{ cell_bg }};color:{{ cell_fg }}{% elif d.is_holiday %}background:#fdf0f0{% elif d.is_weekend %}background:#f0f8ff{% else %}background:#fafafa{% endif %};border-bottom:1px solid #f0f0f0;border-right:1px solid #f5f5f5"
                     onclick="toggleCell(this,{{ u.id }},'{{ d.date.strftime('%Y-%m-%d') }}')"
-                    title="{{ cell_title }}{% if d.is_holiday %} · {{ d.holiday_name }}{% endif %}"
+                    title="{{ cell_title }}{% if d.is_holiday and d.holiday_name and d.holiday_name not in cell_title %} · {{ d.holiday_name }}{% endif %}"
                     data-user="{{ u.id }}"
                     data-date="{{ d.date.strftime('%Y-%m-%d') }}"
-                    data-shift="{{ mark_type if mark_type else (eff.code if eff else '') }}">
+                    data-shift="{{ mark_type if mark_type else (cell.code if cell and cell.kind == 'shift' else '') }}">
                     {% if cell_bg %}
                     <div style="display:flex;align-items:center;justify-content:center;height:28px;font-size:10px;font-weight:800;letter-spacing:0.3px;text-shadow:0 1px 1px rgba(0,0,0,0.15)">{{ cell_letter }}</div>
                     {% elif d.is_holiday %}
                     <div style="display:flex;align-items:center;justify-content:center;height:28px;font-size:10px;color:#e74c3c">🎉</div>
                     {% else %}
-                    <div style="display:flex;align-items:center;justify-content:center;height:28px;font-size:10px;color:#ccc">·</div>
+                    <div style="display:flex;align-items:center;justify-content:center;height:28px;font-size:10px;color:{{ '#95a5a6' if (cell and cell.kind == 'empty') else '#ccc' }}">{{ '–' if (cell and cell.kind == 'empty') else '·' }}</div>
                     {% endif %}
                 </td>
                 {% endfor %}
@@ -199,8 +179,13 @@
                 <tr>
                     <th style="text-align:left;padding:5px 8px;border-bottom:2px solid #2c3e50;background:#2c3e50;color:white;font-size:10px">{{ _('Worker') }}</th>
                     {% for c in hours_summary.shift_cols %}
-                    <th style="text-align:center;padding:5px 6px;border-bottom:2px solid #2c3e50;background:{{ c.color }};color:white;font-size:10px;min-width:64px">
-                        {{ c.name }}{% if c.start %}<br><span style="font-size:8px;opacity:.9">{{ c.start }}–{{ c.end }}{% endif %}
+                    <th style="text-align:center;padding:5px 6px;border-bottom:2px solid #2c3e50;background:{{ c.color }};color:white;font-size:10px;min-width:74px">
+                        {{ c.name }}
+                        {% if c.start and c.end %}
+                        <br><span style="font-size:8px;opacity:.95">{{ c.start }}–{{ c.end }}{% if c.hours_label %} · {{ c.hours_label }}u ({{ c.br_note }}){% endif %}</span>
+                        {% elif c.start %}
+                        <br><span style="font-size:8px;opacity:.9">{{ c.start }}</span>
+                        {% endif %}
                     </th>
                     {% endfor %}
                     {% for a in hours_summary.absence_defs %}
@@ -216,8 +201,8 @@
                     {% for c in hours_summary.shift_cols %}
                     {% set h = r.hours_by.get(c.code, 0) %}
                     {% set dn = r.days_by.get(c.code, 0) %}
-                    <td style="padding:5px 6px;border-bottom:1px solid #eee;text-align:center;{% if h %}background:{{ c.color }}22;font-weight:700;color:{{ c.color }}{% else %}color:#bbb{% endif %}">
-                        {% if h %}{{ '%.1f'|format(h) }}<span style="font-size:9px;opacity:.75"> ({{ dn }})</span>{% else %}·{% endif %}
+                    <td style="padding:5px 6px;border-bottom:1px solid #eee;text-align:center;{% if h or dn %}background:{{ c.color }}22;font-weight:700;color:{{ c.color }}{% else %}color:#bbb{% endif %}">
+                        {% if h or dn %}{{ h|fmt_hours }}<span style="font-size:9px;opacity:.75"> ({{ dn }})</span>{% else %}·{% endif %}
                     </td>
                     {% endfor %}
                     {% for a in hours_summary.absence_defs %}
@@ -227,7 +212,7 @@
                     </td>
                     {% endfor %}
                     <td style="padding:5px 8px;border-bottom:1px solid #eee;text-align:center;font-weight:800;background:#f8f9fa">
-                        {{ '%.1f'|format(r.total_hours) }}<span style="font-size:9px;opacity:.75"> ({{ r.total_days }})</span>
+                        {{ r.total_hours|fmt_hours }}<span style="font-size:9px;opacity:.75"> ({{ r.total_days }})</span>
                     </td>
                 </tr>
                 {% endfor %}
@@ -237,7 +222,7 @@
                     {% set h = hours_summary.totals_hours.get(c.code, 0) %}
                     {% set dn = hours_summary.totals_days.get(c.code, 0) %}
                     <td style="padding:6px 6px;border-top:2px solid #2c3e50;text-align:center;font-weight:800;background:{{ c.color }}33;color:{{ c.color }}">
-                        {% if h %}{{ '%.1f'|format(h) }}<span style="font-size:9px;opacity:.75"> ({{ dn }})</span>{% else %}·{% endif %}
+                        {% if h or dn %}{{ h|fmt_hours }}<span style="font-size:9px;opacity:.75"> ({{ dn }})</span>{% else %}·{% endif %}
                     </td>
                     {% endfor %}
                     {% for a in hours_summary.absence_defs %}
@@ -247,14 +232,14 @@
                     </td>
                     {% endfor %}
                     <td style="padding:6px 8px;border-top:2px solid #2c3e50;text-align:center;font-weight:800;background:#2c3e50;color:white">
-                        {{ '%.1f'|format(hours_summary.grand_hours) }}<span style="font-size:9px;opacity:.85"> ({{ hours_summary.grand_days }})</span>
+                        {{ hours_summary.grand_hours|fmt_hours }}<span style="font-size:9px;opacity:.85"> ({{ hours_summary.grand_days }})</span>
                     </td>
                 </tr>
             </tbody>
         </table>
     </div>
     <div style="margin-top:6px;font-size:10px;color:#888">
-        {{ _('Hours = shift end − start − break') }} · ({{ _('days') }}) · {{ _('absences counted as days, no hours') }}
+        {{ _('Hours = shift end − start − break') }} · ({{ _('days') }}) · {{ _('absences counted as days, no hours') }} · {{ _('Belgian public holidays excluded unless explicitly assigned') }}
     </div>
 </div>
 {% endif %}

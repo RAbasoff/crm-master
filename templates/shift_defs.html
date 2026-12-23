@@ -70,7 +70,7 @@
             </td>
             <td><input type="time" name="start" value="{{ s.start }}" style="padding:5px;border:1px solid #ddd;border-radius:6px;font-size:12px"></td>
             <td><input type="time" name="end" value="{{ s.end }}" style="padding:5px;border:1px solid #ddd;border-radius:6px;font-size:12px"></td>
-            <td><input type="number" name="break_minutes" value="{{ s.break_minutes or 60 }}" min="0" style="width:70px;padding:5px;border:1px solid #ddd;border-radius:6px;font-size:12px"></td>
+            <td><input type="number" name="break_minutes" value="{{ 60 if s.break_minutes is none else s.break_minutes }}" min="0" style="width:70px;padding:5px;border:1px solid #ddd;border-radius:6px;font-size:12px"></td>
             <td><input type="color" name="color" value="{{ s.color or '#27ae60' }}" style="width:42px;height:32px;padding:1px;border:1px solid #ddd;border-radius:6px"></td>
             <td>
                 <label style="font-size:11px;display:flex;align-items:center;gap:4px">
