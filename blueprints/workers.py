@@ -16,23 +16,25 @@ bp = Blueprint('workers', __name__)
 
 
 def _ensure_default_schedule(worker):
-    """Стандартный график Пн–Пт, если у механика есть учётка и нет активного графика."""
-    if not worker or not worker.user_id:
+    """Стандартный график Пн–Пт 09:00–18:00 (Day Shift), если у механика есть учётка и нет активного графика."""
+    if not worker or not worker.user_id or not worker.actief:
         return
     from models import WorkSchedule
+    from utils import invalidate_shift_cache
     if WorkSchedule.query.filter_by(user_id=worker.user_id, is_active=True).first():
         return
-    name = worker.naam or 'Standard'
+    name = 'Day Shift'
     db.session.add(WorkSchedule(
         user_id=worker.user_id,
-        name=f'{name} (Ma–Vr)',
-        shift_start='08:00',
-        shift_end='17:00',
+        name=name,
+        shift_start='09:00',
+        shift_end='18:00',
         break_minutes=60,
         work_days='1,2,3,4,5',
         is_active=True,
     ))
-    safe_commit()
+    if safe_commit():
+        invalidate_shift_cache()
 
 @bp.route('/workers')
 @login_required
@@ -77,11 +79,16 @@ def worker_edit(worker_id):
         w.hire_date = (d := safe_date(request.form.get('hire_date'))) and d.date() or w.hire_date
         w.fire_date = (d := safe_date(request.form.get('fire_date'))) and d.date() or None
         w.actief = 'actief' in request.form
+        if w.actief and w.fire_date and w.fire_date < datetime.today().date():
+            w.fire_date = None
         w.user_id = safe_int(request.form.get('user_id')) or None
         w.group_id = safe_int(request.form.get('group_id')) or None
         if not safe_commit():
             flash(_('Save failed'), 'error')
             return redirect(url_for('workers.workers_list'))
+        if w.user_id:
+            from utils import invalidate_shift_cache
+            invalidate_shift_cache()
         _ensure_default_schedule(w)
         flash(_('Worker updated'), 'success')
         return redirect(url_for('workers.workers_list'))

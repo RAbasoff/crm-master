@@ -581,9 +581,13 @@ with app.app_context():
     run_migrations()
     run_data_migrations()
     try:
-        from schema import ensure_floor_users, ensure_plan_windows, ensure_head_of_ts, ensure_perf
+        from schema import ensure_floor_users, ensure_plan_windows, ensure_head_of_ts, ensure_perf, ensure_mechanic_schedules
         ensure_perf()
         ensure_floor_users()
+        try:
+            ensure_mechanic_schedules()
+        except Exception as _ms_err:
+            print(f'ensure_mechanic_schedules skip: {_ms_err}')
         try:
             from models import ensure_fault_serials as _efsn
             _cnt = _efsn()

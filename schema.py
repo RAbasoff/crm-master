@@ -2192,3 +2192,160 @@ def ensure_mule_registry():
             pass
         print(f"MULE REGISTRY: skip {e}")
         return 0
+
+
+def ensure_mechanic_schedules():
+    """Idempotent startup guard for mechanic Monteur <-> User links and WorkSchedule rows.
+
+    Prevents active mechanics from disappearing out of Maandplanning when:
+    - an active worker (actief=True) has a stale past fire_date;
+    - a worker is linked to generic 'Technicus' while a real named user exists;
+    - a worker has no linked user account (matches by name or creates technician);
+    - an active mechanic has no active WorkSchedule row (reactivates or creates standard Day Shift 09:00-18:00).
+    Never overwrites valid existing custom schedules or deletes WeekendShift marks.
+    """
+    from datetime import date as _date
+    try:
+        from models import db, Monteur, User, WorkSchedule
+        from sqlalchemy import func
+    except Exception as e:
+        print(f"ensure_mechanic_schedules import: {e}")
+        return {'fixed': 0, 'errors': [str(e)]}
+
+    fixed = 0
+    details = []
+    try:
+        today = _date.today()
+        generic_names = {'', 'technicus', 'directeur', 'director', 'administrator', 'admin'}
+        # All active technician users (excluding generic Technicus if real users exist)
+        tech_users = User.query.filter(
+            func.lower(User.role) == 'technician',
+            User.is_active_user == True,
+        ).all()
+        active_monteurs = Monteur.query.filter_by(actief=True).order_by(Monteur.naam).all()
+
+        def _norm(s):
+            return (s or '').strip().lower()
+
+        for m in active_monteurs:
+            mnaam = (m.naam or '').strip()
+            if not mnaam:
+                continue
+
+            # 1) Active worker must not carry a stale past fire_date (keeps them visible in Maandplanning)
+            if m.fire_date and m.fire_date < today:
+                details.append(f"{m.naam}: cleared stale fire_date {m.fire_date}")
+                m.fire_date = None
+                fixed += 1
+
+            # 2) Fix missing or generic 'Technicus' link on Monteur
+            linked_user = User.query.get(m.user_id) if m.user_id else None
+            is_generic_link = bool(
+                linked_user and _norm(linked_user.display_name) in generic_names
+                and _norm(linked_user.username) in generic_names
+            )
+            if linked_user is None or is_generic_link:
+                # Try exact match among active technicians by username or display_name
+                cand = None
+                for u in tech_users:
+                    if _norm(u.display_name) == _norm(mnaam) or _norm(u.username) == _norm(mnaam):
+                        cand = u
+                        break
+                # Special known alias: Aris == Aristidis
+                if cand is None and _norm(mnaam) == 'aristidis':
+                    for u in tech_users:
+                        if _norm(u.username) == 'aris' or _norm(u.display_name) == 'aris':
+                            cand = u
+                            break
+                if cand is not None and cand.id != m.user_id:
+                    details.append(f"{m.naam}: relinked user_id {m.user_id} -> {cand.id} ({cand.username})")
+                    m.user_id = cand.id
+                    linked_user = cand
+                    fixed += 1
+                elif linked_user is None:
+                    # Create technician user if genuinely missing
+                    uname = _norm(mnaam).replace(' ', '.') or f"monteur{m.id}"
+                    base, n = uname, 1
+                    while User.query.filter(func.lower(User.username) == uname).first():
+                        uname = f"{base}{n}"
+                        n += 1
+                    nu = User(
+                        username=uname,
+                        display_name=mnaam,
+                        role='technician',
+                        access_level='full',
+                        is_active_user=True,
+                    )
+                    nu.set_password(uname)
+                    db.session.add(nu)
+                    db.session.flush()
+                    m.user_id = nu.id
+                    linked_user = nu
+                    tech_users.append(nu)
+                    details.append(f"{m.naam}: created linked technician '{uname}' (id={nu.id})")
+                    fixed += 1
+
+            # 3) Clear stale User.fire_date if linked user is active
+            if linked_user and linked_user.is_active_user and linked_user.fire_date and linked_user.fire_date < today:
+                details.append(f"{m.naam}: cleared stale User.fire_date {linked_user.fire_date}")
+                linked_user.fire_date = None
+                fixed += 1
+
+            # 4) Guarantee active WorkSchedule for every active mechanic with an active user
+            if linked_user and linked_user.is_active_user:
+                active_scheds = (WorkSchedule.query
+                                 .filter_by(user_id=linked_user.id, is_active=True)
+                                 .order_by(WorkSchedule.id.desc()).all())
+                if len(active_scheds) > 1:
+                    for extra in active_scheds[1:]:
+                        extra.is_active = False
+                    details.append(f"{m.naam}: deactivated {len(active_scheds) - 1} duplicate active WorkSchedule(s)")
+                    fixed += 1
+                elif not active_scheds:
+                    prev = (WorkSchedule.query
+                            .filter_by(user_id=linked_user.id)
+                            .order_by(WorkSchedule.id.desc()).first())
+                    if prev:
+                        prev.is_active = True
+                        details.append(f"{m.naam}: reactivated WorkSchedule '{prev.name}' ({prev.shift_start}-{prev.shift_end})")
+                    else:
+                        db.session.add(WorkSchedule(
+                            user_id=linked_user.id,
+                            name='Day Shift',
+                            shift_start='09:00',
+                            shift_end='18:00',
+                            break_minutes=60,
+                            work_days='1,2,3,4,5',
+                            is_active=True,
+                        ))
+                        details.append(f"{m.naam}: created default Day Shift 09:00-18:00")
+                    fixed += 1
+
+        # 5) Deactivate stray active WorkSchedule on legacy generic 'Technicus' user if not linked to any active Monteur
+        generic_u = User.query.filter(func.lower(User.username) == 'technicus').first()
+        if generic_u:
+            linked_any = Monteur.query.filter_by(actief=True, user_id=generic_u.id).first()
+            if not linked_any:
+                n_off = WorkSchedule.query.filter_by(user_id=generic_u.id, is_active=True).update({'is_active': False})
+                if n_off:
+                    details.append(f"deactivated {n_off} stray WorkSchedule on generic Technicus")
+                    fixed += 1
+
+        if fixed:
+            if safe_commit():
+                print(f"ensure_mechanic_schedules: fixed {fixed} item(s): {'; '.join(details)}")
+            else:
+                return {'fixed': 0, 'details': details, 'errors': ['commit failed']}
+        try:
+            from utils import invalidate_shift_cache
+            invalidate_shift_cache()
+        except Exception:
+            pass
+        return {'fixed': fixed, 'details': details, 'errors': []}
+    except Exception as e:
+        try:
+            db.session.rollback()
+        except Exception:
+            pass
+        print(f"ensure_mechanic_schedules error: {e}")
+        return {'fixed': 0, 'details': details, 'errors': [str(e)]}

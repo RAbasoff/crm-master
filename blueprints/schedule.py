@@ -158,11 +158,91 @@ def _shift_duration_hours(start_str, end_str, break_minutes=0):
     return max(0.0, round((end_m - start_m - br) / 60.0, 2))
 
 
-def _user_display_name(u):
+GENERIC_DISPLAY_NAMES = {'technicus', 'directeur', 'director', 'administrator', 'admin'}
+
+
+def _user_display_name(u, worker_names=None):
+    """Real display name for schedule tables (prefer Monteur.naam over generic labels)."""
+    if worker_names and u.id in worker_names and worker_names[u.id]:
+        return worker_names[u.id]
+    profs = u.worker_profile or []
+    if profs and profs[0].naam:
+        dn = (u.display_name or '').strip()
+        if not dn or dn.lower() in GENERIC_DISPLAY_NAMES:
+            return profs[0].naam.strip()
     if u.display_name or u.username:
         return u.display_name or u.username
-    profs = u.worker_profile or []
     return (profs[0].naam if profs else '') or '?'
+
+
+def _worker_dates(u):
+    """Return (hire_date, fire_date) for a user, checking linked Monteur and User."""
+    profs = u.worker_profile or []
+    hire = (profs[0].hire_date if profs and profs[0].hire_date else None) or getattr(u, 'hire_date', None)
+    fire = (profs[0].fire_date if profs and profs[0].fire_date else None) or getattr(u, 'fire_date', None)
+    return hire, fire
+
+
+def _active_schedule_users(first_day):
+    """Return (users, worker_names, schedule_warnings) for active monteurs.
+
+    Active monteurs (actief=True) are NEVER silently hidden by a stale past fire_date;
+    instead they stay visible and an admin warning is recorded so the data can be repaired.
+    """
+    today = now_local().date()
+    all_monteurs = (Monteur.query.filter_by(actief=True)
+                    .options(db.joinedload(Monteur.user).joinedload(User.worker_profile))
+                    .order_by(Monteur.naam).all())
+    users = []
+    worker_names = {}
+    warnings = []
+    seen_uids = set()
+
+    for m in all_monteurs:
+        if not m.user_id or not m.user:
+            warnings.append({
+                'kind': 'no_user',
+                'worker_id': m.id,
+                'name': m.naam,
+                'text': f"Actieve monteur '{m.naam}' heeft geen gekoppelde gebruiker.",
+            })
+            continue
+        u = m.user
+        if not u.is_active_user:
+            warnings.append({
+                'kind': 'inactive_user',
+                'worker_id': m.id,
+                'user_id': u.id,
+                'name': m.naam,
+                'text': f"Actieve monteur '{m.naam}' is gekoppeld aan inactieve gebruiker '{u.username}'.",
+            })
+            continue
+        if m.user_id in seen_uids:
+            continue
+        seen_uids.add(m.user_id)
+        users.append(u)
+        if m.naam and m.naam.strip():
+            worker_names[u.id] = m.naam.strip()
+        if m.fire_date and m.fire_date < first_day:
+            warnings.append({
+                'kind': 'stale_fire_date',
+                'worker_id': m.id,
+                'user_id': u.id,
+                'name': m.naam,
+                'fire_date': m.fire_date.isoformat(),
+                'text': f"Actieve monteur '{m.naam}' heeft verlopen ontslagdatum ({m.fire_date.strftime('%d-%m-%Y')}) — klik op Herstel om te wissen.",
+            })
+        elif u.fire_date and u.fire_date < today and not m.fire_date:
+            warnings.append({
+                'kind': 'user_fire_date',
+                'worker_id': m.id,
+                'user_id': u.id,
+                'name': m.naam,
+                'fire_date': u.fire_date.isoformat(),
+                'text': f"Gebruiker van '{m.naam}' heeft verlopen ontslagdatum ({u.fire_date.strftime('%d-%m-%Y')}) — klik op Herstel.",
+            })
+
+    return users, worker_names, warnings
 
 
 # Код «просто рабочий день» по WorkSchedule, без именованной смены
@@ -191,7 +271,12 @@ def _match_shift_by_times(start_str, end_str):
             return code
         if same_start is None and sdef.start == start_str:
             same_start = code
-    return same_start
+    if same_start:
+        return same_start
+    # Стандартный старый шаблон 08:00–17:00 → дневная смена
+    if start_str == '08:00' and end_str == '17:00':
+        return 'day'
+    return None
 
 
 def _schedule_default_code(sched):
@@ -199,6 +284,21 @@ def _schedule_default_code(sched):
     if not sched:
         return DEFAULT_WORK_CODE
     return _match_shift_by_times(sched.shift_start, sched.shift_end) or DEFAULT_WORK_CODE
+
+
+def _is_default_workday(sched, d_date, weekday, hire=None, fire=None):
+    """Единая проверка дефолтного рабочего дня (HTML, сводка часов и PDF)."""
+    if not sched:
+        return False
+    if hire and d_date < hire:
+        return False
+    if fire and d_date > fire:
+        return False
+    try:
+        wdays = [int(x) for x in str(sched.work_days or '1,2,3,4,5').split(',') if x.strip().isdigit()]
+    except ValueError:
+        wdays = [1, 2, 3, 4, 5]
+    return (weekday + 1) in wdays
 
 
 def _normalize_work_code(code, shift_defs_map=None):
@@ -212,7 +312,7 @@ def _normalize_work_code(code, shift_defs_map=None):
     return sdef.code if sdef is not None else DEFAULT_WORK_CODE
 
 
-def _hours_summary(users, days, effective, shift_map, user_schedules, shift_defs_map=None):
+def _hours_summary(users, days, effective, shift_map, user_schedules, shift_defs_map=None, worker_names=None):
     """Сводка часов и дней по сменам за месяц (под графиком).
 
     Часы: итоговая смена (effective) → шаблон WorkSchedule (в т.ч. по времени).
@@ -274,6 +374,7 @@ def _hours_summary(users, days, effective, shift_map, user_schedules, shift_defs
     for u in users:
         sched = user_schedules.get(u.id)
         default_code = _schedule_default_code(sched)
+        hire, fire = _worker_dates(u)
         hours_by = {c['code']: 0.0 for c in shift_cols}
         days_by = {c['code']: 0 for c in shift_cols}
         absence_by = {code: 0 for code, _n, _c in absence_defs}
@@ -336,12 +437,8 @@ def _hours_summary(users, days, effective, shift_map, user_schedules, shift_defs
                 continue
 
             is_workday = (
-                sched
-                and not d['is_holiday']
-                and (d['weekday'] + 1) in [
-                    int(x) for x in str(sched.work_days or '1,2,3,4,5').split(',')
-                    if x.strip().isdigit()
-                ]
+                not d['is_holiday']
+                and _is_default_workday(sched, date, d['weekday'], hire, fire)
             )
             if is_workday:
                 code = default_code
@@ -367,7 +464,7 @@ def _hours_summary(users, days, effective, shift_map, user_schedules, shift_defs
 
         rows.append({
             'user_id': u.id,
-            'name': _user_display_name(u),
+            'name': _user_display_name(u, worker_names),
             'hours_by': hours_by,
             'days_by': days_by,
             'absence_by': absence_by,
@@ -565,11 +662,15 @@ def schedule_user(user_id):
             work_days=work_days or '1,2,3,4,5',
             rotation_w1=(request.form.get('rotation_w1') or '').strip(),
             rotation_w2=(request.form.get('rotation_w2') or '').strip(),
+            is_active=True,
         )
         db.session.add(s)
         if not safe_commit():
             flash(_('Save failed'), 'error')
             return redirect(url_for('schedule.schedule_list'))
+        invalidate_shift_cache()
+        log_audit('schedule_create', 'work_schedule', user.id,
+                  f'{user.username}: {s.name} {s.shift_start}-{s.shift_end} days={s.work_days}')
         flash(_('Schedule created'), 'success')
     schedules = WorkSchedule.query.filter_by(user_id=user.id).all()
     return render_template('schedule_user.html', user=user, schedules=schedules,
@@ -582,11 +683,27 @@ def schedule_user(user_id):
 @director_only()
 def schedule_delete(user_id):
     user = User.query.get_or_404(user_id)
+    old_rows = WorkSchedule.query.filter_by(user_id=user.id).all()
+    snap = [{'id': r.id, 'name': r.name, 'start': r.shift_start, 'end': r.shift_end, 'days': r.work_days, 'active': bool(r.is_active)} for r in old_rows]
     deleted = WorkSchedule.query.filter_by(user_id=user.id).delete()
     if not safe_commit():
         flash(_('Save failed'), 'error')
         return redirect(url_for('schedule.schedule_list'))
-    flash(_('Schedule deleted for') + ' ' + (user.display_name or user.username) + f' ({deleted})', 'success')
+    invalidate_shift_cache()
+    log_audit('schedule_delete', 'work_schedule', user.id,
+              f'{user.username} deleted={deleted} backup={json.dumps(snap, ensure_ascii=False)[:800]}')
+    # Автоматически восстановить стандартный график, если это активный механик,
+    # чтобы работник не выпал из Maandplanning
+    restored = False
+    if deleted and user.is_active_user and user.worker_profile and any(w.actief for w in user.worker_profile):
+        from schema import ensure_mechanic_schedules
+        ensure_mechanic_schedules()
+        invalidate_shift_cache()
+        restored = bool(WorkSchedule.query.filter_by(user_id=user.id, is_active=True).first())
+    msg = (_('Schedule deleted for') + ' ' + (user.display_name or user.username) + f' ({deleted})')
+    if restored:
+        msg += ' — ' + _('Standard Day Shift (09:00-18:00) restored')
+    flash(msg, 'success')
     return redirect(url_for('schedule.schedule_list'))
 
 
@@ -618,8 +735,10 @@ def schedule_item_update(item_id):
     if not safe_commit():
         flash(_('Save failed'), 'error')
     else:
-        flash(_('Schedule saved'), 'success')
         invalidate_shift_cache()
+        log_audit('schedule_update', 'work_schedule', s.id,
+                  f'user={s.user_id} {s.name} {s.shift_start}-{s.shift_end} days={s.work_days} active={s.is_active}')
+        flash(_('Schedule saved'), 'success')
     return redirect(url_for('schedule.schedule_user', user_id=s.user_id))
 
 
@@ -630,13 +749,43 @@ def schedule_item_update(item_id):
 def schedule_item_delete(item_id):
     s = WorkSchedule.query.get_or_404(item_id)
     uid = s.user_id
+    info = f'user={uid} {s.name} {s.shift_start}-{s.shift_end} days={s.work_days}'
     db.session.delete(s)
     if not safe_commit():
         flash(_('Save failed'), 'error')
     else:
-        flash(_('Schedule deleted'), 'success')
         invalidate_shift_cache()
+        log_audit('schedule_item_delete', 'work_schedule', item_id, info)
+        # Если удалили последний активный график активного механика — восстановить дефолтный
+        u = User.query.get(uid)
+        if u and u.is_active_user and u.worker_profile and any(w.actief for w in u.worker_profile):
+            if not WorkSchedule.query.filter_by(user_id=uid, is_active=True).first():
+                from schema import ensure_mechanic_schedules
+                ensure_mechanic_schedules()
+                invalidate_shift_cache()
+        flash(_('Schedule deleted'), 'success')
     return redirect(url_for('schedule.schedule_user', user_id=uid))
+
+
+@bp.route('/schedule/repair', methods=['POST'])
+@login_required
+@role_required('admin', 'director')
+@director_only()
+def schedule_repair():
+    """Автовосстановление и закрепление графика механиков."""
+    from schema import ensure_mechanic_schedules
+    res = ensure_mechanic_schedules()
+    invalidate_shift_cache()
+    log_audit('schedule_repair', 'schedule', None, json.dumps(res, ensure_ascii=False))
+    fixed = res.get('fixed', 0)
+    if fixed:
+        flash(_('Schedule checked and repaired') + f' ({fixed})', 'success')
+    else:
+        flash(_('Schedule verified — all active mechanics protected'), 'success')
+    next_url = request.form.get('next') or request.referrer
+    if next_url and next_url.startswith('/') and not next_url.startswith('//'):
+        return redirect(next_url)
+    return redirect(url_for('schedule.schedule_monthly'))
 
 
 @bp.route('/schedule/monthly')
@@ -655,13 +804,7 @@ def schedule_monthly():
     else:
         last_day = datetime(year, month + 1, 1).date() - timedelta(days=1)
 
-    all_monteurs = (Monteur.query.filter_by(actief=True)
-                    .options(db.joinedload(Monteur.user).joinedload(User.worker_profile))
-                    .order_by(Monteur.naam).all())
-    # Only monteurs with linked user accounts can appear in schedule
-    # Exclude workers fired before the start of the displayed month
-    all_users = [m.user for m in all_monteurs if m.user and m.user.is_active_user
-                 and not (m.fire_date and m.fire_date < first_day)]
+    all_users, worker_names, schedule_warnings = _active_schedule_users(first_day)
     if filter_user:
         users = [u for u in all_users if str(u.id) == filter_user]
     else:
@@ -677,12 +820,37 @@ def schedule_monthly():
         key = (s.user_id, s.date)
         shift_map[key] = s
 
-    # Get work schedules for each user
+    # Get work schedules for each user (newest active if multiple)
     user_schedules = {}
-    all_schedules = WorkSchedule.query.filter(WorkSchedule.user_id.in_([u.id for u in users]), WorkSchedule.is_active == True).all()
+    all_schedules = (WorkSchedule.query
+                     .filter(WorkSchedule.user_id.in_([u.id for u in users]), WorkSchedule.is_active == True)
+                     .order_by(WorkSchedule.id.desc()).all()) if users else []
     for s in all_schedules:
         if s.user_id not in user_schedules:
             user_schedules[s.user_id] = s
+
+    # Check missing WorkSchedule & orphaned shifts
+    for u in users:
+        if u.id not in user_schedules:
+            schedule_warnings.append({
+                'kind': 'no_schedule',
+                'user_id': u.id,
+                'name': worker_names.get(u.id) or u.display_name or u.username,
+                'text': f"Voor monteur '{worker_names.get(u.id) or u.display_name or u.username}' ontbreekt een actief werkrooster (WorkSchedule).",
+            })
+    active_uids = {u.id for u in all_users}
+    orphan_uids = sorted({s.user_id for s in shifts if s.user_id not in active_uids})
+    if orphan_uids and not filter_user:
+        orphan_names = []
+        for ouid in orphan_uids:
+            ou = User.query.get(ouid)
+            orphan_names.append((ou.display_name or ou.username) if ou else f'#{ouid}')
+        schedule_warnings.append({
+            'kind': 'orphan_shifts',
+            'uids': orphan_uids,
+            'name': ', '.join(orphan_names),
+            'text': f"Deze maand ({month:02d}-{year}) bevat ingeplande shifts voor gebruiker(s) buiten de actieve monteurslijst: {', '.join(orphan_names)}.",
+        })
 
     # Get Belgian holidays
     holidays = get_belgian_holidays(year)
@@ -721,7 +889,7 @@ def schedule_monthly():
 
     # Сводка часов по сменам — под таблицей
     hours_summary = _hours_summary(users, days, effective, shift_map, user_schedules,
-                                   shift_defs_map=shift_defs_map)
+                                   shift_defs_map=shift_defs_map, worker_names=worker_names)
 
     # Код смены по умолчанию (из WorkSchedule) — для цветных ячеек графика
     user_default_shift = {}
@@ -744,6 +912,8 @@ def schedule_monthly():
         users=users, days=days, year=year, month=month,
         shift_map=shift_map, holidays=holidays, user_schedules=user_schedules,
         all_users=all_users, filter_user=filter_user,
+        worker_names=worker_names,
+        schedule_warnings=schedule_warnings,
         absence_periods=absence_periods,
         shift_defs=_shifts_for_tpl(),
         effective_shifts=effective,
@@ -757,10 +927,12 @@ def schedule_monthly():
 @director_only()
 def schedule_monthly_shift():
     data = request.get_json()
-    user_id = data.get('user_id')
+    user_id = safe_int(data.get('user_id'))
     date_str = data.get('date')
     action = data.get('action')  # 'add' or 'remove'
     shift_type = data.get('shift_type', 'full')
+    if not user_id or not date_str:
+        return jsonify({'error': 'Bad request'}), 400
     if action == 'add' and shift_type not in OFF_SHIFT_TYPES and shift_type != EMPTY_SHIFT_TYPE and not is_working_shift_type(shift_type):
         return jsonify({'error': 'Bad shift type'}), 400
 
@@ -769,6 +941,7 @@ def schedule_monthly_shift():
     # смена «не переключалась»: .first() попадал в старую запись
     rows = WeekendShift.query.filter_by(user_id=user_id, date=date).all()
     existing = rows[0] if rows else None
+    old_type = existing.shift_type if existing else None
     for extra in rows[1:]:
         db.session.delete(extra)
 
@@ -783,6 +956,9 @@ def schedule_monthly_shift():
 
     if not safe_commit():
         return jsonify({'error': 'Save failed'}), 500
+    invalidate_shift_cache()
+    log_audit('monthly_shift_' + str(action), 'weekend_shift', user_id,
+              f'{date_str}: {old_type or "-"} -> {shift_type if action == "add" else "-"}')
     return jsonify({'ok': True})
 
 
@@ -792,14 +968,22 @@ def schedule_monthly_shift():
 @director_only()
 def schedule_monthly_delete():
     data = request.get_json()
-    user_id = data.get('user_id')
-    year = data.get('year')
-    month = data.get('month')
+    user_id = safe_int(data.get('user_id'))
+    year = safe_int(data.get('year'))
+    month = safe_int(data.get('month'))
+    if not user_id or not year or not (1 <= month <= 12):
+        return jsonify({'error': 'Bad request'}), 400
     first_day = datetime(year, month, 1).date()
     if month == 12:
         last_day = datetime(year + 1, 1, 1).date() - timedelta(days=1)
     else:
         last_day = datetime(year, month + 1, 1).date() - timedelta(days=1)
+    rows = WeekendShift.query.filter(
+        WeekendShift.user_id == user_id,
+        WeekendShift.date >= first_day,
+        WeekendShift.date <= last_day
+    ).all()
+    backup = [{'date': r.date.isoformat(), 'shift_type': r.shift_type, 'notes': r.notes} for r in rows]
     deleted = WeekendShift.query.filter(
         WeekendShift.user_id == user_id,
         WeekendShift.date >= first_day,
@@ -807,6 +991,9 @@ def schedule_monthly_delete():
     ).delete()
     if not safe_commit():
         return jsonify({'error': 'Save failed'}), 500
+    invalidate_shift_cache()
+    log_audit('monthly_shifts_delete', 'weekend_shift', user_id,
+              f'{year}-{month:02d} deleted={deleted} backup={json.dumps(backup, ensure_ascii=False)[:1500]}')
     return jsonify({'ok': True, 'deleted': deleted})
 
 
@@ -921,6 +1108,7 @@ def saturdays_set():
 
     if not safe_commit():
         return jsonify({'error': 'Save failed'}), 500
+    invalidate_shift_cache()
     log_audit('saturday_shift', 'weekend_shift', user_id,
               f"{action} {date_str} {shift_type if action == 'add' else ''}")
     return jsonify({'ok': True, 'action': action, 'date': date_str})
@@ -945,9 +1133,7 @@ def schedule_monthly_pdf():
     first_day = datetime(year, month, 1).date()
     last_day = (datetime(year + 1, 1, 1) if month == 12 else datetime(year, month + 1, 1)).date() - timedelta(days=1)
 
-    all_monteurs = Monteur.query.filter_by(actief=True).order_by(Monteur.naam).all()
-    all_users = [m.user for m in all_monteurs if m.user and m.user.is_active_user
-                 and not (m.fire_date and m.fire_date < first_day)]
+    all_users, worker_names, _warnings = _active_schedule_users(first_day)
     users = [u for u in all_users if str(u.id) == filter_user] if filter_user else all_users
 
     shifts = WeekendShift.query.filter(
@@ -957,7 +1143,7 @@ def schedule_monthly_pdf():
     user_schedules = {}
     for s in WorkSchedule.query.filter(
             WorkSchedule.user_id.in_([u.id for u in users]),
-            WorkSchedule.is_active == True).all():
+            WorkSchedule.is_active == True).order_by(WorkSchedule.id.desc()).all() if users else []:
         if s.user_id not in user_schedules:
             user_schedules[s.user_id] = s
 
@@ -975,14 +1161,9 @@ def schedule_monthly_pdf():
         })
         current += timedelta(days=1)
 
-    effective = {}
-    for u in users:
-        for d in days:
-            eff = get_effective_shift(u.id, d['date'])
-            if eff:
-                effective[(u.id, d['date'])] = eff
+    effective = get_effective_shifts_bulk([u.id for u in users], days, shift_map, user_schedules)
 
-    hours_summary = _hours_summary(users, days, effective, shift_map, user_schedules)
+    hours_summary = _hours_summary(users, days, effective, shift_map, user_schedules, worker_names=worker_names)
     user_default_shift = {}
     for u in users:
         code = _schedule_default_code(user_schedules.get(u.id))
@@ -1068,8 +1249,9 @@ def schedule_monthly_pdf():
     pdf.set_text_color(50)
 
     for u in users:
-        name = _user_display_name(u)
+        name = _user_display_name(u, worker_names)
         sched = user_schedules.get(u.id)
+        hire, fire = _worker_dates(u)
         ubs = user_default_shift.get(u.id) or {}
         pdf.set_font(base_font, 'B', 6.5)
         pdf.set_fill_color(255, 255, 255)
@@ -1093,8 +1275,7 @@ def schedule_monthly_pdf():
             elif eff:
                 letter = (eff.get('name') or 'W')[:1].upper()
                 rgb = hex_rgb(eff.get('color'))
-            elif sched and not d['is_holiday'] and (d['weekday'] + 1) in [
-                    int(x) for x in str(sched.work_days or '1,2,3,4,5').split(',') if x.strip().isdigit()]:
+            elif not d['is_holiday'] and _is_default_workday(sched, d['date'], d['weekday'], hire, fire):
                 letter = ubs.get('letter') or 'W'
                 rgb = hex_rgb(ubs.get('color'))
             elif d['is_holiday']:

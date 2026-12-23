@@ -167,51 +167,87 @@ def ensure_builtin_shift_definitions():
         pass
 
 
+def _snap_shift_def(row):
+    """Plain-value snapshot of ShiftDefinition (safe to cache across requests)."""
+    from types import SimpleNamespace
+    return SimpleNamespace(
+        id=getattr(row, 'id', None),
+        code=row.code,
+        name=row.name,
+        start=row.start,
+        end=row.end,
+        break_minutes=int(row.break_minutes or 60),
+        color=row.color or '#27ae60',
+        sort_order=int(getattr(row, 'sort_order', 100) or 100),
+        is_builtin=bool(getattr(row, 'is_builtin', False)),
+        is_active=bool(getattr(row, 'is_active', True)),
+    )
+
+
+def _snap_work_schedule(row):
+    """Plain-value snapshot of WorkSchedule (safe to cache across requests)."""
+    if row is None:
+        return None
+    from types import SimpleNamespace
+    return SimpleNamespace(
+        id=getattr(row, 'id', None),
+        user_id=row.user_id,
+        name=row.name or 'Day Shift',
+        shift_start=row.shift_start or '09:00',
+        shift_end=row.shift_end or '18:00',
+        break_minutes=int(row.break_minutes if row.break_minutes is not None else 60),
+        work_days=row.work_days or '1,2,3,4,5',
+        rotation_w1=(getattr(row, 'rotation_w1', '') or '').strip(),
+        rotation_w2=(getattr(row, 'rotation_w2', '') or '').strip(),
+        is_active=bool(getattr(row, 'is_active', True)),
+    )
+
+
 def list_shift_definitions(include_inactive=False):
-    """Активные шаблоны смен по sort_order, затем name. Кэш 60с."""
+    """Активные шаблоны смен по sort_order, затем name. Кэш 60с (plain snapshots)."""
     import time as _t
     key = 'all' if include_inactive else 'active'
     now = _t.time()
     cache = _SHIFT_DEFS_CACHE.get('list_' + key)
     if cache and now - cache[0] < _SHIFT_DEFS_TTL:
-        return cache[1]
+        return list(cache[1])
     ensure_builtin_shift_definitions()
     try:
         from models import ShiftDefinition
         q = ShiftDefinition.query
         if not include_inactive:
             q = q.filter_by(is_active=True)
-        rows = q.order_by(ShiftDefinition.sort_order, ShiftDefinition.name).all()
+        rows = [_snap_shift_def(r) for r in q.order_by(ShiftDefinition.sort_order, ShiftDefinition.name).all()]
         if rows:
             _SHIFT_DEFS_CACHE['list_' + key] = (now, rows)
-            return rows
+            return list(rows)
     except Exception:
         pass
     # фолбэк: три пресета как «виртуальные» строки
-    class _V:
-        pass
+    from types import SimpleNamespace
     out = []
     for i, code in enumerate(SHIFT_PRESET_ORDER):
         p = SHIFT_PRESETS[code]
-        v = _V()
-        v.id = None
-        v.code = code
-        v.name = BUILTIN_SHIFT_NAMES[code]
-        v.start = p['start']
-        v.end = p['end']
-        v.break_minutes = p['break_minutes']
-        v.color = BUILTIN_SHIFT_COLORS[code]
-        v.sort_order = (i + 1) * 10
-        v.is_builtin = True
-        v.is_active = True
+        v = SimpleNamespace(
+            id=None,
+            code=code,
+            name=BUILTIN_SHIFT_NAMES[code],
+            start=p['start'],
+            end=p['end'],
+            break_minutes=p['break_minutes'],
+            color=BUILTIN_SHIFT_COLORS[code],
+            sort_order=(i + 1) * 10,
+            is_builtin=True,
+            is_active=True,
+        )
         out.append(v)
     return out
 
 
-# ── кэш шаблонов смен (TTL 60с) — иначе каждый день графика = SQL ──
+# ── кэш шаблонов смен (TTL 60с) — хранит только plain snapshots, не ORM ──
 _SHIFT_DEFS_CACHE = {'ts': 0.0, 'by_code': {}}
 _SHIFT_DEFS_TTL = 60.0
-_SCHED_CACHE = {}   # user_id -> (ts, WorkSchedule|None)
+_SCHED_CACHE = {}   # user_id -> (ts, WorkSchedule snapshot|None)
 _SCHED_TTL = 30.0
 
 
@@ -234,7 +270,7 @@ def _load_shift_defs_cached():
     try:
         from models import ShiftDefinition
         for row in ShiftDefinition.query.all():
-            by_code[row.code] = row
+            by_code[row.code] = _snap_shift_def(row)
     except Exception:
         pass
     if not by_code:
@@ -254,19 +290,20 @@ def get_shift_definition(code):
     if row is not None:
         return row
     if code in SHIFT_PRESETS:
-        class _V:
-            pass
+        from types import SimpleNamespace
         p = SHIFT_PRESETS[code]
-        v = _V()
-        v.code = code
-        v.name = BUILTIN_SHIFT_NAMES.get(code, code)
-        v.start = p['start']
-        v.end = p['end']
-        v.break_minutes = p['break_minutes']
-        v.color = BUILTIN_SHIFT_COLORS.get(code, '#27ae60')
-        v.is_builtin = True
-        v.is_active = True
-        return v
+        return SimpleNamespace(
+            id=None,
+            code=code,
+            name=BUILTIN_SHIFT_NAMES.get(code, code),
+            start=p['start'],
+            end=p['end'],
+            break_minutes=p['break_minutes'],
+            color=BUILTIN_SHIFT_COLORS.get(code, '#27ae60'),
+            sort_order=100,
+            is_builtin=True,
+            is_active=True,
+        )
     return None
 
 
@@ -303,9 +340,10 @@ def get_active_schedule(user_id):
     if ent and now - ent[0] < _SCHED_TTL:
         return ent[1]
     from models import WorkSchedule
-    row = WorkSchedule.query.filter_by(user_id=user_id, is_active=True).first()
-    _SCHED_CACHE[user_id] = (now, row)
-    return row
+    row = WorkSchedule.query.filter_by(user_id=user_id, is_active=True).order_by(WorkSchedule.id.desc()).first()
+    snap = _snap_work_schedule(row)
+    _SCHED_CACHE[user_id] = (now, snap)
+    return snap
 
 
 def rotation_week_slot(date):

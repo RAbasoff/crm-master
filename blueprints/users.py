@@ -86,6 +86,11 @@ def user_cabinet_update(user_id):
     u.work_hours_exempt = 'work_hours_exempt' in request.form
     u.hire_date = (d := safe_date(request.form.get('hire_date'))) and d.date() or u.hire_date
     u.fire_date = (d := safe_date(request.form.get('fire_date'))) and d.date() or None
+    if u.is_active_user and u.fire_date and u.fire_date < datetime.today().date():
+        u.fire_date = None
+    for wp in (u.worker_profile or []):
+        wp.actief = bool(u.is_active_user)
+        wp.fire_date = None if u.is_active_user else u.fire_date
     # Password change (optional)
     new_pass = request.form.get('new_password')
     if new_pass:
@@ -107,6 +112,11 @@ def user_cabinet_update(user_id):
     if not safe_commit():
         flash(_('Save failed'), 'error')
         return redirect(url_for('users.users_list'))
+    from utils import invalidate_shift_cache
+    invalidate_shift_cache()
+    if u.is_active_user and u.role == 'technician':
+        from schema import ensure_mechanic_schedules
+        ensure_mechanic_schedules()
     flash(_('User updated'), 'success')
     return redirect(url_for('users.users_list'))
 
@@ -249,6 +259,12 @@ def user_edit(user_id):
         u.preferred_language = _pl
         u.hire_date = (d := safe_date(request.form.get('hire_date'))) and d.date() or u.hire_date
         u.fire_date = (d := safe_date(request.form.get('fire_date'))) and d.date() or None
+        if u.is_active_user and u.fire_date and u.fire_date < datetime.today().date():
+            u.fire_date = None
+        # Keep linked Monteur in sync so active technicians never drop out of Maandplanning
+        for wp in (u.worker_profile or []):
+            wp.actief = bool(u.is_active_user)
+            wp.fire_date = None if u.is_active_user else u.fire_date
         new_pass = request.form.get('password')
         if new_pass:
             u.set_password(new_pass)
@@ -265,6 +281,11 @@ def user_edit(user_id):
         if not safe_commit():
             flash(_('Save failed'), 'error')
             return redirect(url_for('users.users_list'))
+        from utils import invalidate_shift_cache
+        invalidate_shift_cache()
+        if u.is_active_user and u.role == 'technician':
+            from schema import ensure_mechanic_schedules
+            ensure_mechanic_schedules()
         flash(_('User updated'), 'success')
         return redirect(url_for('users.users_list'))
     verantwoordelijken = Verantwoordelijke.query.order_by(Verantwoordelijke.naam).all()

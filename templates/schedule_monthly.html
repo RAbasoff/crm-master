@@ -82,6 +82,34 @@
     <button onclick="clearSelection()" title="{{ _('Deselect') }}" style="padding:6px 10px;border-radius:6px;border:none;background:#555;color:white;font-size:11px;cursor:pointer">✕</button>
 </div>
 
+<!-- SCHEDULE HEALTH / PROTECTION BANNER -->
+{% if schedule_warnings %}
+<div id="noPrint" style="background:#fff3cd;border:1px solid #ffeeba;border-left:4px solid #f39c12;border-radius:6px;padding:8px 12px;margin-bottom:8px;font-size:12px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+    <div>
+        <strong style="color:#856404">⚠ {{ _('Schedule check') }} ({{ schedule_warnings|length }}):</strong>
+        <ul style="margin:4px 0 0 18px;padding:0;color:#664d03">
+            {% for w in schedule_warnings %}
+            <li>{{ w.text }}</li>
+            {% endfor %}
+        </ul>
+    </div>
+    <form method="POST" action="/schedule/repair" style="margin:0">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="next" value="/schedule/monthly?year={{ year }}&month={{ month }}{% if filter_user %}&user={{ filter_user }}{% endif %}">
+        <button type="submit" class="btn btn-sm" style="background:#27ae60;color:white;padding:6px 12px;font-weight:700">🔧 {{ _('Repair & lock schedule') }}</button>
+    </form>
+</div>
+{% else %}
+<div id="noPrint" style="background:#eafaf1;border:1px solid #c3e6cb;border-left:4px solid #27ae60;border-radius:6px;padding:5px 10px;margin-bottom:8px;font-size:11px;color:#1e7e34;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px">
+    <span>🛡 {{ _('Schedule protected: all active mechanics have a linked login and active work schedule.') }}</span>
+    <form method="POST" action="/schedule/repair" style="margin:0">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="next" value="/schedule/monthly?year={{ year }}&month={{ month }}{% if filter_user %}&user={{ filter_user }}{% endif %}">
+        <button type="submit" style="background:transparent;border:1px solid #27ae60;color:#1e7e34;border-radius:4px;padding:2px 8px;font-size:10px;cursor:pointer">🔄 {{ _('Verify') }}</button>
+    </form>
+</div>
+{% endif %}
+
 <!-- SCHEDULE TABLE -->
 <div class="card" style="padding:4px;overflow:hidden">
     <table style="width:100%;table-layout:fixed;border-collapse:collapse" id="scheduleTable">
@@ -101,18 +129,18 @@
             {% set sched = user_schedules.get(u.id) %}
             <tr>
                 <td style="position:sticky;left:0;background:white;z-index:1;padding:3px 4px;font-size:10px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-bottom:1px solid #eee">
-                    {% set uname = (u.display_name or u.username or (u.worker_profile.naam if u.worker_profile else '') or '?') %}
+                    {% set uname = (worker_names.get(u.id) if worker_names else none) or (u.display_name or u.username or (u.worker_profile.naam if u.worker_profile else '') or '?') %}
                     {{ uname }}
                     {% if sched %}<br><span style="color:#27ae60;font-size:8px">{{ sched.shift_start }}-{{ sched.shift_end }}</span>{% endif %}
-                    <span onclick="deleteUserShifts({{ u.id }},'{{ uname }}')" style="float:right;cursor:pointer;color:#e74c3c;font-size:10px;opacity:0.5" title="{{ _('Delete shifts') }}">🗑️</span>
+                    <span onclick="deleteUserShifts({{ u.id }},'{{ uname|e }}')" style="float:right;cursor:pointer;color:#e74c3c;font-size:10px;opacity:0.5" title="{{ _('Delete shifts') }}">🗑️</span>
                 </td>
                 {% for d in days %}
                 {% set key = (u.id, d.date) %}
                 {% set shift = shift_map.get(key) %}
                 {% set eff = effective_shifts.get(key) %}
-                {% set hire = u.worker_profile.hire_date if u.worker_profile else none %}
-                {% set fire = u.worker_profile.fire_date if u.worker_profile else none %}
-                {% set is_workday = sched and (d.weekday + 1)|string in sched.work_days.split(',') and (not hire or d.date >= hire) and (not fire or d.date <= fire) %}
+                {% set hire = (u.worker_profile.hire_date if u.worker_profile and u.worker_profile.hire_date else none) or u.hire_date %}
+                {% set fire = (u.worker_profile.fire_date if u.worker_profile and u.worker_profile.fire_date else none) or u.fire_date %}
+                {% set is_workday = sched and ((d.weekday + 1)|string in (sched.work_days or '1,2,3,4,5').split(',')) and (not hire or d.date >= hire) and (not fire or d.date <= fire) %}
                 {# Visual cell: explicit absence mark > effective shift > default workday #}
                 {% set mark_type = shift.shift_type if shift else '' %}
                 {% if mark_type == 'off' %}
@@ -381,10 +409,11 @@ function deleteUserShifts(userId, name) {
 }
 
 function deleteAllMonthShifts() {
-    if (!confirm('{{ _("Delete ALL shifts for ALL monteurs this month?") }}')) return;
-    let done = 0;
     const users = [{% for u in all_users %}{{ u.id }}{% if not loop.last %},{% endif %}{% endfor %}];
     if (users.length === 0) return;
+    if (!confirm('{{ _("Delete ALL shifts for ALL monteurs this month?") }} ({{ month }}/{{ year }})')) return;
+    if (!confirm('{{ _("Are you sure? Deleted shifts are backed up in the audit log.") }}')) return;
+    let done = 0;
     users.forEach(uid => {
         csrfFetch('/schedule/monthly/delete', {
             method: 'POST',
