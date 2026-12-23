@@ -749,3 +749,14 @@ Dina: floor user, Koude Bereiding без CAVECO. Perf: N+1 убраны
 (341→12 SQL Maandplanning, главная 46→10). WebRTC: /calls, signaling в БД,
 самопроверка loopback, STUN/LAN. Ночная оптимизация: vacuum/чистка/отчёт
 админам, Настройки→System checks. См. СЕССИЯ_2026-12-22.txt
+
+2026-12-23 — Maandplanning: restore/protect + hours audit + Betaald + Pauzes + toggles (PA & :8080 deployed)
+47ce0c1 d894151 44defb1 5561987
+Maandplanning: plain-snapshot кэш (фикс DetachedInstanceError), объединение
+Aris=Aristidis, синхронизация PA и локального :8080, ensure_mechanic_schedules()
+на старте и кнопка /schedule/repair. Расчёт часов: единый _resolve_day_cell(),
+break_minutes=0, full→named shift, Vacations в графике/часах/PDF, убран
+Goede Vrijdag из праздников BE, ротация без выходных/праздников, PDF-выравнивание.
+Сводка: Gewerkt, Betaald (incl. Ziek & Vakantie), Pauzes (tijd/aantal),
+переключатели worker.sick_paid / worker.vacation_paid (по умолчанию вкл.).
+См. СЕССИЯ_2026-12-23.txt
