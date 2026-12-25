@@ -4,7 +4,7 @@
  *  - HTML pages: network-first, fallback to cache, fallback to offline.html
  *  - API / POST: always network (never cache mutations)
  */
-const CACHE = 'promaster-v16';
+const CACHE = 'promaster-v17';
 const OFFLINE_URL = '/static/offline.html';
 
 const PRECACHE = [
@@ -17,7 +17,9 @@ const PRECACHE = [
   '/static/js/scanner-common.js',
   '/static/js/html5-qrcode.min.js',
   '/static/js/offline-queue.js',
+  '/static/js/call-ringtone.js',
   '/static/js/call-notify.js',
+  '/static/audio/ringtone.wav',
   '/static/fonts/DejaVuSans.ttf',
   '/mobile',
   '/mobile/fault',
@@ -161,15 +163,23 @@ self.addEventListener('push', (event) => {
   const tag = (data.tag || 'promaster') + ':' + (data.url || '');
   event.waitUntil((async () => {
     const title = data.title || 'ProMaster';
+    const isCall = String(data.tag || '').startsWith('promaster-call-');
     const opts = {
       body: data.body || '',
       tag: tag,
       requireInteraction: true,
-      vibrate: [300, 100, 300, 100, 400],
       icon: '/static/icon-192.png',
       badge: '/static/icon-192.png',
       data: { url: data.url || '/' },
     };
+    if (Array.isArray(data.vibrate) && data.vibrate.length) {
+      opts.vibrate = data.vibrate;
+    } else if (isCall) {
+      opts.vibrate = [400, 150, 400, 150, 400, 150, 600];
+    } else {
+      opts.vibrate = [300, 100, 300, 100, 400];
+    }
+    if (data.renotify || isCall) opts.renotify = true;
     try {
       await self.registration.showNotification(title, opts);
     } catch (e) {

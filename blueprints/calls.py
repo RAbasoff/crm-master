@@ -18,6 +18,7 @@ from models import db, User, UserCallPresence, CallSignal, CallLog, now_local
 from utils import resolve_user_id, safe_commit, safe_int, role_required
 
 bp = Blueprint('calls', __name__)
+_PUSHED_CALLS = {}
 
 
 def _uid():
@@ -149,6 +150,40 @@ def api_signal_send():
         _touch_presence(me, in_call=False, call_with=None)
     if not safe_commit():
         return jsonify({'ok': False}), 500
+    if kind == 'ring' and not data.get('no_push'):
+        # Нативный Web Push на телефон (iPhone PWA / Android): системная вибрация и звук даже в фоне
+        now_ts = datetime.utcnow().timestamp()
+        # Чистим старые записи анти-дубля
+        if len(_PUSHED_CALLS) > 200:
+            cutoff_p = now_ts - 300
+            for k in [k for k, v in _PUSHED_CALLS.items() if v < cutoff_p]:
+                _PUSHED_CALLS.pop(k, None)
+        if _PUSHED_CALLS.get(call_id, 0) < now_ts - 15:
+            _PUSHED_CALLS[call_id] = now_ts
+            caller = db.session.get(User, me) if me else None
+            caller_name = (caller.display_name or caller.username) if caller else 'ProMaster'
+            is_vid = bool(isinstance(data.get('payload'), dict) and data.get('payload').get('video'))
+            title_p = '📹 Входящий видеозвонок' if is_vid else '📞 Входящий звонок'
+            body_p = f'{caller_name} звонит вам (ProMaster)'
+            to_uid = to_user
+            cid = call_id
+            from flask import current_app
+            _app = current_app._get_current_object()
+            import threading
+            def _send_call_push(_a=_app, uid=to_uid, t=title_p, b=body_p, c=cid):
+                try:
+                    with _a.app_context():
+                        from push import push_to_user
+                        push_to_user(
+                            uid, t, b, url='/', tag=f'promaster-call-{c}',
+                            vibrate=[400, 150, 400, 150, 400, 150, 600], renotify=True
+                        )
+                except Exception:
+                    pass
+            try:
+                threading.Thread(target=_send_call_push, name='call-push', daemon=True).start()
+            except Exception:
+                pass
     return jsonify({'ok': True, 'call_id': call_id, 'id': sig.id})
 
 

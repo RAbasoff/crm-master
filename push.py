@@ -71,7 +71,7 @@ def _private_key_for_webpush(priv_b64):
     return priv_b64
 
 
-def send_web_push(subscription_info, title, body, url=None, tag=None):
+def send_web_push(subscription_info, title, body, url=None, tag=None, vibrate=None, renotify=False):
     """Один Web Push. Возвращает 'ok' | 'dead' | 'error'.
 
     НЕ трогает БД: сетевой вызов не должен держать транзакцию открытой —
@@ -87,6 +87,10 @@ def send_web_push(subscription_info, title, body, url=None, tag=None):
         'url': url or '/',
         'tag': tag or 'promaster',
     }
+    if vibrate:
+        payload['vibrate'] = vibrate
+    if renotify:
+        payload['renotify'] = True
     try:
         # timeout обязателен: без него зависший HTTPS-коннект к FCM/Apple
         # занимает поток навсегда (был 504 на весь сайт)
@@ -125,7 +129,7 @@ def send_web_push(subscription_info, title, body, url=None, tag=None):
         return 'error'
 
 
-def push_to_user(user_id, title, body, url=None, tag=None):
+def push_to_user(user_id, title, body, url=None, tag=None, vibrate=None, renotify=False):
     """Отправить всем подпискам пользователя. Возвращает число успешных.
 
     Сначала читаем подписки и ЗАКРЫВАЕМ транзакцию, потом шлём (без БД),
@@ -143,7 +147,7 @@ def push_to_user(user_id, title, body, url=None, tag=None):
     for sid, endpoint, p256dh, auth in rows:
         res = send_web_push(
             {'endpoint': endpoint, 'keys': {'p256dh': p256dh, 'auth': auth}},
-            title, body, url=url, tag=tag)
+            title, body, url=url, tag=tag, vibrate=vibrate, renotify=renotify)
         if res == 'ok':
             ok_ids.append(sid)
         elif res == 'dead':

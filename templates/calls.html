@@ -41,6 +41,7 @@
       <strong id="rtcMe">—</strong>
       <span id="rtcHint" style="color:#888;font-size:12px">{{ _('Allow microphone access when asked') }}</span>
       <button type="button" class="btn btn-sm" id="btnTestMic" style="margin-left:auto;background:#eee">🎤 {{ _('Test mic') }}</button>
+      <button type="button" class="btn btn-sm" id="btnTestSound" style="background:#27ae60;color:#fff">🔊 {{ _('Ringtone & vibrate') }}</button>
       <button type="button" class="btn btn-sm" id="btnTestConn" style="background:#3498db;color:#fff">🔬 {{ _('Test connection') }}</button>
     </div>
     <div style="font-size:12px;color:#888">
@@ -72,6 +73,7 @@
 </div>
 
 <script>window.__PAGE_IS_CALLS = true;</script>
+<script src="/static/js/call-ringtone.js?v=1"></script>
 <script src="/static/js/webrtc-call.js?v=2"></script>
 <script>
 (function () {
@@ -162,9 +164,13 @@
     var acts = document.getElementById('cbActions');
     extra = extra || {};
     if (state === 'idle') {
+      if (window.CallRingtone) window.CallRingtone.stop();
       bar.style.display = 'none';
       document.getElementById('callVideos').style.display = 'none';
       return;
+    }
+    if (state !== 'incoming' && window.CallRingtone && window.CallRingtone.isRinging()) {
+      window.CallRingtone.stop();
     }
     bar.style.display = 'block';
     who.textContent = extra.peerName || CallRTC.peerName || '—';
@@ -173,13 +179,33 @@
       acts.innerHTML = '';
       var a = document.createElement('button'); a.className = 'btn-answer'; a.textContent = '✅ {{ _("Answer") }}';
       a.onclick = function () {
+        if (window.CallRingtone) window.CallRingtone.stop();
         if (extra.video) document.getElementById('callVideos').style.display = 'flex';
         CallRTC.accept();
       };
       var r = document.createElement('button'); r.className = 'btn-reject'; r.textContent = '✕ {{ _("Decline") }}';
-      r.onclick = function () { CallRTC.reject(); };
+      r.onclick = function () {
+        if (window.CallRingtone) window.CallRingtone.stop();
+        CallRTC.reject();
+      };
       acts.appendChild(a); acts.appendChild(r);
-      if (navigator.vibrate) { try { navigator.vibrate([200, 100, 200]); } catch (e) {} }
+      if (window.CallRingtone) {
+        window.CallRingtone.start(function (stInfo) {
+          if (stInfo && stInfo.blocked && !document.getElementById('btnUnlockRingCalls')) {
+            var ub = document.createElement('button');
+            ub.id = 'btnUnlockRingCalls';
+            ub.style.cssText = 'background:#f59e0b;color:#0f172a;width:100%;margin-top:6px';
+            ub.textContent = '🔇 Нажмите, чтобы включить звук и вибрацию';
+            ub.onclick = function () {
+              window.CallRingtone.unlock();
+              window.CallRingtone.start(function (s2) { if (s2 && s2.playing && ub.parentNode) ub.remove(); });
+            };
+            acts.appendChild(ub);
+          }
+        });
+      } else if (navigator.vibrate) {
+        try { navigator.vibrate([450, 150, 450, 150, 600]); } catch (e) {}
+      }
     } else if (state === 'outgoing') {
       st.textContent = '{{ _("Calling…") }}';
       acts.innerHTML = '';
@@ -257,6 +283,22 @@
         document.getElementById('rtcHint').textContent = '✅ {{ _("Microphone works") }}';
       }).catch(function (e) {
         document.getElementById('rtcHint').textContent = '❌ ' + e;
+      });
+    });
+
+    document.getElementById('btnTestSound').addEventListener('click', function () {
+      var hint = document.getElementById('rtcHint');
+      if (!window.CallRingtone) {
+        hint.textContent = '❌ Ringtone module missing';
+        return;
+      }
+      hint.textContent = '🔊 Проверка звука и вибрации…';
+      window.CallRingtone.test(function (st) {
+        if (st && st.playing) {
+          hint.textContent = '✅ Звук звонка работает' + (st.vibrateSupported ? ' + вибрация отправлена' : '');
+        } else {
+          hint.textContent = '⚠️ Браузер заблокировал звук — проверьте громкость сайта в браузере';
+        }
       });
     });
 

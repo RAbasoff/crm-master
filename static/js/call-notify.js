@@ -19,11 +19,9 @@
   var hbTimer = null;
   var stopped = false;
   var currentIncoming = null;
-  var ringTimer = null;
   var blinkTimer = null;
   var timeoutTimer = null;
   var origTitle = document.title;
-  var audioCtx = null;
   var handledCalls = {};
   var activeTimer = null;
   var webrtcLoading = null;
@@ -92,6 +90,9 @@
       '#callIncomingBox .cn-btn-no{background:#e74c3c;color:#fff;flex:1;min-width:105px}',
       '#callIncomingBox .cn-btn-open{background:rgba(255,255,255,.12);color:#e2e8f0;padding:10px 11px}',
       '#callIncomingBox .cn-btn-open:hover{background:rgba(255,255,255,.2)}',
+      '@keyframes cnGlowWarn{0%,100%{box-shadow:0 0 0 0 rgba(245,158,11,.7)}50%{box-shadow:0 0 0 8px rgba(245,158,11,0)}}',
+      '#callIncomingBox .cn-sound-warn{display:none;width:100%;margin-top:10px;padding:10px 12px;border:none;border-radius:10px;background:#f59e0b;color:#0f172a;font-size:13px;font-weight:800;cursor:pointer;animation:cnGlowWarn 1.3s infinite}',
+      '#callIncomingBox .cn-sound-ok{display:none;margin-top:8px;font-size:11px;color:#86efac;font-weight:600}',
       '#callsBtn.cn-ringing{background:rgba(39,174,96,.25)!important;color:#27ae60!important;animation:cnPulseRing 1.2s infinite}',
       '#callActiveWrap{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:2147483646;display:flex;flex-direction:column;align-items:center;gap:8px;max-width:94vw;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}',
       '#callActiveVideos{display:none;gap:8px;justify-content:center;flex-wrap:wrap;background:rgba(15,23,42,.92);padding:8px;border-radius:14px;box-shadow:0 12px 32px rgba(0,0,0,.35)}',
@@ -108,58 +109,8 @@
     document.head.appendChild(st);
   }
 
-  /* ---------- Ringtone (Web Audio API, no external files) ---------- */
-  function ensureAudioCtx() {
-    if (audioCtx) return audioCtx;
-    try {
-      var AC = window.AudioContext || window.webkitAudioContext;
-      if (AC) audioCtx = new AC();
-    } catch (e) {}
-    return audioCtx;
-  }
-
-  function unlockAudio() {
-    var ctx = ensureAudioCtx();
-    if (ctx && ctx.state === 'suspended') {
-      try { ctx.resume(); } catch (e) {}
-    }
-  }
-
-  document.addEventListener('click', unlockAudio, { passive: true });
-  document.addEventListener('keydown', unlockAudio, { passive: true });
-  document.addEventListener('touchstart', unlockAudio, { passive: true });
-
-  function playRingBurst() {
-    if (!currentIncoming) return;
-    var ctx = ensureAudioCtx();
-    if (ctx) {
-      try {
-        if (ctx.state === 'suspended') ctx.resume();
-        var now = ctx.currentTime;
-        var playTone = function (startOffset, dur) {
-          var gain = ctx.createGain();
-          gain.gain.setValueAtTime(0.001, now + startOffset);
-          gain.gain.exponentialRampToValueAtTime(0.16, now + startOffset + 0.04);
-          gain.gain.setValueAtTime(0.16, now + startOffset + dur - 0.05);
-          gain.gain.exponentialRampToValueAtTime(0.001, now + startOffset + dur);
-          gain.connect(ctx.destination);
-          [440, 554.37].forEach(function (freq) {
-            var osc = ctx.createOscillator();
-            osc.type = 'sine';
-            osc.frequency.setValueAtTime(freq, now + startOffset);
-            osc.connect(gain);
-            osc.start(now + startOffset);
-            osc.stop(now + startOffset + dur + 0.02);
-          });
-        };
-        playTone(0, 0.4);
-        playTone(0.52, 0.4);
-      } catch (e) {}
-    }
-    try {
-      if (navigator.vibrate) navigator.vibrate([280, 120, 280, 120, 280]);
-    } catch (e) {}
-  }
+  /* ---------- Ringtone & Vibration (CallRingtone engine) ---------- */
+  var lastRingAudioBlocked = false;
 
   function startRinging(callerName) {
     stopRinging();
@@ -170,14 +121,40 @@
       toggle = !toggle;
       document.title = toggle ? alertTitle : origTitle;
     }, 1100);
-    playRingBurst();
-    ringTimer = setInterval(playRingBurst, 2400);
+    if (window.CallRingtone) {
+      window.CallRingtone.start(updateSoundUI);
+    } else {
+      // Запасной вариант, если call-ringtone.js ещё не загружен
+      var s = document.createElement('script');
+      s.src = '/static/js/call-ringtone.js?v=1';
+      s.onload = function () {
+        if (currentIncoming && window.CallRingtone) window.CallRingtone.start(updateSoundUI);
+      };
+      document.head.appendChild(s);
+    }
+  }
+
+  function updateSoundUI(st) {
+    if (!st) return;
+    lastRingAudioBlocked = !!st.blocked;
+    var warn = document.getElementById('cnSoundWarn');
+    var ok = document.getElementById('cnSoundOk');
+    if (!warn || !ok) return;
+    if (st.blocked) {
+      warn.style.display = 'block';
+      ok.style.display = 'none';
+    } else if (st.playing) {
+      warn.style.display = 'none';
+      ok.style.display = 'block';
+    }
   }
 
   function stopRinging() {
-    if (ringTimer) { clearInterval(ringTimer); ringTimer = null; }
     if (blinkTimer) { clearInterval(blinkTimer); blinkTimer = null; }
     if (timeoutTimer) { clearTimeout(timeoutTimer); timeoutTimer = null; }
+    if (window.CallRingtone) {
+      try { window.CallRingtone.stop(); } catch (e) {}
+    }
     try { document.title = origTitle; } catch (e) {}
     var btn = document.getElementById('callsBtn');
     if (btn) btn.classList.remove('cn-ringing');
@@ -185,6 +162,7 @@
 
   function showOsNotification(call) {
     try {
+      if (!document.hidden) return;
       if (!window.Notification || Notification.permission !== 'granted') return;
       var n = new Notification('📞 ' + T('Incoming call', 'Входящий звонок'), {
         body: (call.from_name || ('#' + call.from_user)),
@@ -240,6 +218,8 @@
           '<div class="cn-sub">WebRTC · ProMaster CRM</div>' +
         '</div>' +
       '</div>' +
+      '<button type="button" class="cn-sound-warn" id="cnSoundWarn">🔇 Нажмите, чтобы включить звук и вибрацию</button>' +
+      '<div class="cn-sound-ok" id="cnSoundOk">🔊 Звонок воспроизводится</div>' +
       '<div class="cn-acts">' +
         '<button type="button" class="cn-btn-ok" id="cnBtnOk">✅ ' + esc(T('Answer', 'Ответить')) + '</button>' +
         '<button type="button" class="cn-btn-no" id="cnBtnNo">✕ ' + esc(T('Decline', 'Отклонить')) + '</button>' +
@@ -249,6 +229,23 @@
 
     var callsBtn = document.getElementById('callsBtn');
     if (callsBtn) callsBtn.classList.add('cn-ringing');
+
+    box.addEventListener('pointerdown', function (e) {
+      if (e.target && e.target.id === 'cnSoundWarn') {
+        e.stopPropagation();
+        if (window.CallRingtone) {
+          window.CallRingtone.unlock();
+          window.CallRingtone.start(updateSoundUI);
+        }
+      }
+    });
+    document.getElementById('cnSoundWarn').addEventListener('click', function (e) {
+      e.stopPropagation();
+      if (window.CallRingtone) {
+        window.CallRingtone.unlock();
+        window.CallRingtone.start(updateSoundUI);
+      }
+    });
 
     document.getElementById('cnBtnOk').addEventListener('click', function () {
       acceptInPlace();
@@ -449,7 +446,7 @@
   function acceptInPlace() {
     var sig = currentIncoming;
     if (!sig) return;
-    unlockAudio();
+    if (window.CallRingtone) window.CallRingtone.unlock();
     // Если браузер не даёт getUserMedia (например, http://IP_В_ЛОКАЛКЕ) — переходим на /calls
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       openOnCallsPage(true);
