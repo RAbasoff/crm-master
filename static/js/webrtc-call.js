@@ -29,13 +29,23 @@
     video: false,
     _localVideo: null,
     _remoteVideo: null,
+    _pollStarted: false,
+    _hbStarted: false,
+    _pendingIce: [],
 
     init: function (me, onChange) {
-      this.me = me;
-      this.onChange = onChange || function () {};
+      if (me) this.me = me;
+      if (onChange) this.onChange = onChange;
+      if (!this.me) return;
       this._makeAudio();
-      this._startPoll();
-      this._startHeartbeat();
+      if (!this._pollStarted) {
+        this._pollStarted = true;
+        this._startPoll();
+      }
+      if (!this._hbStarted) {
+        this._hbStarted = true;
+        this._startHeartbeat();
+      }
     },
 
     _makeAudio: function () {
@@ -80,13 +90,16 @@
           .then(function (r) { return r.json(); })
           .then((d) => {
             if (!d || !d.ok) return;
+            if (typeof d.latest_id === 'number' && d.latest_id > this.sinceId) {
+              this.sinceId = d.latest_id;
+            }
             (d.signals || []).forEach((s) => {
               this.sinceId = Math.max(this.sinceId, s.id);
               this._onSignal(s);
             });
           })
           .catch(function () {});
-        this.pollTimer = setTimeout(tick, fast ? 900 : 3000);
+        this.pollTimer = setTimeout(tick, fast ? 900 : 1500);
       };
       tick();
     },
@@ -104,14 +117,18 @@
       }).then(function (r) { return r.json(); });
     },
 
-    sendSignal: function (kind, payload) {
-      if (!this.peerId || !this.callId) return Promise.resolve();
+    sendSignalTo: function (toUser, callId, kind, payload) {
+      if (!toUser || !callId) return Promise.resolve();
       return this._api('/calls/api/signal', {
-        to_user: this.peerId,
-        call_id: this.callId,
+        to_user: toUser,
+        call_id: callId,
         kind: kind,
         payload: payload,
       });
+    },
+
+    sendSignal: function (kind, payload) {
+      return this.sendSignalTo(this.peerId, this.callId, kind, payload);
     },
 
     /* ---------- loopback self-test (без второго пользователя) ---------- */
@@ -216,7 +233,9 @@
       this.peerName = userName || ('#' + userId);
       this.video = !!video;
       this.callId = 'c' + this.me + '_' + Date.now();
-      this._setState('outgoing', { peerName: this.peerName });
+      this._setState('outgoing', { peerName: this.peerName, video: this.video });
+      // Сразу шлём сигнал ring до запроса микрофона, чтобы у получателя уведомление появилось мгновенно
+      this.sendSignal('ring', { video: this.video });
       return this._getMedia(this.video).then((stream) => {
         this.localStream = stream;
         if (this.video) this._emit('localvideo', stream);
@@ -224,12 +243,15 @@
         stream.getTracks().forEach((t) => pc.addTrack(t, stream));
         return pc.createOffer({ offerToReceiveAudio: true, offerToReceiveVideo: this.video });
       }).then((offer) => {
-        return this.pc.setLocalDescription(offer).then(() => this.sendSignal('offer', offer));
+        const offerPayload = {
+          type: offer.type,
+          sdp: offer.sdp,
+          video: this.video,
+        };
+        return this.pc.setLocalDescription(offer).then(() => this.sendSignal('offer', offerPayload));
       }).then(() => {
         this.sendSignal('ring', { video: this.video });
       }).catch((err) => {
-        this._cleanup();
-        this._setState('idle');
         this._emit('error', { message: String(err) });
       });
     },
@@ -239,10 +261,8 @@
       if (!s) return;
       if (s.kind === 'offer') {
         if (this.state !== 'idle') {
-          // занят — ответ busy
-          this.peerId = s.from_user;
-          this.callId = s.call_id;
-          this.sendSignal('busy');
+          // занят — ответ busy, не перезаписывая текущий активный звонок
+          this.sendSignalTo(s.from_user, s.call_id, 'busy');
           return;
         }
         this.peerId = s.from_user;
@@ -254,10 +274,23 @@
         this._setState('incoming', { peerName: this.peerName, video: this.video });
         this._emit('incoming', { from: this.peerName, fromId: s.from_user, video: this.video });
       } else if (s.kind === 'answer' && this.pc) {
-        this.pc.setRemoteDescription(new RTCSessionDescription(s.payload)).catch(function () {});
+        const answerDesc = (s.payload && s.payload.type)
+          ? { type: s.payload.type, sdp: s.payload.sdp }
+          : s.payload;
+        this.pc.setRemoteDescription(new RTCSessionDescription(answerDesc)).then(() => {
+          this._flushIce();
+        }).catch(function () {});
       } else if (s.kind === 'ice' && this.pc && s.payload) {
-        try { this.pc.addIceCandidate(new RTCIceCandidate(s.payload)); } catch (e) {}
+        if (this.pc.remoteDescription && this.pc.remoteDescription.type) {
+          try { this.pc.addIceCandidate(new RTCIceCandidate(s.payload)); } catch (e) {}
+        } else {
+          this._pendingIce.push(s.payload);
+        }
       } else if (s.kind === 'ring') {
+        if (this.state === 'incoming' && s.payload && s.payload.video) {
+          this.video = true;
+          this._setState('incoming', { peerName: this.peerName, video: true });
+        }
         this._emit('ringing', {});
       } else if (s.kind === 'accept') {
         this._emit('accepted', {});
@@ -274,17 +307,29 @@
       if (this.state !== 'incoming' || !this._pendingOffer) return;
       const offer = this._pendingOffer;
       this._pendingOffer = null;
+      const offerDesc = (offer && offer.type) ? { type: offer.type, sdp: offer.sdp } : offer;
       this._getMedia(this.video).then((stream) => {
+        if (this.state !== 'incoming') {
+          stream.getTracks().forEach((t) => { try { t.stop(); } catch (e) {} });
+          return null;
+        }
         this.localStream = stream;
         if (this.video) this._emit('localvideo', stream);
         const pc = this._createPC();
         stream.getTracks().forEach((t) => pc.addTrack(t, stream));
-        return pc.setRemoteDescription(new RTCSessionDescription(offer));
-      }).then(() => {
+        return pc.setRemoteDescription(new RTCSessionDescription(offerDesc)).then(() => {
+          this._flushIce();
+          return true;
+        });
+      }).then((res) => {
+        if (res === null || !this.pc) return null;
         return this.pc.createAnswer();
       }).then((answer) => {
+        if (!answer || !this.pc) return null;
         return this.pc.setLocalDescription(answer).then(() => this.sendSignal('answer', answer));
-      }).then(() => {
+      }).then((res) => {
+        if (res === null) return null;
+        this._setState('connecting', { peerName: this.peerName, video: this.video });
         return this.sendSignal('accept');
       }).catch((err) => {
         this._cleanup();
@@ -351,6 +396,28 @@
       if (this.remoteAudio) this.remoteAudio.srcObject = null;
       if (this._remoteVideo) this._remoteVideo.srcObject = null;
       this._wasIncoming = false;
+      this.video = false;
+      this._pendingIce = [];
+    },
+
+    _flushIce: function () {
+      if (!this.pc || !this.pc.remoteDescription) return;
+      var list = this._pendingIce.splice(0, this._pendingIce.length);
+      list.forEach((c) => {
+        try { this.pc.addIceCandidate(new RTCIceCandidate(c)); } catch (e) {}
+      });
+    },
+
+    handleIncomingOffer: function (signal) {
+      if (!signal || signal.kind !== 'offer') return;
+      this._onSignal(signal);
+    },
+
+    stop: function () {
+      if (this.hbTimer) { clearInterval(this.hbTimer); this.hbTimer = null; }
+      if (this.pollTimer) { clearTimeout(this.pollTimer); this.pollTimer = null; }
+      this._pollStarted = false;
+      this._hbStarted = false;
     },
   };
 

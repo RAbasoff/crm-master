@@ -11,6 +11,8 @@ from datetime import datetime, timedelta
 from flask import Blueprint, request, render_template, jsonify
 from flask_login import login_required, current_user
 from flask_babel import gettext as _
+from flask_wtf.csrf import generate_csrf
+from sqlalchemy import func
 
 from models import db, User, UserCallPresence, CallSignal, CallLog, now_local
 from utils import resolve_user_id, safe_commit, safe_int, role_required
@@ -19,20 +21,32 @@ bp = Blueprint('calls', __name__)
 
 
 def _uid():
-    return resolve_user_id() or getattr(current_user, 'id', None)
+    return safe_int(resolve_user_id() or getattr(current_user, 'id', None))
 
 
 def _touch_presence(user_id, in_call=None, call_with=None, client='web'):
+    now = now_local()
     row = UserCallPresence.query.filter_by(user_id=user_id).first()
     if not row:
         row = UserCallPresence(user_id=user_id)
         db.session.add(row)
-    row.last_seen = now_local()
-    row.client = client or row.client or 'web'
-    if in_call is not None:
-        row.in_call = bool(in_call)
-        row.call_with = call_with
-    return row
+        row.last_seen = now
+        row.client = client or 'web'
+        if in_call is not None:
+            row.in_call = bool(in_call)
+            row.call_with = call_with
+        return True
+    new_client = client or row.client or 'web'
+    new_in_call = row.in_call if in_call is None else bool(in_call)
+    new_call_with = row.call_with if in_call is None else call_with
+    fresh = bool(row.last_seen and (now - row.last_seen).total_seconds() < 10)
+    if (fresh and row.client == new_client and row.in_call == new_in_call and row.call_with == new_call_with):
+        return False
+    row.last_seen = now
+    row.client = new_client
+    row.in_call = new_in_call
+    row.call_with = new_call_with
+    return True
 
 
 @bp.route('/calls')
@@ -50,21 +64,23 @@ def api_users():
     now = now_local()
     online_rows = {
         p.user_id: p for p in UserCallPresence.query.filter(
-            UserCallPresence.last_seen >= now - timedelta(seconds=45)
+            UserCallPresence.last_seen >= now - timedelta(seconds=65)
         ).all()
     }
+    stale_call_cutoff = now - timedelta(minutes=5)
     out = []
     for u in User.query.filter(User.is_active_user == True).order_by(User.display_name, User.username).all():
         if u.id == me:
             continue
         pres = online_rows.get(u.id)
+        is_in_call = bool(pres and pres.in_call and pres.last_seen and pres.last_seen >= stale_call_cutoff)
         out.append({
             'id': u.id,
             'name': u.display_name or u.username,
             'role': u.role,
             'online': bool(pres),
-            'in_call': bool(pres and pres.in_call),
-            'call_with': pres.call_with if pres else None,
+            'in_call': is_in_call,
+            'call_with': pres.call_with if (pres and is_in_call) else None,
             'last_seen': pres.last_seen.isoformat(timespec='seconds') if pres else None,
         })
     # история последних 30
@@ -94,12 +110,16 @@ def api_users():
 @bp.route('/calls/api/heartbeat', methods=['POST'])
 @login_required
 def api_heartbeat():
-    """Пульс присутствия (раз в ~20с)."""
+    """Пульс присутствия (раз в ~20-25с)."""
     data = request.get_json(silent=True) or {}
     me = _uid()
-    _touch_presence(me, in_call=data.get('in_call'), call_with=data.get('call_with'),
-                    client=data.get('client') or 'web')
-    if not safe_commit():
+    if not me:
+        return jsonify({'ok': False, 'error': 'no user id'}), 400
+    in_call = data.get('in_call')
+    call_with = safe_int(data.get('call_with')) if in_call else None
+    dirty = _touch_presence(me, in_call=in_call, call_with=call_with,
+                            client=data.get('client') or 'web')
+    if dirty and not safe_commit():
         return jsonify({'ok': False}), 500
     return jsonify({'ok': True, 'now': now_local().isoformat(timespec='seconds')})
 
@@ -113,7 +133,7 @@ def api_signal_send():
     to_user = safe_int(data.get('to_user'))
     kind = (data.get('kind') or '').strip()
     call_id = (data.get('call_id') or '').strip()
-    if not to_user or kind not in ('offer', 'answer', 'ice', 'ring', 'accept', 'reject', 'hangup', 'busy'):
+    if not me or not to_user or kind not in ('offer', 'answer', 'ice', 'ring', 'accept', 'reject', 'hangup', 'busy'):
         return jsonify({'ok': False, 'error': 'bad request'}), 400
     if not call_id:
         call_id = 'c%d_%d' % (me or 0, int(datetime.utcnow().timestamp() * 1000) % 10**9)
@@ -123,9 +143,9 @@ def api_signal_send():
     sig = CallSignal(call_id=call_id, from_user=me, to_user=to_user, kind=kind, payload=payload)
     db.session.add(sig)
     # статус звонка в presence
-    if kind in ('offer', 'ring'):
+    if kind in ('offer', 'ring', 'accept'):
         _touch_presence(me, in_call=True, call_with=to_user)
-    elif kind == 'hangup':
+    elif kind in ('hangup', 'reject', 'busy'):
         _touch_presence(me, in_call=False, call_with=None)
     if not safe_commit():
         return jsonify({'ok': False}), 500
@@ -137,30 +157,53 @@ def api_signal_send():
 def api_signal_poll():
     """Получить новые сигналы для текущего пользователя."""
     me = _uid()
+    if not me:
+        return jsonify({'ok': False, 'error': 'no user id'}), 400
+    now = now_local()
     since = safe_int(request.args.get('since_id')) or 0
-    rows = (CallSignal.query
-            .filter(CallSignal.to_user == me, CallSignal.id > since)
-            .order_by(CallSignal.id.asc()).limit(50).all())
-    names = {u.id: (u.display_name or u.username) for u in User.query.all()}
+    latest_id = db.session.query(func.max(CallSignal.id)).filter(CallSignal.to_user == me).scalar() or 0
+    q = CallSignal.query.filter(CallSignal.to_user == me)
+    if since <= 0:
+        # При загрузке страницы отдаём только свежие недоставленные (не старше 90с),
+        # чтобы не звонить повторно по старым вызовам.
+        q = q.filter(
+            CallSignal.id <= latest_id,
+            CallSignal.delivered_at.is_(None),
+            CallSignal.created_at >= now - timedelta(seconds=90),
+        )
+    else:
+        q = q.filter(
+            CallSignal.id > since,
+            CallSignal.created_at >= now - timedelta(minutes=10),
+        )
+    rows = q.order_by(CallSignal.id.asc()).limit(50).all()
     out = []
-    for s in rows:
-        try:
-            payload = json.loads(s.payload) if s.payload else None
-        except Exception:
-            payload = s.payload
-        out.append({
-            'id': s.id,
-            'call_id': s.call_id,
-            'from_user': s.from_user,
-            'from_name': names.get(s.from_user, '?'),
-            'kind': s.kind,
-            'payload': payload,
-            'at': s.created_at.isoformat(timespec='seconds') if s.created_at else None,
-        })
-        s.delivered_at = now_local()
     if rows:
+        names = {u.id: (u.display_name or u.username) for u in User.query.all()}
+        for s in rows:
+            try:
+                payload = json.loads(s.payload) if s.payload else None
+            except Exception:
+                payload = s.payload
+            out.append({
+                'id': s.id,
+                'call_id': s.call_id,
+                'from_user': s.from_user,
+                'from_name': names.get(s.from_user, '?'),
+                'kind': s.kind,
+                'payload': payload,
+                'at': s.created_at.isoformat(timespec='seconds') if s.created_at else None,
+            })
+            s.delivered_at = now
         safe_commit()
-    return jsonify({'ok': True, 'signals': out, 'now': now_local().isoformat(timespec='seconds')})
+    return jsonify({
+        'ok': True,
+        'signals': out,
+        'now': now.isoformat(timespec='seconds'),
+        'me': me,
+        'latest_id': latest_id,
+        'csrf_token': generate_csrf(),
+    })
 
 
 @bp.route('/calls/api/log', methods=['POST'])
@@ -171,15 +214,24 @@ def api_call_log():
     me = _uid()
     other = safe_int(data.get('to_user') or data.get('from_user'))
     call_id = (data.get('call_id') or '').strip() or ('c%d' % int(datetime.utcnow().timestamp()))
-    if not other:
+    if not me or not other:
         return jsonify({'ok': False, 'error': 'no user'}), 400
+    direction = 'out' if data.get('direction', 'out') == 'out' else 'in'
+    from_u = me if direction == 'out' else other
+    to_u = other if direction == 'out' else me
     status = (data.get('status') or 'completed').strip()
     if status not in ('completed', 'missed', 'rejected', 'failed', 'busy'):
         status = 'completed'
+    # Защита от дублей в истории (например, при reject с двух сторон)
+    if call_id:
+        dup = CallLog.query.filter_by(call_id=call_id, from_user=from_u, to_user=to_u, status=status).first()
+        if dup:
+            _touch_presence(me, in_call=False, call_with=None)
+            return jsonify({'ok': True, 'id': dup.id})
     rec = CallLog(
         call_id=call_id,
-        from_user=me if data.get('direction', 'out') == 'out' else other,
-        to_user=other if data.get('direction', 'out') == 'out' else me,
+        from_user=from_u,
+        to_user=to_u,
         kind=(data.get('kind') or 'audio'),
         status=status,
         duration_sec=safe_int(data.get('duration_sec')) or 0,

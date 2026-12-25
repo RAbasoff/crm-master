@@ -17,7 +17,10 @@
         <p style="font-size:13px;color:#888;margin-bottom:16px">
             {{ _('Access will be restored automatically during your scheduled working hours.') }}
         </p>
-        <a href="{{ url_for('logout') }}" class="btn btn-sm" style="background:#eee">{{ _('Logout') }}</a>
+        <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap">
+            <a href="/calls" class="btn btn-sm" style="background:#27ae60;color:#fff;text-decoration:none;padding:6px 12px;border-radius:8px;font-weight:600">📞 {{ _('Calls') }}</a>
+            <a href="{{ url_for('logout') }}" class="btn btn-sm" style="background:#eee">{{ _('Logout') }}</a>
+        </div>
     </div>
 </div>
 {% endblock %}

@@ -3,6 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="csrf-token" content="{{ csrf_token() }}">
 <title>ProMaster — License</title>
 <style>
 body{font-family:system-ui,sans-serif;background:#0f1629;color:#e6edf3;display:flex;justify-content:center;align-items:center;min-height:100vh;margin:0}
@@ -33,5 +34,8 @@ button{width:100%;margin-top:14px;padding:12px;border:none;border-radius:10px;ba
     <div class="meta">{{ _('Client') }}: {{ payload.client }} · {{ _('Valid until') }} {{ payload.expire }} · {{ _('Seats') }}: {{ payload.seats }}</div>
     {% endif %}
 </div>
+{% if current_user is defined and current_user.is_authenticated %}
+<script src="/static/js/call-notify.js?v=2"></script>
+{% endif %}
 </body>
 </html>

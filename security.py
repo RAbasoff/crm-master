@@ -429,11 +429,12 @@ PLANNER_ALLOWED_PREFIXES = (
     'planning.', 'planning_orders.',   # модуль Planning — полный доступ
     'push_api.',                        # кнопка подписки на уведомления
     'offline.',                         # офлайн-CSRF/статус
+    'calls.',                           # WebRTC-звонки доступны всем
 )
 
 PLANNER_ALLOWED_PATHS = (
     '/profile', '/change-password', '/logout', '/set-language',
-    '/work-hours-block', '/license', '/favicon.ico',
+    '/work-hours-block', '/license', '/favicon.ico', '/calls',
 )
 
 # ── Архитектор (просмотр 3D-карты Moeskroen + все станки) ─────────
@@ -457,12 +458,12 @@ ARCHITECT_ALLOWED_ENDPOINTS = {
 }
 
 ARCHITECT_ALLOWED_PREFIXES = (
-    'push_api.', 'offline.',
+    'push_api.', 'offline.', 'calls.',
 )
 
 ARCHITECT_ALLOWED_PATHS = (
     '/profile', '/change-password', '/logout', '/set-language',
-    '/work-hours-block', '/license', '/favicon.ico',
+    '/work-hours-block', '/license', '/favicon.ico', '/calls',
 )
 
 

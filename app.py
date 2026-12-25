@@ -1050,8 +1050,8 @@ def before_request():
     if current_user.is_authenticated and not session.get('impersonate_admin_id') and user_schedule_restricted(current_user):
         allowed = ('login', 'logout', 'static', 'set_language', 'change_password', 'work_hours_block', 'switch_back', 'switch_user')
         endpoint = request.endpoint or ''
-        # Заявки на неисправность доступны ВСЕГДА (24/7)
-        if not (endpoint in allowed or endpoint.startswith('static') or endpoint.startswith('faults.') or endpoint.startswith('mobile.')):
+        # Заявки на неисправность и звонки доступны ВСЕГДА (24/7)
+        if not (endpoint in allowed or endpoint.startswith('static') or endpoint.startswith('faults.') or endpoint.startswith('mobile.') or endpoint.startswith('calls.')):
             if not is_user_at_work(current_user):
                 return redirect(url_for('work_hours_block'))
 
@@ -1086,16 +1086,16 @@ def before_request():
 # ── Подробный журнал активности (кто онлайн, что смотрит) ─────────
 _SKIP_LOG_PATHS = (
     '/notifications/unread', '/api/tool-wear/warnings', '/api/maintenance/reminders',
-    '/api/push/', '/static/', '/favicon',
+    '/api/push/', '/calls/api/', '/static/', '/favicon',
 )
 
 
 @app.after_request
 def no_cache_html(response):
-    """HTML не кешировать — иначе после обновления браузер показывает старую
-    версию и окно обновления зацикливается."""
+    """HTML и API звонков не кешировать — иначе браузер показывает старую версию или пропускает вызовы."""
     ct = response.headers.get('Content-Type') or ''
-    if 'text/html' in ct:
+    path = request.path or ''
+    if 'text/html' in ct or path.startswith('/calls/api/'):
         response.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, max-age=0'
         response.headers['Pragma'] = 'no-cache'
     return response

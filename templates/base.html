@@ -47,6 +47,7 @@
             <a href="/moeskroen/map2d" class="sb-item {% if request.endpoint == 'moeskroen.factory_map_2d' %}active{% endif %}" style="padding-left:32px"><span class="sb-icon" style="font-size:14px">🗺️</span>Moeskroen 2D</a>
             <a href="/moeskroen" class="sb-item {% if request.endpoint == 'moeskroen.dashboard' %}active{% endif %}" style="padding-left:32px"><span class="sb-icon" style="font-size:14px">🏭</span>{{ _('Overview') }}</a>
             <a href="/machines" class="sb-item {% if request.endpoint == 'machines.machines_list' %}active{% endif %}"><span class="sb-icon">⚙️</span>{{ _('Machines') }}</a>
+            <a href="/calls" class="sb-item {% if 'calls' in (request.endpoint or '') %}active{% endif %}"><span class="sb-icon">📞</span>{{ _('Calls') }}</a>
             {% if impersonate_admin_id %}
             <a href="/switch-back" class="sb-item" style="color:#ffb74d;font-weight:700"><span class="sb-icon">↩</span>{{ _('Back to admin') }}</a>
             {% endif %}
@@ -169,8 +170,11 @@
             {% if has_access('messages') %}
             <a href="/messages" class="sb-item {% if 'message' in (request.endpoint or '') %}active{% endif %}"><span class="sb-icon">✉️</span>{{ _('Messages') }}</a>
             {% endif %}
+            <a href="/calls" class="sb-item {% if 'calls' in (request.endpoint or '') %}active{% endif %}"><span class="sb-icon">📞</span>{{ _('Calls') }}</a>
             <a href="/notifications" class="sb-item {% if request.endpoint == 'notifications.notifications_list' %}active{% endif %}"><span class="sb-icon">🔔</span>{{ _('Notifications') }}</a>
             </div>
+            {% else %}
+            <a href="/calls" class="sb-item {% if 'calls' in (request.endpoint or '') %}active{% endif %}"><span class="sb-icon">📞</span>{{ _('Calls') }}</a>
             {% endif %}
             
             <div class="sb-section" onclick="toggleSbGroup(this)">{{ _('Staff') }} <span class="sb-arrow">▼</span></div>
@@ -321,6 +325,11 @@
             <a href="/chat/" class="tb-btn" style="position:relative;text-decoration:none" title="{{ _('Chat') }}">
                 ✉️{% if chat_unread > 0 %}<span style="position:absolute;top:2px;right:2px;background:#25d366;color:white;font-size:10px;font-weight:700;min-width:16px;height:16px;line-height:16px;text-align:center;border-radius:8px;padding:0 4px;border:2px solid white">{{ chat_unread }}</span>{% endif %}
             </a>
+            {% if current_user.is_authenticated %}
+            <a href="/calls" id="callsBtn" class="tb-btn {% if request.endpoint and 'calls' in (request.endpoint or '') %}active{% endif %}" style="position:relative;text-decoration:none" title="{{ _('Calls') }}">
+                📞
+            </a>
+            {% endif %}
             <button class="tb-btn" id="notifBtn" onclick="toggleNotifications()" style="position:relative">
                 🔔<span id="notifCount" style="display:none;position:absolute;top:2px;right:2px;background:#e74c3c;color:white;font-size:10px;font-weight:700;min-width:16px;height:16px;line-height:16px;text-align:center;border-radius:8px;padding:0 4px;border:2px solid white"></span>
             </button>
@@ -419,7 +428,19 @@ window.__BOOT = {
         "Ask the administrator to install the update": {{ _("Ask the administrator to install the update")|tojson }},
         "Updates take effect after restarting the app": {{ _("Updates take effect after restarting the app")|tojson }},
         "View all results": {{ _("View all results")|tojson }},
-        "View as this user?": {{ _("View as this user?")|tojson }}
+        "View as this user?": {{ _("View as this user?")|tojson }},
+        "Calls": {{ _("Calls")|tojson }},
+        "Incoming call": {{ _("Incoming call")|tojson }},
+        "Incoming call…": {{ _("Incoming call…")|tojson }},
+        "Incoming video call…": {{ _("Incoming video call…")|tojson }},
+        "Answer": {{ _("Answer")|tojson }},
+        "Decline": {{ _("Decline")|tojson }},
+        "Hang up": {{ _("Hang up")|tojson }},
+        "Mute": {{ _("Mute")|tojson }},
+        "Unmute": {{ _("Unmute")|tojson }},
+        "In call": {{ _("In call")|tojson }},
+        "Connected": {{ _("Connected")|tojson }},
+        "Call error": {{ _("Call error")|tojson }}
     }
 };
 </script>
@@ -750,6 +771,10 @@ window.__BOOT = {
         }, true);
     })();
     </script>
+
+    {% if current_user.is_authenticated and not (request.endpoint and 'calls' in (request.endpoint or '')) %}
+    <script src="/static/js/call-notify.js?v=2"></script>
+    {% endif %}
 
 </body>
 </html>

@@ -71,10 +71,12 @@
   <div class="acts" id="cbActions"></div>
 </div>
 
-<script src="/static/js/webrtc-call.js"></script>
+<script>window.__PAGE_IS_CALLS = true;</script>
+<script src="/static/js/webrtc-call.js?v=2"></script>
 <script>
 (function () {
   var me = null;
+  var rtcInited = false;
   var users = [];
 
   function esc(s) {
@@ -136,8 +138,12 @@
         if (!d || !d.ok) return;
         me = d.me;
         users = d.users || [];
-        var meU = users.filter(function () { return false; })[0];
         document.getElementById('rtcMe').textContent = '{{ _("Me") }} #' + me;
+        if (me && !rtcInited) {
+          rtcInited = true;
+          CallRTC.init(me, onRtcEvent);
+          resumePendingIncomingCall();
+        }
         renderUsers();
         renderHistory(d.history);
       })
@@ -163,10 +169,13 @@
     bar.style.display = 'block';
     who.textContent = extra.peerName || CallRTC.peerName || '—';
     if (state === 'incoming') {
-      st.textContent = '{{ _("Incoming call…") }}';
+      st.textContent = extra.video ? '{{ _("Incoming video call…") }}' : '{{ _("Incoming call…") }}';
       acts.innerHTML = '';
       var a = document.createElement('button'); a.className = 'btn-answer'; a.textContent = '✅ {{ _("Answer") }}';
-      a.onclick = function () { CallRTC.accept(); };
+      a.onclick = function () {
+        if (extra.video) document.getElementById('callVideos').style.display = 'flex';
+        CallRTC.accept();
+      };
       var r = document.createElement('button'); r.className = 'btn-reject'; r.textContent = '✕ {{ _("Decline") }}';
       r.onclick = function () { CallRTC.reject(); };
       acts.appendChild(a); acts.appendChild(r);
@@ -197,8 +206,13 @@
       renderBar('idle');
       loadUsers();
     } else if (evt === 'error') {
-      renderBar('idle');
-      alert('{{ _("Call error") }}: ' + (data.message || ''));
+      var stEl = document.getElementById('cbStatus');
+      if (stEl && CallRTC.state !== 'idle') {
+        stEl.textContent = '{{ _("Call error") }}: ' + (data.message || '');
+      } else {
+        renderBar('idle');
+        alert('{{ _("Call error") }}: ' + (data.message || ''));
+      }
     } else if (evt === 'localvideo') {
       var lv = document.getElementById('localVideo');
       lv.srcObject = data; lv.play().catch(function () {});
@@ -213,9 +227,28 @@
     }
   }
 
+  function resumePendingIncomingCall() {
+    try {
+      var raw = sessionStorage.getItem('promaster_pending_incoming_call');
+      if (!raw) return;
+      sessionStorage.removeItem('promaster_pending_incoming_call');
+      var sig = JSON.parse(raw);
+      if (!sig || sig.kind !== 'offer') return;
+      if (sig.savedAt && (Date.now() - sig.savedAt) > 60000) return;
+      CallRTC.handleIncomingOffer(sig);
+      if (/[?&]answer=1(?:&|$)/.test(window.location.search)) {
+        try {
+          window.history.replaceState({}, '', '/calls');
+        } catch (e) {}
+        if (CallRTC.state === 'incoming') {
+          CallRTC.accept();
+        }
+      }
+    } catch (e) {}
+  }
+
   document.addEventListener('DOMContentLoaded', function () {
     loadUsers();
-    CallRTC.init(me, onRtcEvent);
     setInterval(loadUsers, 15000);
 
     document.getElementById('btnTestMic').addEventListener('click', function () {

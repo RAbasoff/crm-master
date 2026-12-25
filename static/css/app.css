@@ -55,6 +55,7 @@
         .topbar-right { margin-left: auto; display: flex; align-items: center; gap: 4px; }
         .tb-btn { background: none; border: none; color: #889; cursor: pointer; padding: 8px; border-radius: 8px; font-size: 16px; position: relative; transition: 0.2s; text-decoration: none; display: flex; align-items: center; }
         .tb-btn:hover { color: #333; background: #f0f2f5; }
+        .tb-btn.active { color: #5b9cf6; background: rgba(91,156,246,0.1); }
         .tb-btn .badge-dot { position: absolute; top: 6px; right: 6px; width: 8px; height: 8px; background: #e74c3c; border-radius: 50%; display: none; border: 2px solid #fff; }
         .tb-btn.has-notif .badge-dot { display: block; }
         .tb-user { color: #555; font-size: 13px; padding: 6px 10px; text-decoration: none; white-space: nowrap; font-weight: 500; }
@@ -359,6 +360,7 @@
         body.dark-mode .search-wrap input:focus { border-color: #5b9cf6; background: #161b22; }
         body.dark-mode .tb-btn { color: #8b949e; }
         body.dark-mode .tb-btn:hover { color: #c9d1d9; background: #21262d; }
+        body.dark-mode .tb-btn.active { color: #5b9cf6; background: rgba(91,156,246,0.15); }
         body.dark-mode .tb-user { color: #8b949e; }
         body.dark-mode .tb-sep { background: #21262d; }
         body.dark-mode .lang-pill { color: #8b949e; }

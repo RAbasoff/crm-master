@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#1a1a2e">
+<meta name="csrf-token" content="{{ csrf_token() }}">
 <title>{{ _('My day plan') }} — ProMaster</title>
 <style>
 *{margin:0;padding:0;box-sizing:border-box}
@@ -119,5 +120,6 @@ h1{font-size:20px;font-weight:800;margin-bottom:4px}
 <a class="btn" href="/two?status=completed&mine=1" style="background:#059669">✅ {{ _('Completed TWO / parts used') }}</a>
 <a class="btn ghost" href="/two">{{ _('All TWO') }}</a>
 <a class="btn ghost" href="/mobile">{{ _('Mobile home') }}</a>
+<script src="/static/js/call-notify.js?v=2"></script>
 </body>
 </html>
