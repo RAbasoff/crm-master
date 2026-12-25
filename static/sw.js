@@ -4,7 +4,7 @@
  *  - HTML pages: network-first, fallback to cache, fallback to offline.html
  *  - API / POST: always network (never cache mutations)
  */
-const CACHE = 'promaster-v17';
+const CACHE = 'promaster-v18';
 const OFFLINE_URL = '/static/offline.html';
 
 const PRECACHE = [
@@ -19,7 +19,7 @@ const PRECACHE = [
   '/static/js/offline-queue.js',
   '/static/js/call-ringtone.js',
   '/static/js/call-notify.js',
-  '/static/audio/ringtone.wav',
+  '/static/audio/ringtone.wav?v=2',
   '/static/fonts/DejaVuSans.ttf',
   '/mobile',
   '/mobile/fault',

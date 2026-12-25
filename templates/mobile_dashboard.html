@@ -213,8 +213,8 @@
         <a href="/messages"><span>💬</span>{{ _('Chat') }}</a>
         <a href="/profile"><span>👤</span>{{ _('Profile') }}</a>
     </div>
-    <script src="/static/js/call-ringtone.js?v=1"></script>
-    <script src="/static/js/call-notify.js?v=3"></script>
+    <script src="/static/js/call-ringtone.js?v=2"></script>
+    <script src="/static/js/call-notify.js?v=4"></script>
     <script>
     (function(){
         var btn = document.getElementById('mobileCallSoundBtn');
@@ -230,7 +230,7 @@
                 if (st.playing) {
                     msg.style.background = '#eafaf1';
                     msg.style.color = '#1e8449';
-                    msg.textContent = '✅ Звук звонка работает' + (vOk ? ' + вибрация отправлена на телефон' : ' (на iPhone вибрация работает через Push-уведомления в PWA)');
+                    msg.textContent = '✅ Звук звонка работает' + (vOk ? ' + вибрация отправлена на телефон' : ' (на iPhone браузер Safari не вибрирует — вибрация на iPhone приходит только через системный Push при заблокированном экране)');
                 } else {
                     msg.style.background = '#fdecea';
                     msg.style.color = '#c0392b';

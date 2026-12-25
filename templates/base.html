@@ -773,8 +773,8 @@ window.__BOOT = {
     </script>
 
     {% if current_user.is_authenticated and not (request.endpoint and 'calls' in (request.endpoint or '')) %}
-    <script src="/static/js/call-ringtone.js?v=1"></script>
-    <script src="/static/js/call-notify.js?v=3"></script>
+    <script src="/static/js/call-ringtone.js?v=2"></script>
+    <script src="/static/js/call-notify.js?v=4"></script>
     {% endif %}
 
 </body>

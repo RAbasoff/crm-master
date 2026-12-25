@@ -126,7 +126,7 @@
     } else {
       // Запасной вариант, если call-ringtone.js ещё не загружен
       var s = document.createElement('script');
-      s.src = '/static/js/call-ringtone.js?v=1';
+      s.src = '/static/js/call-ringtone.js?v=2';
       s.onload = function () {
         if (currentIncoming && window.CallRingtone) window.CallRingtone.start(updateSoundUI);
       };

@@ -4,8 +4,8 @@
 (function () {
   'use strict';
 
-  var RING_URL = '/static/audio/ringtone.wav?v=1';
-  var VIBE_PATTERN = [450, 150, 450, 150, 450, 150, 600];
+  var RING_URL = '/static/audio/ringtone.wav?v=2';
+  var VIBE_PATTERN = [500, 180, 500, 180, 500, 180, 650];
 
   var ringAudio = null;
   var audioCtx = null;
@@ -151,24 +151,35 @@
     }
     try {
       var now = ctx.currentTime;
-      var playRingTone = function (offset, dur) {
+      var playNote = function (offset, dur, freq) {
         var g = ctx.createGain();
         g.gain.setValueAtTime(0.002, now + offset);
-        g.gain.linearRampToValueAtTime(0.65, now + offset + 0.02);
-        g.gain.setValueAtTime(0.65, now + offset + dur - 0.04);
-        g.gain.linearRampToValueAtTime(0.001, now + offset + dur);
+        g.gain.linearRampToValueAtTime(0.55, now + offset + 0.012);
+        g.gain.exponentialRampToValueAtTime(0.001, now + offset + dur);
         g.connect(ctx.destination);
-        [880, 1108.73, 1760].forEach(function (freq) {
-          var o = ctx.createOscillator();
-          o.type = freq === 880 ? 'triangle' : 'sine';
-          o.frequency.setValueAtTime(freq, now + offset);
-          o.connect(g);
-          o.start(now + offset);
-          o.stop(now + offset + dur + 0.02);
-        });
+        var o1 = ctx.createOscillator();
+        o1.type = 'sine';
+        o1.frequency.setValueAtTime(freq, now + offset);
+        o1.connect(g);
+        o1.start(now + offset);
+        o1.stop(now + offset + dur + 0.02);
+        var o2 = ctx.createOscillator();
+        var g2 = ctx.createGain();
+        g2.gain.setValueAtTime(0.18, now + offset);
+        g2.gain.exponentialRampToValueAtTime(0.001, now + offset + dur * 0.5);
+        o2.type = 'sine';
+        o2.frequency.setValueAtTime(freq * 2, now + offset);
+        o2.connect(g2);
+        g2.connect(ctx.destination);
+        o2.start(now + offset);
+        o2.stop(now + offset + dur * 0.55);
       };
-      playRingTone(0.0, 0.42);
-      playRingTone(0.62, 0.42);
+      [659.25, 783.99, 880.0, 1046.5].forEach(function (f, idx) {
+        playNote(idx * 0.22, idx === 3 ? 0.55 : 0.34, f);
+      });
+      [783.99, 880.0, 1046.5, 1318.51].forEach(function (f, idx) {
+        playNote(1.42 + idx * 0.22, idx === 3 ? 0.58 : 0.34, f);
+      });
       return true;
     } catch (e) {
       return false;
