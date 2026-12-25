@@ -73,9 +73,10 @@ def orders_list():
     page = request.args.get('page', 1, type=int)
     sf = request.args.get('status', '')
     wf = request.args.get('worker', '')
-    q = Opdracht.query
+    from sqlalchemy.orm import joinedload
+    q = Opdracht.query.options(joinedload(Opdracht.verantwoordelijke), joinedload(Opdracht.monteur))
     if sf: q = q.filter_by(status=sf)
-    if wf: q = q.filter_by(monteur_id=wf)
+    if wf and str(wf).isdigit(): q = q.filter_by(monteur_id=int(wf))
     pagination = q.order_by(Opdracht.aangemaakt.desc()).paginate(page=page, per_page=25, error_out=False)
     orders = pagination.items
     workers = Monteur.query.filter_by(actief=True).all()
@@ -87,16 +88,27 @@ def orders_list():
 @role_required('admin', 'director', 'technician')
 def order_new():
     if request.method == 'POST':
+        klant_id = safe_int(request.form.get('klant_id'))
+        apparaat = (request.form.get('apparaat') or '').strip()
+        probleem = (request.form.get('probleem') or '').strip()
+        if not klant_id or not apparaat or not probleem:
+            flash(_('Client, device and problem are required'), 'error')
+            return redirect(url_for('orders.order_new'))
+        mid = safe_int(request.form.get('monteur_id')) or None
+        arb = safe_float(request.form.get('arbeidskosten'), 0) or 0
+
         def _make():
             return Opdracht(
                 nummer=genereer_nummer(),
-                responsible_id=request.form['klant_id'],
-                monteur_id=request.form.get('monteur_id') or None,
-                apparaat=request.form['apparaat'],
+                responsible_id=klant_id,
+                monteur_id=mid,
+                apparaat=apparaat,
                 model=request.form.get('model', ''),
                 serienummer=request.form.get('serienummer', ''),
-                probleem=request.form['probleem'],
-                arbeidskosten=safe_float(request.form.get('arbeidskosten'), 0),
+                probleem=probleem,
+                arbeidskosten=arb,
+                onderdelenkosten=0,
+                totaal=arb,
                 status='aangenomen',
                 created_by=resolve_user_id()
             )
@@ -125,7 +137,14 @@ def order_new():
 @login_required
 @role_required('admin', 'director', 'technician')
 def order_detail(order_id):
-    order = Opdracht.query.get_or_404(order_id)
+    from sqlalchemy.orm import joinedload, selectinload
+    order = (Opdracht.query
+             .options(joinedload(Opdracht.verantwoordelijke),
+                      joinedload(Opdracht.monteur),
+                      selectinload(Opdracht.photos),
+                      selectinload(Opdracht.videos),
+                      selectinload(Opdracht.mutaties))
+             .get_or_404(order_id))
     return render_template('order_detail.html', order=order)
 
 
@@ -133,13 +152,13 @@ def order_detail(order_id):
 @login_required
 @role_required('admin', 'director', 'technician')
 def order_edit(order_id):
-    order = Opdracht.query.get_or_404(order_id)
+    order = db.get_or_404(Opdracht, order_id)
     if request.method == 'POST':
-        order.monteur_id = request.form.get('monteur_id') or None
-        order.apparaat = request.form['apparaat']
+        order.monteur_id = safe_int(request.form.get('monteur_id')) or None
+        order.apparaat = (request.form.get('apparaat') or order.apparaat or '').strip() or order.apparaat
         order.model = request.form.get('model', '')
         order.serienummer = request.form.get('serienummer', '')
-        order.probleem = request.form['probleem']
+        order.probleem = (request.form.get('probleem') or order.probleem or '').strip() or order.probleem
         order.diagnose = request.form.get('diagnose', '')
         order.uitgevoerd = request.form.get('uitgevoerd', '')
         order.arbeidskosten = safe_float(request.form.get('arbeidskosten'), 0)

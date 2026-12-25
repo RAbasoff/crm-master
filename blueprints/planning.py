@@ -67,37 +67,49 @@ def planning_calendar():
     for p in (PlanShipment.query.filter(PlanShipment.ship_date.between(week_start, week_end)).all()):
         by_day[p.ship_date]['shipments'].append(p)
 
-    # ─── дашборд-статистика ───
+    # ─── дашборд-статистика (минимум запросов) ───
+    _soon3 = today + timedelta(days=3)
+    _od_pur = PlanPurchase.query.filter(PlanPurchase.status == 'planned', PlanPurchase.planned_date < today).count()
+    _od_prod = PlanProduction.query.filter(PlanProduction.status == 'planned', PlanProduction.prod_date < today).count()
+    _od_ship, _up_ship = db.session.query(
+        db.func.coalesce(db.func.sum(db.case((db.and_(PlanShipment.status == 'planned', PlanShipment.ship_date < today), 1), else_=0)), 0),
+        db.func.coalesce(db.func.sum(db.case((db.and_(PlanShipment.status == 'planned', PlanShipment.ship_date.between(today, _soon3)), 1), else_=0)), 0),
+    ).one()
+    _open_prod, _done_wk = db.session.query(
+        db.func.coalesce(db.func.sum(db.case((PlanProduction.status == 'planned', 1), else_=0)), 0),
+        db.func.coalesce(db.func.sum(db.case((db.and_(PlanProduction.status == 'done', PlanProduction.prod_date.between(week_start, week_end)), 1), else_=0)), 0),
+    ).one()
     stats = {
         'week_purchases': sum(len(d['purchases']) for d in days),
         'week_production': sum(len(d['production']) for d in days),
         'week_shipments': sum(len(d['shipments']) for d in days),
-        'overdue_purchases': PlanPurchase.query.filter(
-            PlanPurchase.status == 'planned', PlanPurchase.planned_date < today).count(),
-        'overdue_production': PlanProduction.query.filter(
-            PlanProduction.status == 'planned', PlanProduction.prod_date < today).count(),
-        'overdue_shipments': PlanShipment.query.filter(
-            PlanShipment.status == 'planned', PlanShipment.ship_date < today).count(),
-        'upcoming_shipments': PlanShipment.query.filter(
-            PlanShipment.status == 'planned',
-            PlanShipment.ship_date.between(today, today + timedelta(days=3))).count(),
-        'open_production': PlanProduction.query.filter(PlanProduction.status == 'planned').count(),
-        'done_this_week': PlanProduction.query.filter(
-            PlanProduction.status == 'done',
-            PlanProduction.prod_date.between(week_start, week_end)).count(),
+        'overdue_purchases': _od_pur,
+        'overdue_production': _od_prod,
+        'overdue_shipments': int(_od_ship or 0),
+        'upcoming_shipments': int(_up_ship or 0),
+        'open_production': int(_open_prod or 0),
+        'done_this_week': int(_done_wk or 0),
     }
 
     # Ф3: умные подсказки
-    low_stock = _low_stock_items()
+    low_stock = _low_stock_items()[:20]
     open_shipments = (PlanShipment.query.filter(PlanShipment.status == 'planned')
                       .order_by(PlanShipment.ship_date.asc()).limit(15).all())
+    # Батчем подгружаем остатки склада для open_shipments (без N+1)
+    from models import VoorraadItem
+    _all_fg = VoorraadItem.query.all() if open_shipments else []
+    _fg_by_code = {(i.supplier_part_number or '').strip().lower(): i for i in _all_fg if (i.supplier_part_number or '').strip()}
+    _fg_by_name = {(i.naam or '').strip().lower(): i for i in _all_fg if (i.naam or '').strip()}
     ship_checks = []
     for s in open_shipments:
-        item = _fg_item_for(s.article_code, s.article_name)
+        c_key = (s.article_code or '').strip().lower()
+        n_key = (s.article_name or '').strip().lower()
+        item = _fg_by_code.get(c_key) or _fg_by_name.get(n_key)
         avail = (item.hoeveelheid or 0) if item else None
         ship_checks.append({'s': s, 'item': item, 'avail': avail,
                             'ok': avail is not None and avail >= (s.qty or 0)})
     open_plans = (PlanProduction.query.filter(PlanProduction.status == 'planned')
+                  .options(db.joinedload(PlanProduction.machine))
                   .order_by(PlanProduction.prod_date.asc()).limit(15).all())
     return render_template('planning.html', days=days,
                            week_start=week_start, week_end=week_end,
@@ -131,7 +143,8 @@ def planning_purchases():
         q = q.filter(PlanPurchase.planned_date >= (f_from.date() if hasattr(f_from, 'date') else f_from))
     if f_to:
         q = q.filter(PlanPurchase.planned_date <= (f_to.date() if hasattr(f_to, 'date') else f_to))
-    items = q.order_by(PlanPurchase.planned_date.asc(), PlanPurchase.id.asc()).all()
+    items = (q.options(db.joinedload(PlanPurchase.contractor))
+             .order_by(PlanPurchase.planned_date.asc(), PlanPurchase.id.asc()).limit(500).all())
     contractors = Contractor.query.order_by(Contractor.company_name).all()
     return render_template('planning_purchases.html', items=items,
                            contractors=contractors, edit=edit,
@@ -224,7 +237,8 @@ def planning_production():
         q = q.filter(PlanProduction.prod_date >= (f_from.date() if hasattr(f_from, 'date') else f_from))
     if f_to:
         q = q.filter(PlanProduction.prod_date <= (f_to.date() if hasattr(f_to, 'date') else f_to))
-    items = q.order_by(PlanProduction.prod_date.asc(), PlanProduction.priority.desc(), PlanProduction.id.asc()).all()
+    items = (q.options(db.joinedload(PlanProduction.machine))
+             .order_by(PlanProduction.prod_date.asc(), PlanProduction.priority.desc(), PlanProduction.id.asc()).limit(500).all())
     machines = Machine.query.order_by(Machine.name).all()
     return render_template('planning_production.html', items=items,
                            machines=machines, edit=edit,
@@ -268,11 +282,13 @@ def planning_production_save():
     if item.prod_date is None:
         item.prod_date = now_local().date()
     item.notes = (request.form.get('notes') or '').strip()
-    # Явный флаг «в загрузке станков» (0/1 из формы)
-    item.count_in_load = (request.form.get('count_in_load') or '0') not in ('0', '', 'false', 'False')
+    # Явный флаг «в загрузке станков» (hidden=0 + checkbox=1 -> берём getlist!)
+    cil_vals = [v.strip().lower() for v in request.form.getlist('count_in_load')]
+    item.count_in_load = ('1' in cil_vals or 'on' in cil_vals or 'true' in cil_vals)
 
     # Поломка / ТО: warning всегда; в strict-режиме — жёсткая отмена (если не force)
-    force = (request.form.get('force') or '') in ('1', 'on', 'true')
+    force_vals = [v.strip().lower() for v in request.form.getlist('force')]
+    force = ('1' in force_vals or 'on' in force_vals or 'true' in force_vals)
     if item.machine_id and item.count_in_load and item.prod_date:
         conflicts = _day_conflict_labels(item.machine_id, item.prod_date)
         if conflicts:
@@ -630,7 +646,15 @@ def _week_conflicts(week_start, week_end):
     def _alert(mid, kind, text):
         alerts.setdefault(mid, {'faults': [], 'to': []})[kind].append(text)
 
-    for f in FaultReport.query.filter(FaultReport.machine_id.isnot(None)).all():
+    ws_stages, we_stages = week_start, week_end
+    ws_dt = datetime.combine(week_start, datetime.min.time())
+    we_dt = datetime.combine(week_end + timedelta(days=1), datetime.min.time())
+    for f in (FaultReport.query
+              .filter(FaultReport.machine_id.isnot(None),
+                      FaultReport.status != 'rejected',
+                      FaultReport.created_at < we_dt,
+                      db.or_(FaultReport.resolved_at.is_(None), FaultReport.resolved_at >= ws_dt))
+              .all()):
         st = (f.status or '').lower()
         if st == 'rejected':
             continue
@@ -642,6 +666,8 @@ def _week_conflicts(week_start, week_end):
             end = resolved or start
         else:
             end = resolved or week_end
+        if end < week_start or start > week_end:
+            continue
         d = max(start, week_start)
         while d <= min(end, week_end):
             _add(f.machine_id, d, 'fault')
@@ -649,9 +675,11 @@ def _week_conflicts(week_start, week_end):
         if week_start <= end and start <= week_end:
             _alert(f.machine_id, 'faults',
                    f'#{f.serial_no or f.id} {f.title or ""} ({st}, {start.strftime("%d.%m")})')
-    for pl in MaintenancePlan.query.filter(
-            MaintenancePlan.machine_id.isnot(None),
-            MaintenancePlan.status != 'cancelled').all():
+    for pl in (MaintenancePlan.query
+               .filter(MaintenancePlan.machine_id.isnot(None),
+                       MaintenancePlan.status != 'cancelled',
+                       MaintenancePlan.planned_start <= week_end)
+               .all()):
         if not pl.planned_start:
             continue
         start = pl.planned_start.date() if hasattr(pl.planned_start, 'date') else pl.planned_start
@@ -661,6 +689,8 @@ def _week_conflicts(week_start, week_end):
             end = start + timedelta(days=max(int(pl.window_days or 0) - 1, 0))
         else:
             end = start
+        if end < week_start or start > week_end:
+            continue
         d = max(start, week_start)
         while d <= min(end, week_end):
             _add(pl.machine_id, d, 'to')
@@ -668,12 +698,12 @@ def _week_conflicts(week_start, week_end):
         if week_start <= end and start <= week_end:
             _alert(pl.machine_id, 'to',
                    f'#{pl.id} {pl.title or ""} ({start.strftime("%d.%m")})')
-    # Обслуживание ДРУГОГО оборудования (MRO: муле, щиты и т.п.), привязанное
-    # к станку — тоже занимает машину. Правило владельца 2026-11-28: карта
-    # загрузки должна учитывать и его.
     from models import EquipmentMaintenance
-    for em in EquipmentMaintenance.query.filter(
-            EquipmentMaintenance.machine_id.isnot(None)).all():
+    for em in (EquipmentMaintenance.query
+               .filter(EquipmentMaintenance.machine_id.isnot(None),
+                       db.or_(EquipmentMaintenance.date.between(week_start, week_end),
+                              EquipmentMaintenance.next_date.between(week_start, week_end)))
+               .all()):
         d0 = em.date
         if hasattr(d0, 'date'):
             d0 = d0.date()
@@ -746,7 +776,7 @@ def planning_load():
             avail = (_day_available(row['key'][1], d, day_tags, cap)
                      if row['key'][0] == 'm' else cap)
             pct = round(total / avail * 100, 0) if avail > 0 else (100.0 if total else 0.0)
-            if total > cap:
+            if total > avail:
                 tags.append('overload')
             wo_counts = {}
             for i in items:
@@ -1007,16 +1037,16 @@ def planning_export_xlsx():
     ws.title = 'Inkoop'
     ws.append([_('Date'), _('Code'), _('Name'), _('Qty'), _('Unit'),
                _('Supplier'), _('Status'), _('Notes')])
-    for p in PlanPurchase.query.order_by(PlanPurchase.planned_date.asc()).all():
+    for p in PlanPurchase.query.options(db.joinedload(PlanPurchase.contractor)).order_by(PlanPurchase.planned_date.asc()).all():
         ws.append([p.planned_date.isoformat(), p.article_code, p.article_name,
-                   p.qty, p.unit, p.Contractor.company_name if p.contractor else '',
+                   p.qty, p.unit, p.contractor.company_name if p.contractor else '',
                    STATUS_LABELS.get(p.status, p.status), p.notes or ''])
 
     ws = wb.create_sheet('Productie')
     ws.append([_('Date'), _('Code'), _('Name'), _('Qty'), _('Unit'),
                _('Machine'), _('Work order'), _('Lot'), _('Priority'),
                _('Hours'), _('Shift'), _('Status'), _('Notes')])
-    for p in PlanProduction.query.order_by(PlanProduction.prod_date.asc()).all():
+    for p in PlanProduction.query.options(db.joinedload(PlanProduction.machine)).order_by(PlanProduction.prod_date.asc()).all():
         ws.append([p.prod_date.isoformat(), p.article_code, p.article_name,
                    p.qty, p.unit,
                    (p.machine.name if p.machine else p.machine_name) or '',
@@ -1061,34 +1091,43 @@ def planning_kpi():
     prev_month_start = prev_month_end.replace(day=1)
 
     def _stats_for(ms, me):
-        pur_total = PlanPurchase.query.filter(PlanPurchase.planned_date.between(ms, me)).count()
-        pur_done = PlanPurchase.query.filter(PlanPurchase.planned_date.between(ms, me), PlanPurchase.status == 'done').count()
-        prod_total = PlanProduction.query.filter(PlanProduction.prod_date.between(ms, me)).count()
-        prod_done = PlanProduction.query.filter(PlanProduction.prod_date.between(ms, me), PlanProduction.status == 'done').count()
-        ship_total = PlanShipment.query.filter(PlanShipment.ship_date.between(ms, me)).count()
-        ship_done = PlanShipment.query.filter(PlanShipment.ship_date.between(ms, me), PlanShipment.status == 'done').count()
-        # "in time" = done before or on planned date
-        ship_ontime = 0
-        for s in PlanShipment.query.filter(PlanShipment.ship_date.between(ms, me), PlanShipment.status == 'done').all():
-            ship_ontime += 1  # simplified: done = on time unless we track actual date
+        # 3 агрегата вместо 6 COUNT(*) + лишнего цикла
+        p_tot, p_done = db.session.query(
+            db.func.count(PlanPurchase.id),
+            db.func.coalesce(db.func.sum(db.case((PlanPurchase.status == 'done', 1), else_=0)), 0),
+        ).filter(PlanPurchase.planned_date.between(ms, me)).one()
+        pr_tot, pr_done = db.session.query(
+            db.func.count(PlanProduction.id),
+            db.func.coalesce(db.func.sum(db.case((PlanProduction.status == 'done', 1), else_=0)), 0),
+        ).filter(PlanProduction.prod_date.between(ms, me)).one()
+        sh_tot, sh_done = db.session.query(
+            db.func.count(PlanShipment.id),
+            db.func.coalesce(db.func.sum(db.case((PlanShipment.status == 'done', 1), else_=0)), 0),
+        ).filter(PlanShipment.ship_date.between(ms, me)).one()
         return {
-            'pur_total': pur_total, 'pur_done': pur_done,
-            'prod_total': prod_total, 'prod_done': prod_done,
-            'ship_total': ship_total, 'ship_done': ship_done,
-            'ship_ontime': ship_ontime,
+            'pur_total': int(p_tot or 0), 'pur_done': int(p_done or 0),
+            'prod_total': int(pr_tot or 0), 'prod_done': int(pr_done or 0),
+            'ship_total': int(sh_tot or 0), 'ship_done': int(sh_done or 0),
+            'ship_ontime': int(sh_done or 0),
         }
 
     cur = _stats_for(month_start, month_end)
     prev = _stats_for(prev_month_start, prev_month_end)
 
-    # machine utilization: hours planned vs capacity (22 working days × 16h)
-    prod_hours = (db.session.query(db.func.coalesce(db.func.sum(PlanProduction.hours), 0))
-                  .filter(PlanProduction.prod_date.between(month_start, month_end),
-                          PlanProduction.status != 'cancelled',
-                          PlanProduction.count_in_load.isnot(False)).scalar() or 0)
+    # machine utilization: hours planned vs capacity (5 working days/week Mon-Fri!)
     working_days = sum(1 for i in range((month_end - month_start).days + 1)
-                       if (month_start + timedelta(days=i)).weekday() < 6)
+                       if (month_start + timedelta(days=i)).weekday() < 5)
     capacity_hours = working_days * DAY_CAPACITY_HOURS
+
+    # Один запрос GROUP BY вместо 30 отдельных SUM() (prod_hours + daily sparkline)
+    daily_map = dict(
+        db.session.query(PlanProduction.prod_date, db.func.coalesce(db.func.sum(PlanProduction.hours), 0))
+        .filter(PlanProduction.prod_date.between(month_start, month_end),
+                PlanProduction.status != 'cancelled',
+                PlanProduction.count_in_load.isnot(False))
+        .group_by(PlanProduction.prod_date).all()
+    )
+    prod_hours = float(sum(float(v or 0) for v in daily_map.values()))
     utilization = round(prod_hours / capacity_hours * 100, 1) if capacity_hours else 0
 
     # top machines by hours
@@ -1101,14 +1140,10 @@ def planning_kpi():
                 PlanProduction.count_in_load.isnot(False))
         .group_by('name').order_by(db.desc('hours')).limit(8).all())
 
-    # daily breakdown for sparkline
     daily = []
     for i in range((month_end - month_start).days + 1):
         d = month_start + timedelta(days=i)
-        h = (db.session.query(db.func.coalesce(db.func.sum(PlanProduction.hours), 0))
-             .filter(PlanProduction.prod_date == d, PlanProduction.status != 'cancelled',
-                     PlanProduction.count_in_load.isnot(False)).scalar() or 0)
-        daily.append({'date': d.isoformat(), 'hours': float(h)})
+        daily.append({'date': d.isoformat(), 'hours': float(daily_map.get(d, 0) or 0)})
 
     return render_template('planning_kpi.html',
                            month_start=month_start, month_end=month_end,
@@ -1153,7 +1188,7 @@ def planning_month():
         if p.planned_date in weeks.get(p.planned_date.isocalendar()[1], {}).get('days', {}):
             weeks[p.planned_date.isocalendar()[1]]['days'][p.planned_date]['purchases'].append(p)
             weeks[p.planned_date.isocalendar()[1]]['purchases'].append(p)
-    for p in PlanProduction.query.filter(PlanProduction.prod_date.between(month_start, month_end)).all():
+    for p in PlanProduction.query.options(db.joinedload(PlanProduction.machine)).filter(PlanProduction.prod_date.between(month_start, month_end)).all():
         if p.prod_date in weeks.get(p.prod_date.isocalendar()[1], {}).get('days', {}):
             weeks[p.prod_date.isocalendar()[1]]['days'][p.prod_date]['production'].append(p)
             weeks[p.prod_date.isocalendar()[1]]['production'].append(p)
@@ -1181,13 +1216,17 @@ def planning_month():
 def planning_report_pdf():
     """Недельная сводка PDF: планы по трём потокам + KPI."""
     from pdf_utils import find_pdf_font, ensure_fpdf
-    FPDF = ensure_fpdf().FPDF
+    try:
+        FPDF = ensure_fpdf().FPDF
+    except Exception as _fpdf_err:
+        flash(_('PDF unavailable: {}').format(_fpdf_err), 'error')
+        return redirect(url_for('planning.planning_calendar'))
     anchor = _anchor_date()
     week_start, week_end = _week_bounds(anchor)
 
-    purchases = PlanPurchase.query.filter(
+    purchases = PlanPurchase.query.options(db.joinedload(PlanPurchase.contractor)).filter(
         PlanPurchase.planned_date.between(week_start, week_end)).order_by(PlanPurchase.planned_date).all()
-    production = PlanProduction.query.filter(
+    production = PlanProduction.query.options(db.joinedload(PlanProduction.machine)).filter(
         PlanProduction.prod_date.between(week_start, week_end)).order_by(PlanProduction.prod_date, PlanProduction.priority.desc()).all()
     shipments = PlanShipment.query.filter(
         PlanShipment.ship_date.between(week_start, week_end)).order_by(PlanShipment.ship_date).all()
@@ -1197,8 +1236,12 @@ def planning_report_pdf():
     pdf.set_auto_page_break(auto=True, margin=15)
     pdf.add_page()
     if font_path:
-        pdf.add_font('DejaVu', '', font_path, uni=True)
-        pdf.set_font('DejaVu', '', 10)
+        try:
+            pdf.add_font('DejaVu', '', font_path)
+            pdf.set_font('DejaVu', '', 10)
+        except TypeError:
+            pdf.add_font('DejaVu', '', font_path, uni=True)
+            pdf.set_font('DejaVu', '', 10)
     else:
         pdf.set_font('Helvetica', '', 10)
 

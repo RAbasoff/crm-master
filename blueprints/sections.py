@@ -9,16 +9,25 @@ from flask_babel import gettext as _
 from werkzeug.utils import secure_filename
 import os, io, json
 
-from models import (db, FactorySection, Machine, User, Verantwoordelijke)
+from models import (db, FactorySection, Machine, User, Verantwoordelijke, Equipment, FloorMapLine, TWOAssignment)
 from utils import role_required, safe_commit, safe_float, safe_int
-from security import director_only
+from security import director_only, get_user_section_ids
 
 bp = Blueprint('sections', __name__)
 
 @bp.route('/sections')
 @login_required
 def sections_list():
-    sections = FactorySection.query.all()
+    from sqlalchemy.orm import joinedload, selectinload
+    q = FactorySection.query.options(
+        selectinload(FactorySection.machines),
+        selectinload(FactorySection.responsible_persons),
+        joinedload(FactorySection.responsible_user),
+    ).order_by(FactorySection.name)
+    sec_ids = get_user_section_ids(current_user)
+    if sec_ids is not None:
+        q = q.filter(FactorySection.id.in_(list(sec_ids))) if sec_ids else q.filter(False)
+    sections = q.all()
     return render_template('sections.html', sections=sections)
 
 
@@ -82,9 +91,12 @@ def section_edit(section_id):
 @login_required
 @role_required('admin')
 def section_delete(section_id):
-    s = FactorySection.query.get_or_404(section_id)
-    for m in s.machines:
+    s = db.get_or_404(FactorySection, section_id)
+    for m in list(s.machines or []):
         m.section_id = None
+    Equipment.query.filter_by(section_id=s.id).update({'section_id': None}, synchronize_session=False)
+    FloorMapLine.query.filter_by(section_id=s.id).update({'section_id': None}, synchronize_session=False)
+    TWOAssignment.query.filter_by(section_id=s.id).update({'section_id': None}, synchronize_session=False)
     db.session.delete(s)
     if not safe_commit():
         flash(_('Save failed'), 'error')

@@ -18,17 +18,42 @@ bp = Blueprint('notifications', __name__)
 @bp.route('/notifications')
 @login_required
 def notifications_list():
-    notifications = Notification.query.filter_by(user_id=resolve_user_id()).order_by(Notification.created_at.desc()).limit(50).all()
-    push_count = PushSubscription.query.filter_by(user_id=current_user.id).count()
+    uid = resolve_user_id()
+    notifications = Notification.query.filter_by(user_id=uid).order_by(Notification.created_at.desc()).limit(50).all() if uid is not None else []
+    push_count = PushSubscription.query.filter_by(user_id=uid).count() if uid is not None else 0
     return render_template('notifications.html', notifications=notifications, push_count=push_count)
+
+
+@bp.route('/notifications/recent')
+@login_required
+def notifications_recent():
+    """Лёгкий JSON для выпадающего списка колокольчика (вместо парсинга всей HTML-страницы)."""
+    uid = resolve_user_id()
+    if uid is None:
+        return jsonify([])
+    limit = max(1, min(int(request.args.get('limit', 15) or 15), 50))
+    rows = (Notification.query
+            .filter_by(user_id=uid)
+            .order_by(Notification.created_at.desc())
+            .limit(limit).all())
+    return jsonify([{
+        'id': n.id,
+        'title': n.title or '',
+        'message': n.message or '',
+        'link': n.link or '',
+        'type': n.type or 'info',
+        'is_read': bool(n.is_read),
+        'time': n.created_at.strftime('%d-%m %H:%M') if n.created_at else '',
+    } for n in rows])
 
 @bp.route('/notifications/unread')
 @login_required
 def notifications_unread():
-    # resolve_user_id: цеховой (ResponsibleAuth 'r_N') видит уведомления
-    # связанного User — иначе колокольчик всегда пустой («нет ничего»)
+    uid = resolve_user_id()
+    if uid is None:
+        return jsonify({'count': 0, 'latest': None})
     q = Notification.query.filter(
-        Notification.user_id == resolve_user_id(),
+        Notification.user_id == uid,
         db.or_(Notification.is_read == False, Notification.is_read.is_(None)))  # noqa: E712
     count = q.count()
     latest = q.order_by(Notification.id.desc()).first()
@@ -46,11 +71,12 @@ def notifications_unread():
 @bp.route('/notifications/<int:notif_id>/read', methods=['POST'])
 @login_required
 def notification_read(notif_id):
-    n = Notification.query.get_or_404(notif_id)
-    if n.user_id == resolve_user_id():
-        n.is_read = True
-        if not safe_commit():
-            return jsonify({'error': 'Save failed'}), 500
+    n = db.get_or_404(Notification, notif_id)
+    if n.user_id != resolve_user_id():
+        return jsonify({'error': 'Forbidden'}), 403
+    n.is_read = True
+    if not safe_commit():
+        return jsonify({'error': 'Save failed'}), 500
     return jsonify({'success': True})
 
 @bp.route('/notifications/read-all', methods=['POST'])
@@ -69,15 +95,23 @@ def notifications_read_all():
 def reminders():
     """Unified reminders page — maintenance + consumables + overdue."""
     from sqlalchemy.orm import joinedload
+    from sqlalchemy import or_, and_
     today = now_local().date()
-    soon_7 = today + timedelta(days=7)
     soon_30 = today + timedelta(days=30)
+    uid = resolve_user_id()
 
-    # Machine parts with upcoming maintenance
-    part_q = MachinePart.query.options(joinedload(MachinePart.machine))
-    if not current_user.has_role('admin', 'director', 'technician'):
-        machine_ids = [m.id for m in current_user.assigned_machines]
-        part_q = part_q.filter(MachinePart.machine_id.in_(machine_ids))
+    # Machine parts with upcoming maintenance — фильтр в SQL, а не full-table scan!
+    part_q = MachinePart.query.options(joinedload(MachinePart.machine)).filter(
+        or_(
+            and_(MachinePart.next_replacement.isnot(None), MachinePart.next_replacement <= soon_30),
+            and_(MachinePart.next_maintenance.isnot(None), MachinePart.next_maintenance <= soon_30),
+        )
+    )
+    is_staff = current_user.has_role('admin', 'director', 'technician')
+    if not is_staff:
+        from security import filter_machines_for_user
+        vis_ids = [m.id for m in filter_machines_for_user(Machine.query.with_entities(Machine.id)).all()]
+        part_q = part_q.filter(MachinePart.machine_id.in_(vis_ids)) if vis_ids else part_q.filter(False)
 
     overdue_parts = []
     upcoming_parts = []
@@ -97,33 +131,34 @@ def reminders():
             else:
                 upcoming_parts.append(entry)
 
-    # Consumables
-    consumables = VoorraadItem.query.filter(
-        VoorraadItem.consumable_type.isnot(None),
-        VoorraadItem.next_replacement.isnot(None),
-        VoorraadItem.next_replacement <= soon_30
-    ).order_by(VoorraadItem.next_replacement).all()
+    # Consumables & Low stock — только сотрудникам
+    consumables = []
+    low_stock = []
+    if is_staff:
+        consumables = VoorraadItem.query.filter(
+            VoorraadItem.consumable_type.isnot(None),
+            VoorraadItem.next_replacement.isnot(None),
+            VoorraadItem.next_replacement <= soon_30
+        ).order_by(VoorraadItem.next_replacement).all()
+        low_stock = VoorraadItem.query.filter(
+            VoorraadItem.minimum > 0,
+            VoorraadItem.hoeveelheid <= VoorraadItem.minimum
+        ).limit(100).all()
 
     overdue_consumables = [c for c in consumables if c.next_replacement < today]
     upcoming_consumables = [c for c in consumables if today <= c.next_replacement <= soon_30]
-
-    # Low stock
-    low_stock = VoorraadItem.query.filter(
-        VoorraadItem.hoeveelheid <= VoorraadItem.minimum
-    ).all()
 
     overdue_parts.sort(key=lambda x: x['date'])
     upcoming_parts.sort(key=lambda x: x['date'])
 
     # Личные / общие напоминания
-    from sqlalchemy import or_
-    from models import user_reminder_target
     mine_q = UserReminder.query.filter(
-        or_(UserReminder.created_by == current_user.id,
-            UserReminder.targets.any(User.id == current_user.id))
+        or_(UserReminder.created_by == uid,
+            UserReminder.targets.any(User.id == uid))
     ).order_by(UserReminder.is_done.asc(), UserReminder.due_at.asc().nullslast(),
-               UserReminder.created_at.desc()).all()
-    all_users = User.query.filter(User.is_active_user == True).order_by(User.display_name, User.username).all()
+               UserReminder.created_at.desc()).all() if uid is not None else []
+    all_users = (User.query.filter(User.is_active_user == True).order_by(User.display_name, User.username).all()
+                 if (current_user.has_role('admin', 'director') or len(mine_q) > 0) else [])
 
     return render_template('reminders.html',
         overdue_parts=overdue_parts, upcoming_parts=upcoming_parts,
@@ -168,7 +203,7 @@ def reminder_new():
     # Уведомления получателям (заголовок «Напоминание») — одной пачкой
     create_notifications([{'user_id': u.id, 'title': 'Reminder', 'message': title,
                            'type': 'info', 'link': '/reminders'}
-                          for u in r.targets if u.id != current_user.id])
+                          for u in r.targets if u.id != resolve_user_id()])
     flash(_('Reminder created'), 'success')
     return redirect(url_for('notifications.reminders'))
 
@@ -176,9 +211,9 @@ def reminder_new():
 @bp.route('/reminders/<int:rem_id>/done', methods=['POST'])
 @login_required
 def reminder_done(rem_id):
-    r = UserReminder.query.get_or_404(rem_id)
-    # отметить может автор или любой, кому адресовано
-    allowed = r.created_by == current_user.id or any(t.id == current_user.id for t in r.targets)
+    r = db.get_or_404(UserReminder, rem_id)
+    uid = resolve_user_id()
+    allowed = r.created_by == uid or any(t.id == uid for t in r.targets)
     if not allowed and not current_user.has_role('admin', 'director'):
         flash(_('Access denied'), 'error')
         return redirect(url_for('notifications.reminders'))
@@ -191,8 +226,8 @@ def reminder_done(rem_id):
 @bp.route('/reminders/<int:rem_id>/delete', methods=['POST'])
 @login_required
 def reminder_delete(rem_id):
-    r = UserReminder.query.get_or_404(rem_id)
-    if r.created_by != current_user.id and not current_user.has_role('admin'):
+    r = db.get_or_404(UserReminder, rem_id)
+    if r.created_by != resolve_user_id() and not current_user.has_role('admin', 'director'):
         flash(_('Access denied'), 'error')
         return redirect(url_for('notifications.reminders'))
     db.session.delete(r)
@@ -227,14 +262,16 @@ def consumable_reminders():
 @login_required
 def notifications_test():
     """Тестовое уведомление текущему пользователю."""
-    create_notification(
-        current_user.id,
-        'Test notification',
-        'Hallo! Dit is een testmelding van ProMaster. Als u dit ziet, werken pop-up, geluid en trilling.',
-        'info',
-        '/',
-    )
+    uid = resolve_user_id()
+    if uid is not None:
+        create_notification(
+            uid,
+            'Test notification',
+            'Hallo! Dit is een testmelding van ProMaster. Als u dit ziet, werken pop-up, geluid en trilling.',
+            'info',
+            '/',
+        )
     if request.method == 'POST' or request.headers.get('X-Requested-With') or request.is_json:
         return jsonify({'ok': True, 'message': 'Test notification sent'})
     flash(_('Test notification sent'), 'success')
-    return redirect(url_for('notifications.notifications_list') if 'notifications_list' in [r.endpoint for r in __import__('flask').current_app.url_map.iter_rules()] else '/')
+    return redirect(url_for('notifications.notifications_list'))

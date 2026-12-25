@@ -5,7 +5,7 @@ import re as _re
 from datetime import date as _date, datetime
 
 from flask import render_template, request, redirect, url_for, flash
-from flask_login import login_required
+from flask_login import current_user, login_required
 from flask_babel import gettext as _
 
 from models import (db, EquipmentMaintenance, MuleDevice, MuleDevicePart,
@@ -31,18 +31,23 @@ def equipment_mule_list():
 @role_required('admin', 'director', 'technician')
 def equipment_mule_card(device_id):
     """Карточка муле: паспорт + история ТО + миграции + дата следующего ТО."""
-    dev = MuleDevice.query.get_or_404(device_id)
+    from sqlalchemy.orm import joinedload
+    dev = db.get_or_404(MuleDevice, device_id)
+    ns = dev.normalized_serial()
+    # Фильтруем в SQL, а не грузим ВСЮ таблицу EquipmentMaintenance!
+    conds = [EquipmentMaintenance.device_id == dev.id]
+    if ns:
+        conds.append(db.and_(EquipmentMaintenance.device_id.is_(None),
+                             EquipmentMaintenance.serial.isnot(None)))
     recs = (EquipmentMaintenance.query
-            .filter(EquipmentMaintenance.record_type.isnot('repair'),
-                    db.not_(EquipmentMaintenance.number.like('OJ-%')))
+            .options(joinedload(EquipmentMaintenance.machine))
+            .filter(db.or_(EquipmentMaintenance.record_type.is_(None), EquipmentMaintenance.record_type != 'repair'),
+                    db.not_(EquipmentMaintenance.number.like('OJ-%')),
+                    db.or_(*conds))
             .order_by(EquipmentMaintenance.date.desc(), EquipmentMaintenance.id.desc())
             .all())
-    # записи этого устройства: device_id или совпадение серийника
-    ns = dev.normalized_serial()
-    mine, timeline = [], []
-    for r in recs:
-        if r.device_id == dev.id or (not r.device_id and ns and _norm_serial(r.serial) == ns):
-            mine.append(r)
+    mine = [r for r in recs if r.device_id == dev.id or (not r.device_id and ns and _norm_serial(r.serial) == ns)]
+    timeline = []
     for r in reversed(mine):
         mname = r.machine.name if r.machine else '—'
         if not timeline or timeline[-1][1] != mname:
@@ -57,7 +62,8 @@ def equipment_mule_card(device_id):
     parts_catalog = (MuleDevicePart.query
                      .filter_by(device_id=dev.id)
                      .order_by(MuleDevicePart.name).all())
-    warehouse_items = VoorraadItem.query.order_by(VoorraadItem.naam).all()
+    warehouse_items = (VoorraadItem.query.order_by(VoorraadItem.naam).limit(200).all()
+                       if current_user.has_role('admin', 'technician') else [])
     return render_template('equipment_mule_card.html', dev=dev, records=mine,
                            timeline=timeline, last_to=last_to, next_to=next_to,
                            parts_catalog=parts_catalog, warehouse_items=warehouse_items)
@@ -71,36 +77,33 @@ def equipment_mule_checklist():
     ym = (request.args.get('month') or '').strip()
     try:
         y, m = int(ym[:4]), int(ym[5:7])
-        if not (1 <= m <= 12):
-            raise ValueError
+        month_start = _date(y, m, 1)
     except Exception:
         t = now_local().date()
         y, m = t.year, t.month
-    month_start = _date(y, m, 1)
+        month_start = _date(y, m, 1)
     month_end = _date(y + (m == 12), (m % 12) + 1, 1)
     devices = _mule_devices()
     recs = (EquipmentMaintenance.query
-            .filter(EquipmentMaintenance.record_type.isnot('repair'),
+            .filter(db.or_(EquipmentMaintenance.record_type.is_(None), EquipmentMaintenance.record_type != 'repair'),
                     db.not_(EquipmentMaintenance.number.like('OJ-%')),
                     EquipmentMaintenance.date >= month_start,
                     EquipmentMaintenance.date < month_end)
             .order_by(EquipmentMaintenance.date.asc()).all())
-    # соответствие записей ↔ строк реестра: device_id → серийник → имя;
-    # как в карточке, чтобы legacy-записи не терялись
     dev_by_id = {d.id: d for d in MuleDevice.query.all()}
+    dev_by_norm_sn = {}
+    for d2 in dev_by_id.values():
+        nsn = d2.normalized_serial()
+        if nsn and nsn not in dev_by_norm_sn:
+            dev_by_norm_sn[nsn] = d2
 
     def _rec_key(r):
         dev = dev_by_id.get(r.device_id) if r.device_id else None
-        if dev is None:
-            ns = _norm_serial(r.serial)
-            if ns:
-                for d2 in dev_by_id.values():
-                    if d2.normalized_serial() == ns:
-                        dev = d2
-                        break
+        ns = _norm_serial(r.serial)
+        if dev is None and ns:
+            dev = dev_by_norm_sn.get(ns)
         if dev is not None:
             return 'd:%s' % dev.id
-        ns = _norm_serial(r.serial)
         if ns:
             return 's:' + ns
         nn = _re.sub(r'\s+', ' ', (r.name or '').strip().lower())
@@ -271,7 +274,7 @@ def equipment_mule_list_pdf():
         x = x0
         for txt, w in row:
             pdf.set_xy(x, y0)
-            pdf.multi_cell(w, h, pdf_text(txt), border=1)
+            pdf.multi_cell(w, line_h, pdf_text(txt), border=1, new_x='RIGHT', new_y='TOP')
             x += w
         pdf.set_xy(x0, y0 + h)
         if with_hist and d['history']:

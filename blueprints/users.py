@@ -10,13 +10,13 @@ from werkzeug.utils import secure_filename
 import os, io, json
 
 from config import Config, LANGUAGES, SECTION_KEYS
-from models import (db, User, Machine, UserSectionAccess,
+from models import (db, User, Machine, UserSectionAccess, user_machine, fault_technicians, two_workers,
                     Verantwoordelijke, Monteur, AuditLog, CylinderLog, CylinderOrder,
                     FactorySection, FaultReport, Invoice, MachineDocument, MachinePart,
                     MaintenancePlan, MaintenanceRecord, Message, Notification,
                     PartMaintenanceLog, PurchaseRequest, TechnicalWorkOrder, TimeEntry,
                     Vacation, WeekendShift, WorkReport, WorkSchedule)
-from utils import create_notification, log_audit, log_system, role_required, safe_commit, safe_date, safe_float, safe_int, sanitize_like
+from utils import create_notification, log_audit, log_system, role_required, safe_commit, safe_date, safe_float, safe_int, resolve_user_id, sanitize_like
 
 bp = Blueprint('users', __name__)
 
@@ -24,8 +24,11 @@ bp = Blueprint('users', __name__)
 @login_required
 @role_required('admin')
 def users_list():
+    from sqlalchemy.orm import selectinload
     page = request.args.get('page', 1, type=int)
-    pagination = User.query.order_by(User.id).paginate(page=page, per_page=25, error_out=False)
+    pagination = (User.query
+                  .options(selectinload(User.allowed_sections), selectinload(User.assigned_machines), selectinload(User.worker_profile))
+                  .order_by(User.id).paginate(page=page, per_page=25, error_out=False))
     users = pagination.items
     machines = Machine.query.order_by(Machine.name).all()
     return render_template('users.html', users=users, section_keys=SECTION_KEYS,
@@ -146,15 +149,23 @@ def user_delete(user_id):
     PartMaintenanceLog.query.filter_by(performed_by=uid).update({'performed_by': None})
     MachineDocument.query.filter_by(uploaded_by=uid).update({'uploaded_by': None})
     MaintenanceRecord.query.filter_by(performed_by=uid).update({'performed_by': None})
-    MaintenancePlan.query.filter_by(created_by=uid).update({'created_by': None})
-    MaintenancePlan.query.filter_by(responsible_user_id=uid).update({'responsible_user_id': None})
-    Monteur.query.filter_by(user_id=uid).update({'user_id': None})
-    Invoice.query.filter_by(signed_by=uid).update({'signed_by': None})
-    Invoice.query.filter_by(created_by=uid).update({'created_by': None})
-    # Не удаляем заявки — сохраняем историю; переводим на администратора
+    MaintenancePlan.query.filter_by(created_by=uid).update({'created_by': None}, synchronize_session=False)
+    try:
+        MaintenancePlan.query.filter_by(responsible_user_id=uid).update({'responsible_user_id': None}, synchronize_session=False)
+    except Exception:
+        db.session.rollback()
+    Monteur.query.filter_by(user_id=uid).update({'user_id': None}, synchronize_session=False)
+    Invoice.query.filter_by(signed_by=uid).update({'signed_by': None}, synchronize_session=False)
+    Invoice.query.filter_by(created_by=uid).update({'created_by': None}, synchronize_session=False)
     reassign_to = User.query.filter(User.role == 'admin', User.id != uid, User.is_active_user == True).first()
     if reassign_to:
-        FaultReport.query.filter_by(reporter_id=uid).update({'reporter_id': reassign_to.id})
+        FaultReport.query.filter_by(reporter_id=uid).update({'reporter_id': reassign_to.id}, synchronize_session=False)
+    elif FaultReport.query.filter_by(reporter_id=uid).count() > 0:
+        # Не можем удалить единственного пользователя с заявками без второго админа — деактивируем
+        u.is_active_user = False
+        safe_commit()
+        flash(_('User has fault reports — account deactivated instead of deleted'), 'warning')
+        return redirect(url_for('users.users_list'))
     FaultReport.query.filter_by(technician_id=uid).update({'technician_id': None})
     PurchaseRequest.query.filter_by(reviewer_id=uid).update({'reviewer_id': None})
     TechnicalWorkOrder.query.filter_by(created_by=uid).update({'created_by': None})
@@ -257,8 +268,8 @@ def user_edit(user_id):
             if not is_owner_user(u):
                 _pl = 'nl'
         u.preferred_language = _pl
-        u.hire_date = (d := safe_date(request.form.get('hire_date'))) and d.date() or u.hire_date
-        u.fire_date = (d := safe_date(request.form.get('fire_date'))) and d.date() or None
+        u.hire_date = (d.date() if hasattr(d, 'date') else d) if request.form.get('hire_date') and (d := safe_date(request.form.get('hire_date'))) else None
+        u.fire_date = (d.date() if hasattr(d, 'date') else d) if request.form.get('fire_date') and (d := safe_date(request.form.get('fire_date'))) else None
         if u.is_active_user and u.fire_date and u.fire_date < datetime.today().date():
             u.fire_date = None
         # Keep linked Monteur in sync so active technicians never drop out of Maandplanning

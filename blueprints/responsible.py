@@ -20,12 +20,13 @@ bp = Blueprint('responsible', __name__)
 @login_required
 @role_required('admin', 'director')
 def responsible_list():
+    from sqlalchemy.orm import selectinload
     group_id = request.args.get('group', '')
-    q = Verantwoordelijke.query
-    if group_id:
-        q = q.filter_by(group_id=int(group_id))
+    gid = safe_int(group_id)
+    q = Verantwoordelijke.query.options(selectinload(Verantwoordelijke.resp_sections))
+    if gid:
+        q = q.filter_by(group_id=gid)
     else:
-        # Exclude persons without a group (technicians moved to Technische dienst)
         q = q.filter(Verantwoordelijke.group_id.isnot(None))
     page = request.args.get('page', 1, type=int)
     pagination = q.order_by(Verantwoordelijke.naam).paginate(page=page, per_page=25, error_out=False)
@@ -34,7 +35,7 @@ def responsible_list():
     all_sections = FactorySection.query.order_by(FactorySection.name).all()
     all_machines = Machine.query.order_by(Machine.name).all()
     return render_template('responsible.html', pagination=pagination, verantwoordelijken=verantwoordelijken,
-        groups=groups, group_filter=int(group_id) if group_id else None,
+        groups=groups, group_filter=gid,
         all_sections=all_sections, all_machines=all_machines)
 
 
@@ -42,7 +43,13 @@ def responsible_list():
 @login_required
 def phone_directory():
     persons = Verantwoordelijke.query.filter(
-        db.or_(Verantwoordelijke.telefoon != '', Verantwoordelijke.internal_phone != '', Verantwoordelijke.email != '')
+        db.or_(
+            db.and_(Verantwoordelijke.telefoon.isnot(None), Verantwoordelijke.telefoon != ''),
+            db.and_(Verantwoordelijke.telefoon2.isnot(None), Verantwoordelijke.telefoon2 != ''),
+            db.and_(Verantwoordelijke.internal_phone.isnot(None), Verantwoordelijke.internal_phone != ''),
+            db.and_(Verantwoordelijke.work_phone.isnot(None), Verantwoordelijke.work_phone != ''),
+            db.and_(Verantwoordelijke.email.isnot(None), Verantwoordelijke.email != ''),
+        )
     ).filter(Verantwoordelijke.is_active == True).order_by(Verantwoordelijke.naam).all()
     workers = Monteur.query.filter(Monteur.actief == True).order_by(Monteur.naam).all()
     users = User.query.filter(User.is_active_user == True).order_by(User.display_name).all()
@@ -54,7 +61,8 @@ def phone_directory():
 @login_required
 @role_required('admin', 'director')
 def responsible_groups():
-    groups = ResponsibleGroup.query.order_by(ResponsibleGroup.name).all()
+    from sqlalchemy.orm import selectinload
+    groups = ResponsibleGroup.query.options(selectinload(ResponsibleGroup.members)).order_by(ResponsibleGroup.name).all()
     return render_template('responsible_groups.html', groups=groups)
 
 
@@ -101,13 +109,19 @@ def responsible_group_edit(group_id):
 @login_required
 @role_required('admin')
 def responsible_group_delete(group_id):
-    g = ResponsibleGroup.query.get_or_404(group_id)
-    for m in g.members:
+    g = db.get_or_404(ResponsibleGroup, group_id)
+    for m in list(g.members or []):
         m.group_id = None
+    Monteur.query.filter_by(group_id=g.id).update({'group_id': None}, synchronize_session=False)
     db.session.delete(g)
     if not safe_commit():
         flash(_('Save failed'), 'error')
         return redirect(url_for('responsible.responsible_groups'))
+    try:
+        from security import invalidate_group_perm_cache
+        invalidate_group_perm_cache()
+    except Exception:
+        pass
     flash(_('Group deleted'), 'success')
     return redirect(url_for('responsible.responsible_groups'))
 
@@ -143,6 +157,11 @@ def group_permissions(group_id):
         if not safe_commit():
             flash(_('Save failed'), 'error')
             return redirect(url_for('responsible.responsible_groups'))
+        try:
+            from security import invalidate_group_perm_cache
+            invalidate_group_perm_cache()
+        except Exception:
+            pass
         flash(_('Permissions updated'), 'success')
         return redirect(url_for('responsible.responsible_groups'))
     
@@ -308,22 +327,20 @@ def responsible_quick_edit(resp_id):
 @login_required
 @role_required('admin')
 def responsible_delete(resp_id):
-    c = Verantwoordelijke.query.get_or_404(resp_id)
+    from models import Equipment, Opdracht
+    c = db.get_or_404(Verantwoordelijke, resp_id)
     name = c.naam
     cid = c.id
-    # Clear ALL FK references before delete
-    c.resp_sections = []
-    Machine.query.filter_by(responsible_person_id=cid).update({'responsible_person_id': None})
-    MaintenancePlan.query.filter_by(responsible_person_id=cid).update({'responsible_person_id': None})
-    db.session.execute(section_responsible.delete().where(section_responsible.c.person_id == cid))
-    User.query.filter_by(person_id=cid).update({'person_id': None})
-    # Orders referencing this person — reassign to first active responsible before delete
-    from models import Opdracht
     open_orders = Opdracht.query.filter_by(responsible_id=cid).count()
     fallback_resp = Verantwoordelijke.query.filter(Verantwoordelijke.id != cid, Verantwoordelijke.is_active == True).first()
     if open_orders and not fallback_resp:
         flash(_('Cannot delete: this person still has work orders and no other active responsible exists. Reassign orders first.'), 'error')
         return redirect(url_for('responsible.responsible_list'))
+    # Clear ALL FK references before delete (fix NameError section_responsible & invalid MaintenancePlan.responsible_person_id!)
+    c.resp_sections = []
+    Machine.query.filter_by(responsible_person_id=cid).update({'responsible_person_id': None}, synchronize_session=False)
+    Equipment.query.filter_by(responsible_person_id=cid).update({'responsible_person_id': None}, synchronize_session=False)
+    User.query.filter_by(person_id=cid).update({'person_id': None}, synchronize_session=False)
     if fallback_resp:
         Opdracht.query.filter_by(responsible_id=cid).update({'responsible_id': fallback_resp.id}, synchronize_session=False)
     db.session.flush()
@@ -369,7 +386,9 @@ def responsible_edit(resp_id):
     if request.method == 'POST':
         first_name = request.form.get('first_name', '').strip()
         last_name = request.form.get('last_name', '').strip()
-        c.naam = f"{first_name} {last_name}".strip()
+        new_naam = f"{first_name} {last_name}".strip()
+        if new_naam:
+            c.naam = new_naam
         c.telefoon = request.form.get('telefoon', '')
         c.internal_phone = request.form.get('internal_phone', '')
         c.work_phone = request.form.get('work_phone', '')

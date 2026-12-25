@@ -192,21 +192,17 @@ def mule_devices_json(devices):
 # ── Список Mule: реестр устройств (печать + PDF + история перемещений) ──
 
 def _mule_devices():
-    """Устройства Mule — реестр оборудования: ОДНА строка на устройство.
-
-    Источник истины — MuleDevice (реестр, заводится один раз). Записи ТО
-    привязаны через device_id; старые записи без привязки собираются по
-    нормализованному серийнику ('SSVF148232 L2M2.0' и 'SSVF148232L2M2.0' —
-    одно устройство). Без серийника — по нормализованному имени. Имя/модель —
-    из самой свежей записи. Записи журнала планов (OJ-*) реестр не пополняют.
-    """
+    """Устройства Mule — реестр оборудования: ОДНА строка на устройство (с eager loading!)."""
+    from sqlalchemy.orm import joinedload, selectinload
     recs = (EquipmentMaintenance.query
-            .filter(EquipmentMaintenance.record_type.isnot('repair'),
+            .options(joinedload(EquipmentMaintenance.machine),
+                     selectinload(EquipmentMaintenance.components))
+            .filter(db.or_(EquipmentMaintenance.record_type.is_(None), EquipmentMaintenance.record_type != 'repair'),
                     db.not_(EquipmentMaintenance.number.like('OJ-%')))
             .order_by(EquipmentMaintenance.date.asc(), EquipmentMaintenance.id.asc())
             .all())
     devices, order = {}, []
-    dev_by_id = {d.id: d for d in MuleDevice.query.all()}
+    dev_by_id = {d.id: d for d in MuleDevice.query.options(joinedload(MuleDevice.machine)).all()}
     dev_by_sn = {}
     for d in dev_by_id.values():
         ns = d.normalized_serial()

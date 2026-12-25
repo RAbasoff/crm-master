@@ -179,7 +179,7 @@
                 <td style="font-size:12px">{{ m.serial_number or '—' }}</td>
                 <td>{{ m.section.name if m.section else '—' }}</td>
                 <td><span class="badge badge-{{ m.status }}">{{ m.status }}</span></td>
-                <td>{{ m.fault_reports|length }}</td>
+                <td>{{ machine_fault_counts.get(m.id, 0) if machine_fault_counts is defined else m.fault_reports|length }}</td>
                 <td>
                     <div style="display:flex;gap:4px">
                         <a href="/machines/{{ m.id }}/edit" class="btn btn-sm btn-primary" style="font-size:11px">{{ _('Edit') }}</a>

@@ -26,22 +26,24 @@ from . import (gen_eq_number, gen_eq_order_number, mule_machines,
 @login_required
 @role_required('admin', 'director', 'technician')
 def equipment_list():
-    q = EquipmentMaintenance.query.filter(EquipmentMaintenance.record_type.isnot('repair'))
+    from sqlalchemy.orm import joinedload, selectinload
+    q = (EquipmentMaintenance.query
+         .options(joinedload(EquipmentMaintenance.machine), selectinload(EquipmentMaintenance.parts))
+         .filter(db.or_(EquipmentMaintenance.record_type.is_(None), EquipmentMaintenance.record_type != 'repair')))
     serial = request.args.get('serial', '').strip()
     if serial:
-        q = q.filter(EquipmentMaintenance.serial.ilike(f'%{sanitize_like(serial)}%'))
+        q = q.filter(EquipmentMaintenance.serial.ilike(f'%{sanitize_like(serial)}%', escape='\\'))
     page = request.args.get('page', 1, type=int)
     pagination = q.order_by(EquipmentMaintenance.date.desc()).paginate(page=page, per_page=25, error_out=False)
     records = pagination.items
-    # раздел «Ремонты» — та же информация, что и в обслуживании
     repairs_q = EquipmentMaintenance.query.filter(EquipmentMaintenance.record_type == 'repair')
     if serial:
-        repairs_q = repairs_q.filter(EquipmentMaintenance.serial.ilike(f'%{sanitize_like(serial)}%'))
+        repairs_q = repairs_q.filter(EquipmentMaintenance.serial.ilike(f'%{sanitize_like(serial)}%', escape='\\'))
     repairs_count = repairs_q.count()
-    repairs = repairs_q.order_by(EquipmentMaintenance.date.desc()).limit(25).all()
+    repairs = (repairs_q.options(joinedload(EquipmentMaintenance.machine))
+               .order_by(EquipmentMaintenance.date.desc()).limit(25).all())
     orders = EquipmentPartOrder.query.order_by(EquipmentPartOrder.created_at.desc()).limit(20).all()
     machines = mule_machines()
-    # Find warehouse items linked to mule maintenance parts that are low or out of stock
     used_wh_ids = db.session.query(EquipmentPart.warehouse_item_id).filter(
         EquipmentPart.warehouse_item_id.isnot(None)).distinct().all()
     used_wh_ids = [w[0] for w in used_wh_ids]
@@ -56,7 +58,15 @@ def equipment_list():
 @login_required
 @role_required('admin', 'director', 'technician')
 def equipment_detail(eq_id):
-    eq = EquipmentMaintenance.query.get_or_404(eq_id)
+    from sqlalchemy.orm import joinedload, selectinload
+    eq = (EquipmentMaintenance.query
+          .options(joinedload(EquipmentMaintenance.machine),
+                   joinedload(EquipmentMaintenance.creator),
+                   selectinload(EquipmentMaintenance.parts),
+                   selectinload(EquipmentMaintenance.components),
+                   selectinload(EquipmentMaintenance.photos),
+                   selectinload(EquipmentMaintenance.documents))
+          .get_or_404(eq_id))
     return render_template('equipment_detail.html', eq=eq, doc_types=MRO_DOC_TYPES)
 
 
@@ -92,7 +102,7 @@ def equipment_new():
                 model_name=_md,
                 machine_id=safe_int(request.form.get('machine_id')) or None,
                 date=date,
-                reason=request.form['reason'],
+                reason=(request.form.get('reason') or '').strip() or '—',
                 work_done=(request.form.get('work_done') or '').strip() or None,
                 next_date=(d := safe_date(request.form.get('next_date'))) and d.date() or None,
                 periodicity=request.form.get('periodicity', ''),
@@ -100,40 +110,39 @@ def equipment_new():
                 created_by=resolve_user_id()
             )
 
+        # Проверяем остатки ДО создания/flush eq (иначе при нехватке_stock 404 и битая сессия!)
+        wh_ids = request.form.getlist('part_warehouse_id')
+        pnames = request.form.getlist('part_name')
+        pnums = request.form.getlist('part_number')
+        pqtys = request.form.getlist('part_qty')
+        parsed_parts = []
+        for i, pname in enumerate(pnames):
+            if pname.strip():
+                wh_id = safe_int(wh_ids[i]) if i < len(wh_ids) and wh_ids[i] else None
+                qty = max(0.01, safe_float(pqtys[i], 1) if i < len(pqtys) and pqtys[i] else 1)
+                if wh_id:
+                    wi = db.session.get(VoorraadItem, wh_id)
+                    if wi and (wi.hoeveelheid or 0) < qty:
+                        flash(_('Not enough stock. Available: %(qty)s %(unit)s', qty=wi.hoeveelheid, unit=wi.eenheid), 'error')
+                        return redirect(url_for('equipment.equipment_new'))
+                parsed_parts.append((wh_id, pname.strip(), pnums[i] if i < len(pnums) else '', qty))
+
         eq = retry_unique_number(_make_eq, number_attr='number')
-        # реестр муле: данные вводятся один раз, дальше только выбираются.
-        # Ремонты реестр НЕ пополняют (иначе в чек-листе ТО появляются мусорные
-        # устройства с вечным «не сделано»).
         if rec_type != 'repair':
             _dev = _get_or_create_device(_nm, _md, eq.serial, eq.machine_id)
             if _dev is not None:
                 eq.device_id = _dev.id
         db.session.add(eq)
         db.session.flush()
-        # Add parts + deduct from warehouse
-        wh_ids = request.form.getlist('part_warehouse_id')
-        for i, pname in enumerate(request.form.getlist('part_name')):
-            if pname.strip():
-                wh_id = safe_int(wh_ids[i]) if i < len(wh_ids) and wh_ids[i] else None
-                qty = safe_float(request.form.getlist('part_qty')[i], 1) if i < len(request.form.getlist('part_qty')) and request.form.getlist('part_qty')[i] else 1
-                db.session.add(EquipmentPart(
-                    equipment_id=eq.id,
-                    warehouse_item_id=wh_id,
-                    name=pname.strip(),
-                    number=request.form.getlist('part_number')[i] if i < len(request.form.getlist('part_number')) else '',
-                    quantity=qty
-                ))
-                # Deduct from warehouse (with stock check)
-                if wh_id:
-                    wi = VoorraadItem.query.get(wh_id)
-                    if wi:
-                        if (wi.hoeveelheid or 0) < qty:
-                            flash(_('Not enough stock. Available: %(qty)s %(unit)s', qty=wi.hoeveelheid, unit=wi.eenheid), 'error')
-                            return redirect(url_for('equipment.equipment_detail', eq_id=eq.id))
-                        adjust_stock(wh_id, -qty, mt='uitgaand',
-                                     opmerking=f'Mule Maintenance {eq.number}: {pname.strip()}',
-                                     user_id=resolve_user_id())
-        # Add components
+        for wh_id, pname_s, pnum_s, qty in parsed_parts:
+            db.session.add(EquipmentPart(
+                equipment_id=eq.id, warehouse_item_id=wh_id,
+                name=pname_s, number=pnum_s, quantity=qty
+            ))
+            if wh_id:
+                adjust_stock(wh_id, -qty, mt='uitgaand',
+                             opmerking=f'Mule Maintenance {eq.number}: {pname_s}',
+                             user_id=resolve_user_id())
         comp_types = request.form.getlist('comp_type')
         comp_models = request.form.getlist('comp_model')
         comp_sizes = request.form.getlist('comp_size')
@@ -147,7 +156,7 @@ def equipment_new():
                     model=comp_models[i] if i < len(comp_models) else '',
                     size=comp_sizes[i] if i < len(comp_sizes) else '',
                     length=comp_lengths[i] if i < len(comp_lengths) else '',
-                    quantity=float(comp_qtys[i]) if i < len(comp_qtys) and comp_qtys[i] else 1
+                    quantity=safe_float(comp_qtys[i], 1) if i < len(comp_qtys) and comp_qtys[i] else 1
                 ))
         # Add photos
         for photo in request.files.getlist('photos'):
@@ -199,32 +208,39 @@ def equipment_edit(eq_id):
         if (eq.record_type or 'maintenance') != 'repair':
             _dev = _get_or_create_device(_nm, _md, eq.serial, eq.machine_id)
             eq.device_id = _dev.id if _dev is not None else None
-        eq.reason = request.form['reason']
+        eq.reason = (request.form.get('reason') or '').strip() or eq.reason or '—'
         eq.work_done = (request.form.get('work_done') or '').strip() or None
         eq.next_date = (d := safe_date(request.form.get('next_date'))) and d.date() or None
         eq.periodicity = request.form.get('periodicity', '')
         eq.notes = request.form.get('notes', '')
-        EquipmentPart.query.filter_by(equipment_id=eq.id).delete()
+        # Возвращаем ранее списанные запчасти на склад, затем списываем новые (без двойного списания!)
+        for old_p in EquipmentPart.query.filter_by(equipment_id=eq.id).all():
+            if old_p.warehouse_item_id and (old_p.quantity or 0) > 0:
+                adjust_stock(old_p.warehouse_item_id, float(old_p.quantity), mt='inkomend',
+                             opmerking=f'Mule Maintenance {eq.number} (edit revert)',
+                             user_id=resolve_user_id())
+        EquipmentPart.query.filter_by(equipment_id=eq.id).delete(synchronize_session=False)
         wh_ids = request.form.getlist('part_warehouse_id')
-        for i, pname in enumerate(request.form.getlist('part_name')):
+        pnames = request.form.getlist('part_name')
+        pnums = request.form.getlist('part_number')
+        pqtys = request.form.getlist('part_qty')
+        for i, pname in enumerate(pnames):
             if pname.strip():
                 wh_id = safe_int(wh_ids[i]) if i < len(wh_ids) and wh_ids[i] else None
-                qty = safe_float(request.form.getlist('part_qty')[i], 1) if i < len(request.form.getlist('part_qty')) and request.form.getlist('part_qty')[i] else 1
+                qty = max(0.01, safe_float(pqtys[i], 1) if i < len(pqtys) and pqtys[i] else 1)
                 db.session.add(EquipmentPart(
                     equipment_id=eq.id,
                     warehouse_item_id=wh_id,
                     name=pname.strip(),
-                    number=request.form.getlist('part_number')[i] if i < len(request.form.getlist('part_number')) else '',
+                    number=pnums[i] if i < len(pnums) else '',
                     quantity=qty
                 ))
                 if wh_id:
-                    wi = VoorraadItem.query.get(wh_id)
-                    if wi:
-                        adjust_stock(wh_id, -qty, mt='uitgaand',
-                                     opmerking=f'Mule Maintenance {eq.number}: {pname.strip()}',
-                                     user_id=resolve_user_id())
+                    adjust_stock(wh_id, -qty, mt='uitgaand',
+                                 opmerking=f'Mule Maintenance {eq.number}: {pname.strip()}',
+                                 user_id=resolve_user_id())
         # Update components
-        EquipmentComponent.query.filter_by(equipment_id=eq.id).delete()
+        EquipmentComponent.query.filter_by(equipment_id=eq.id).delete(synchronize_session=False)
         comp_types = request.form.getlist('comp_type')
         comp_models = request.form.getlist('comp_model')
         comp_sizes = request.form.getlist('comp_size')
@@ -238,7 +254,7 @@ def equipment_edit(eq_id):
                     model=comp_models[i] if i < len(comp_models) else '',
                     size=comp_sizes[i] if i < len(comp_sizes) else '',
                     length=comp_lengths[i] if i < len(comp_lengths) else '',
-                    quantity=float(comp_qtys[i]) if i < len(comp_qtys) and comp_qtys[i] else 1
+                    quantity=safe_float(comp_qtys[i], 1) if i < len(comp_qtys) and comp_qtys[i] else 1
                 ))
         # Add new photos (existing ones are kept)
         for photo in request.files.getlist('photos'):

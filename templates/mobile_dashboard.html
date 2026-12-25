@@ -60,14 +60,6 @@
         <div class="sub">{{ current_user.display_name or current_user.username }} · {{ current_user.role }}</div>
     </div>
 
-    <!-- CALL SOUND CHECK -->
-    <div style="padding:10px 16px 0">
-        <button type="button" id="mobileCallSoundBtn" style="width:100%;border:1px solid #d6eaf8;background:#fff;color:#1a1a2e;border-radius:12px;padding:10px 14px;font-size:13px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:8px;box-shadow:0 1px 3px rgba(0,0,0,.06);cursor:pointer">
-            🔊 Проверить звук и вибрацию звонков
-        </button>
-        <div id="mobileCallSoundMsg" style="display:none;margin-top:6px;font-size:12px;padding:8px 10px;border-radius:10px"></div>
-    </div>
-
     <!-- KPI -->
     <div class="kpi-row">
         <a href="/faults?status=open" class="kpi blue">
@@ -209,36 +201,8 @@
     <div class="bottom-nav">
         <a href="/mobile" class="active"><span>🏠</span>{{ _('Home') }}</a>
         <a href="/faults"><span>⚠️</span>{{ _('Faults') }}</a>
-        <a href="/calls"><span>📞</span>{{ _('Calls') }}</a>
         <a href="/messages"><span>💬</span>{{ _('Chat') }}</a>
         <a href="/profile"><span>👤</span>{{ _('Profile') }}</a>
     </div>
-    <script src="/static/js/call-ringtone.js?v=2"></script>
-    <script src="/static/js/call-notify.js?v=4"></script>
-    <script>
-    (function(){
-        var btn = document.getElementById('mobileCallSoundBtn');
-        var msg = document.getElementById('mobileCallSoundMsg');
-        if (!btn || !msg || !window.CallRingtone) return;
-        btn.addEventListener('click', function(){
-            msg.style.display = 'block';
-            msg.style.background = '#eafaf1';
-            msg.style.color = '#1e8449';
-            msg.textContent = '🔊 Проверка: должен прозвучать звонок и сработать вибрация…';
-            window.CallRingtone.test(function(st){
-                var vOk = st.vibrateSupported;
-                if (st.playing) {
-                    msg.style.background = '#eafaf1';
-                    msg.style.color = '#1e8449';
-                    msg.textContent = '✅ Звук звонка работает' + (vOk ? ' + вибрация отправлена на телефон' : ' (на iPhone браузер Safari не вибрирует — вибрация на iPhone приходит только через системный Push при заблокированном экране)');
-                } else {
-                    msg.style.background = '#fdecea';
-                    msg.style.color = '#c0392b';
-                    msg.textContent = '⚠️ Браузер заблокировал звук. Проверьте громкость и беззвучный режим телефона.';
-                }
-            });
-        });
-    })();
-    </script>
 </body>
 </html>

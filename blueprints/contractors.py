@@ -16,7 +16,10 @@ bp = Blueprint('contractors', __name__, url_prefix='/contractors')
 @login_required
 @role_required('admin', 'director')
 def contractors_list():
-    contractors = Contractor.query.filter_by(is_active=True).order_by(Contractor.company_name).all()
+    from sqlalchemy.orm import selectinload
+    contractors = (Contractor.query
+                   .options(selectinload(Contractor.machines))
+                   .filter_by(is_active=True).order_by(Contractor.company_name).limit(200).all())
     return render_template('contractors.html', contractors=contractors)
 
 
@@ -25,10 +28,14 @@ def contractors_list():
 @role_required('admin')
 def contractor_new():
     if request.method == 'POST':
+        cname = (request.form.get('company_name') or '').strip()
+        if not cname:
+            flash(_('Company name is required'), 'error')
+            return redirect(url_for('contractors.contractor_new'))
         d_start = safe_date(request.form.get('contract_start'))
         d_end = safe_date(request.form.get('contract_end'))
         c = Contractor(
-            company_name=request.form['company_name'],
+            company_name=cname,
             contact_person=request.form.get('contact_person', ''),
             contact_position=request.form.get('contact_position', ''),
             phone=request.form.get('phone', ''),
@@ -71,9 +78,9 @@ def contractor_detail(contractor_id):
 @login_required
 @role_required('admin')
 def contractor_edit(contractor_id):
-    c = Contractor.query.get_or_404(contractor_id)
+    c = db.get_or_404(Contractor, contractor_id)
     if request.method == 'POST':
-        c.company_name = request.form['company_name']
+        c.company_name = (request.form.get('company_name') or c.company_name).strip() or c.company_name
         c.contact_person = request.form.get('contact_person', '')
         c.contact_position = request.form.get('contact_position', '')
         c.phone = request.form.get('phone', '')

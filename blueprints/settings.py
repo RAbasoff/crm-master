@@ -38,19 +38,34 @@ def audit_log_page():
 @login_required
 @role_required('admin')
 def settings_activity():
-    """Подробный журнал: кто онлайн, что смотрит и делает."""
+    """Подробный журнал: кто онлайн, что смотрит и делает (без 3N+1 запросов)."""
+    from sqlalchemy.orm import joinedload
     now = now_local()
     online_window = now - timedelta(minutes=5)
     users = User.query.filter(User.is_active_user == True).order_by(User.display_name, User.username).all()
+    uids = [u.id for u in users]
+
+    # Последние записи по каждому пользователю — 3 batch-запроса вместо 3*N
+    last_by_u, view_by_u, write_by_u = {}, {}, {}
+    if uids:
+        latest_ids = [r[0] for r in db.session.query(func.max(UserActivityLog.id)).filter(UserActivityLog.user_id.in_(uids)).group_by(UserActivityLog.user_id).all() if r[0]]
+        if latest_ids:
+            for r in UserActivityLog.query.filter(UserActivityLog.id.in_(latest_ids)).all():
+                last_by_u[r.user_id] = r
+        view_ids = [r[0] for r in db.session.query(func.max(UserActivityLog.id)).filter(UserActivityLog.user_id.in_(uids), UserActivityLog.action == 'view').group_by(UserActivityLog.user_id).all() if r[0]]
+        if view_ids:
+            for r in UserActivityLog.query.filter(UserActivityLog.id.in_(view_ids)).all():
+                view_by_u[r.user_id] = r
+        write_ids = [r[0] for r in db.session.query(func.max(UserActivityLog.id)).filter(UserActivityLog.user_id.in_(uids), UserActivityLog.method.in_(['POST', 'PUT', 'PATCH', 'DELETE'])).group_by(UserActivityLog.user_id).all() if r[0]]
+        if write_ids:
+            for r in UserActivityLog.query.filter(UserActivityLog.id.in_(write_ids)).all():
+                write_by_u[r.user_id] = r
 
     rows = []
     for u in users:
-        last = UserActivityLog.query.filter_by(user_id=u.id).order_by(UserActivityLog.id.desc()).first()
-        last_act = UserActivityLog.query.filter_by(user_id=u.id, action='view').order_by(UserActivityLog.id.desc()).first()
-        last_write = UserActivityLog.query.filter(
-            UserActivityLog.user_id == u.id,
-            UserActivityLog.method.in_(['POST', 'PUT', 'PATCH', 'DELETE'])
-        ).order_by(UserActivityLog.id.desc()).first()
+        last = last_by_u.get(u.id)
+        last_act = view_by_u.get(u.id)
+        last_write = write_by_u.get(u.id)
         is_online = bool(last and last.created_at and last.created_at >= online_window)
         rows.append({
             'user': u,
@@ -62,41 +77,67 @@ def settings_activity():
     rows.sort(key=lambda r: (0 if r['online'] else 1,
                              -(r['last'].created_at.timestamp() if r['last'] and r['last'].created_at else 0)))
 
-    # Лента действий
-    feed = UserActivityLog.query.order_by(UserActivityLog.id.desc()).limit(120).all()
-    audit = AuditLog.query.order_by(AuditLog.id.desc()).limit(40).all()
+    feed = UserActivityLog.query.options(joinedload(UserActivityLog.user)).order_by(UserActivityLog.id.desc()).limit(120).all()
+    audit = AuditLog.query.options(joinedload(AuditLog.user)).order_by(AuditLog.id.desc()).limit(40).all()
     return render_template('settings_activity.html', rows=rows, feed=feed, audit=audit, now=now)
 
 @bp.route('/settings')
 @login_required
 @role_required('admin')
 def settings():
-    users = User.query.order_by(User.display_name).all()
-    mechanics = User.query.filter_by(role='technician').order_by(User.display_name, User.username).all()
-    sections = FactorySection.query.order_by(FactorySection.name).all()
-    groups = ResponsibleGroup.query.order_by(ResponsibleGroup.name).all()
-    responsible = Verantwoordelijke.query.order_by(Verantwoordelijke.naam).all()
-    machines = Machine.query.order_by(Machine.name).all()
-    
-    # Fault statistics for settings page
-    faults_by_priority = {}
-    for p in ['low', 'normal', 'high', 'critical']:
-        faults_by_priority[p] = FaultReport.query.filter_by(priority=p).filter(
-            FaultReport.status.in_(['open', 'accepted', 'in_progress', 'parts_ordered', 'waiting_parts', 'reopened'])
-        ).count()
-    
-    faults_by_status = {}
-    for s in ['open', 'accepted', 'in_progress', 'parts_ordered', 'waiting_parts', 'resolved', 'closed', 'reopened']:
-        faults_by_status[s] = FaultReport.query.filter_by(status=s).count()
-    
-    # Top machines with faults — single aggregated query instead of N+1
+    from sqlalchemy.orm import joinedload, selectinload
+    users = User.query.options(
+        joinedload(User.person),
+        selectinload(User.worker_profile),
+        selectinload(User.allowed_sections),
+        selectinload(User.visible_sections),
+        selectinload(User.hidden_machines),
+        selectinload(User.assigned_machines),
+    ).order_by(User.display_name).all()
+    mechanics = [u for u in users if u.role == 'technician']
+    sections = FactorySection.query.options(
+        selectinload(FactorySection.responsible_persons)
+    ).order_by(FactorySection.name).all()
+    factory_sections = sections
+    groups = ResponsibleGroup.query.options(
+        selectinload(ResponsibleGroup.members),
+        selectinload(ResponsibleGroup.permissions),
+    ).order_by(ResponsibleGroup.name).all()
+    responsible = Verantwoordelijke.query.options(
+        selectinload(Verantwoordelijke.resp_sections)
+    ).order_by(Verantwoordelijke.naam).all()
+    machines = Machine.query.options(
+        joinedload(Machine.section), joinedload(Machine.responsible_person), joinedload(Machine.responsible_user)
+    ).order_by(Machine.name).all()
+    all_machines = machines
+
+    # Fault statistics — 2 GROUP BY вместо 12 COUNT(*)
+    active_st = ['open', 'accepted', 'in_progress', 'parts_ordered', 'waiting_parts', 'reopened']
+    prio_counts = dict(
+        db.session.query(FaultReport.priority, func.count())
+        .filter(FaultReport.status.in_(active_st))
+        .group_by(FaultReport.priority).all()
+    )
+    faults_by_priority = {p: int(prio_counts.get(p, 0)) for p in ('low', 'normal', 'high', 'critical')}
+
+    st_counts = dict(
+        db.session.query(FaultReport.status, func.count())
+        .group_by(FaultReport.status).all()
+    )
+    faults_by_status = {s: int(st_counts.get(s, 0)) for s in ('open', 'accepted', 'in_progress', 'parts_ordered', 'waiting_parts', 'resolved', 'closed', 'reopened')}
+
     top_machines_faults = []
     fault_stats = db.session.query(
         FaultReport.machine_id,
         func.count().label('fault_count'),
         func.sum(case((FaultReport.status.in_(['open', 'accepted', 'in_progress']), 1), else_=0)).label('open_count'),
         func.sum(case((FaultReport.priority == 'critical', 1), else_=0)).label('critical_count')
-    ).group_by(FaultReport.machine_id).all()
+    ).filter(FaultReport.machine_id.isnot(None)).group_by(FaultReport.machine_id).all()
+    _f_all = dict(
+        db.session.query(FaultReport.machine_id, func.count(FaultReport.id))
+        .filter(FaultReport.machine_id.isnot(None))
+        .group_by(FaultReport.machine_id).all()
+    )
     machine_map = {m.id: m for m in machines}
     for mid, fc, oc, cc in fault_stats:
         m = machine_map.get(mid)
@@ -106,15 +147,58 @@ def settings():
             m.critical_count = cc or 0
             top_machines_faults.append(m)
     top_machines_faults.sort(key=lambda x: x.fault_count, reverse=True)
-    
-    # Responsible persons with access data
+
+    # Responsible access matrix — читаем РЕАЛЬНО из UserSectionAccess (user_id=0, resp_{id}:{key})!
     responsible_list = [r for r in responsible if r.is_active]
-    responsible_access = {}
-    for r in responsible_list:
-        if hasattr(r, 'allowed_sections') and r.allowed_sections:
-            responsible_access[r.id] = [s.section_key for s in r.allowed_sections]
-        else:
-            responsible_access[r.id] = []
+    resp_access_rows = UserSectionAccess.query.filter(
+        UserSectionAccess.user_id == 0,
+        UserSectionAccess.section_key.like('resp_%')
+    ).all()
+    resp_access_map = {}
+    for row in resp_access_rows:
+        sk = row.section_key or ''
+        if sk.startswith('resp_') and ':' in sk:
+            rid_s, sec_k = sk[5:].split(':', 1)
+            if rid_s.isdigit():
+                resp_access_map.setdefault(int(rid_s), []).append(sec_k)
+    responsible_access = {r.id: resp_access_map.get(r.id, []) for r in responsible_list}
+
+    # Предзагружаем все права групп одним махом (убирает 150+ SQL-запросов в цикле по users!)
+    from models import GroupPermission, Verantwoordelijke as _Ver
+    all_gp = GroupPermission.query.all()
+    gp_by_gid = {}
+    for p in all_gp:
+        gp_by_gid.setdefault(p.group_id, {})[p.section_key] = p
+    grp_by_level = {g.access_level: gp_by_gid.get(g.id, {}) for g in groups if g.access_level}
+    person_gid = {p.id: p.group_id for p in responsible}
+
+    def _fast_user_access(u, entries):
+        if u.role == 'admin':
+            return {k: True for (k, _, _) in entries}
+        ind = {a.section_key for a in (u.allowed_sections or [])}
+        gperms = None
+        pid = getattr(u, 'person_id', None)
+        if pid and pid in person_gid and person_gid[pid]:
+            gperms = gp_by_gid.get(person_gid[pid])
+        if gperms is None and u.role and u.role != 'admin':
+            gperms = grp_by_level.get(u.role)
+        if gperms:
+            out = {}
+            for (k, _, _) in entries:
+                p = gperms.get(k)
+                if p is not None:
+                    out[k] = bool(p.can_view)
+                elif k in ind:
+                    out[k] = True
+                else:
+                    out[k] = False
+            return out
+        al = u.access_level
+        if al == 'full':
+            return {k: True for (k, _, _) in entries}
+        if al == 'limited':
+            return {k: (k in ind) for (k, _, _) in entries}
+        return {k: (k in ind) for (k, _, _) in entries}
 
     # License + version for System tab
     from license import load_license, parse_license
@@ -140,9 +224,6 @@ def settings():
     else:
         license_info['days_left'] = None
 
-    # Матрицы доступа собираются на клиенте из JSON (страница была ~2МБ HTML)
-    factory_sections = FactorySection.query.order_by(FactorySection.name).all()
-    all_machines = Machine.query.order_by(Machine.name).all()
     _entries = [(k, n, i) for sec in SECTIONS_TREE for (k, n, i) in sec.get('entries', [])]
     access_json = {
         'tree': [{'icon': s.get('icon'), 'group': s.get('group'),
@@ -156,20 +237,18 @@ def settings():
         if u.role == 'admin':
             continue
         access_json['users'][u.id] = {
-            'access': {k: bool(u.has_section_access(k)) for (k, n, i) in _entries},
-            'sections': [s.id for s in (getattr(u, 'visible_sections', None) or [])],
-            'hidden': [m.id for m in (getattr(u, 'hidden_machines', None) or [])],
+            'access': _fast_user_access(u, _entries),
+            'sections': [s.id for s in (u.visible_sections or [])],
+            'hidden': [m.id for m in (u.hidden_machines or [])],
         }
     for r in responsible_list:
+        r_acc_set = set(responsible_access.get(r.id, []))
         access_json['responsible'][r.id] = {
             'sections': [s.id for s in (r.resp_sections or [])],
-            'access': {k: (k in responsible_access.get(r.id, [])) for (k, n, i) in _entries},
+            'access': {k: (k in r_acc_set) for (k, n, i) in _entries},
         }
 
-    # Статус push-подписок по ВСЕМ сотрудникам: кто получает уведомления на
-    # телефон, а у кого подписки нет вообще (такие уведомления в программе
-    # видят, на телефон — нет). Правило владельца 2026-11-28: список нужен по
-    # всем, включая ролей user (Tim тоже должен быть виден).
+    # Push-подписки одним запросом
     from models import PushSubscription
     _subs = {}
     for s in PushSubscription.query.all():
@@ -190,19 +269,15 @@ def settings():
         })
     push_users.sort(key=lambda r: (r['subs'] > 0, r['name'] or ''))
 
-    # Системные проверки: уведомления + ночная оптимизация
+    # Системные проверки — 1 запрос вместо 4
     from models import AppSetting
-    def _st(key):
-        try:
-            r = AppSetting.query.get(key)
-            return r.value if r else None
-        except Exception:
-            return None
+    _keys = ('notify_daily_check', 'notify_daily_check_at', 'night_optimize_report', 'night_optimize_at')
+    _st_map = {r.key: r.value for r in AppSetting.query.filter(AppSetting.key.in_(_keys)).all()}
     system_checks = {
-        'notify_status': _st('notify_daily_check') or '—',
-        'notify_at': _st('notify_daily_check_at') or '—',
-        'optimize_status': _st('night_optimize_report') or '—',
-        'optimize_at': _st('night_optimize_at') or '—',
+        'notify_status': _st_map.get('notify_daily_check') or '—',
+        'notify_at': _st_map.get('notify_daily_check_at') or '—',
+        'optimize_status': _st_map.get('night_optimize_report') or '—',
+        'optimize_at': _st_map.get('night_optimize_at') or '—',
     }
 
     return render_template('settings.html', users=users, mechanics=mechanics, sections=sections, groups=groups,
@@ -212,7 +287,8 @@ def settings():
         top_machines_faults=top_machines_faults,
         sections_tree=SECTIONS_TREE, factory_sections=factory_sections, all_machines=all_machines,
         access_json=access_json, push_users=push_users,
-        license_info=license_info, system_checks=system_checks)
+        license_info=license_info, system_checks=system_checks,
+        machine_fault_counts=_f_all)
 
 
 @bp.route('/settings/run-optimize', methods=['POST'])
@@ -272,22 +348,21 @@ def settings_push_remind(user_id):
 @login_required
 @role_required('admin')
 def settings_user_access(user_id):
-    u = User.query.get_or_404(user_id)
-    data = request.get_json()
-    # Update role
+    u = db.get_or_404(User, user_id)
+    data = request.get_json(silent=True) or {}
+    if not isinstance(data, dict):
+        return jsonify({'error': 'Invalid JSON'}), 400
     if 'role' in data:
         u.role = data['role']
-    # Update section access
     if 'sections' in data:
         u.allowed_sections = []
         for key in data['sections']:
             db.session.add(UserSectionAccess(user_id=u.id, section_key=key))
-    # Update active status
     if 'is_active' in data:
-        u.is_active_user = data['is_active']
+        u.is_active_user = bool(data['is_active'])
     if not safe_commit():
-        flash(_('Save failed'), 'error')
-        return redirect(request.referrer or '/')
+        return jsonify({'error': 'Save failed'}), 500
+    u.invalidate_perm_cache()
     try:
         from security import invalidate_group_perm_cache
         invalidate_group_perm_cache(user_id)
@@ -302,29 +377,28 @@ def settings_user_access(user_id):
 @role_required('admin')
 def settings_responsible_access():
     """Save access rights for responsible persons (Verantwoordelijke)."""
-    data = request.get_json()
-    if not data:
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or not data:
         return jsonify({'error': 'No data'}), 400
 
     for resp_id_str, sections in data.items():
+        if not str(resp_id_str).isdigit():
+            continue
         resp_id = int(resp_id_str)
-        person = Verantwoordelijke.query.get(resp_id)
+        person = db.session.get(Verantwoordelijke, resp_id)
         if not person:
             continue
-        # Store in UserSectionAccess with a special key format: "resp_{id}:{section}"
-        # First, clear old entries for this responsible person
         UserSectionAccess.query.filter(
+            UserSectionAccess.user_id == 0,
             UserSectionAccess.section_key.like(f'resp_{resp_id}:%')
-        ).delete()
-        # Add new entries
-        for section_key in sections:
+        ).delete(synchronize_session=False)
+        for section_key in (sections or []):
             db.session.add(UserSectionAccess(
-                user_id=0,  # 0 = responsible person (not a real user)
+                user_id=0,
                 section_key=f'resp_{resp_id}:{section_key}'
             ))
     if not safe_commit():
-        flash(_('Save failed'), 'error')
-        return redirect(request.referrer or '/')
+        return jsonify({'error': 'Save failed'}), 500
     try:
         from security import invalidate_group_perm_cache
         invalidate_group_perm_cache()
@@ -338,8 +412,8 @@ def settings_responsible_access():
 @login_required
 @role_required('admin')
 def settings_section_update(section_id):
-    s = FactorySection.query.get_or_404(section_id)
-    data = request.get_json()
+    s = db.get_or_404(FactorySection, section_id)
+    data = request.get_json(silent=True) or {}
     if 'name' in data:
         s.name = data['name']
     if 'color' in data:
@@ -362,16 +436,15 @@ def settings_section_update(section_id):
 @role_required('admin')
 def settings_machine_move_section(machine_id):
     """Move machine to a different section"""
-    m = Machine.query.get_or_404(machine_id)
-    data = request.get_json()
+    m = db.get_or_404(Machine, machine_id)
+    data = request.get_json(silent=True) or {}
     new_section_id = data.get('section_id')
-    if new_section_id:
+    if new_section_id and str(new_section_id).isdigit():
         m.section_id = int(new_section_id)
     else:
         m.section_id = None
     if not safe_commit():
-        flash(_('Save failed'), 'error')
-        return redirect(request.referrer or '/')
+        return jsonify({'error': 'Save failed'}), 500
     log_audit('move', 'machine', m.id, f'{m.name} → section {new_section_id}')
     return jsonify({'ok': True})
 
@@ -381,16 +454,17 @@ def settings_machine_move_section(machine_id):
 @role_required('admin')
 def settings_machine_assign_user(machine_id):
     """Assign machine to a user"""
-    m = Machine.query.get_or_404(machine_id)
-    data = request.get_json()
+    m = db.get_or_404(Machine, machine_id)
+    data = request.get_json(silent=True) or {}
     user_id = data.get('user_id')
-    action = data.get('action', 'add')  # add or remove
-    if action == 'add' and user_id:
-        u = User.query.get(int(user_id))
+    action = data.get('action', 'add')
+    uid = int(user_id) if user_id and str(user_id).isdigit() else None
+    if action == 'add' and uid:
+        u = db.session.get(User, uid)
         if u and m not in u.assigned_machines:
             u.assigned_machines.append(m)
-    elif action == 'remove' and user_id:
-        u = User.query.get(int(user_id))
+    elif action == 'remove' and uid:
+        u = db.session.get(User, uid)
         if u and m in u.assigned_machines:
             u.assigned_machines.remove(m)
     if not safe_commit():
@@ -403,12 +477,19 @@ def settings_machine_assign_user(machine_id):
 @role_required('admin', 'director', 'technician')
 def map_lines_list():
     lines = FloorMapLine.query.order_by(FloorMapLine.id).all()
-    return jsonify([{
-        'id': ln.id, 'name': ln.name, 'description': ln.description or '',
-        'color': ln.color, 'width': ln.width or 3,
-        'label_x': ln.label_x, 'label_y': ln.label_y,
-        'points': json.loads(ln.points_json or '[]'),
-    } for ln in lines])
+    out = []
+    for ln in lines:
+        try:
+            pts = json.loads(ln.points_json or '[]')
+        except Exception:
+            pts = []
+        out.append({
+            'id': ln.id, 'name': ln.name, 'description': ln.description or '',
+            'color': ln.color, 'width': ln.width or 3,
+            'label_x': ln.label_x, 'label_y': ln.label_y,
+            'points': pts,
+        })
+    return jsonify(out)
 
 
 @bp.route('/api/map/lines', methods=['POST'])
@@ -617,9 +698,12 @@ def api_map_assign_machine():
 @login_required
 def api_map_all():
     import json as _json
+    from sqlalchemy.orm import joinedload, selectinload
     from models import FloorMapLine, Equipment, User
+    from security import filter_machines_for_user, get_user_section_ids
 
-    # Линии-границы секций + всё для карточек секций
+    sec_ids = get_user_section_ids(current_user)
+
     lines_by_sec = {}
     all_lines = []
     for ln in FloorMapLine.query.all():
@@ -634,64 +718,83 @@ def api_map_all():
         if ln.section_id:
             lines_by_sec.setdefault(ln.section_id, []).append(entry)
 
-    machines_all = Machine.query.all()
+    # Один запрос станков с учётом видимости пользователя (не грузим дважды!)
+    visible_machines = filter_machines_for_user(Machine.query).all()
+    machines_by_sec = {}
+    machines_out = []
+    for m in visible_machines:
+        if m.section_id:
+            machines_by_sec.setdefault(m.section_id, []).append({'id': m.id, 'name': m.name})
+        machines_out.append({
+            'id': m.id, 'name': m.name, 'status': m.status,
+            'type': m.machine_type or '', 'serial': m.serial_number or '',
+            'x': m.floor_x, 'y': m.floor_y, 'section_id': m.section_id,
+            'marker_size': m.marker_size or 30,
+        })
+
     mechs_by_sec = {}
-    for u in User.query.filter(User.role == 'technician').all():
-        for m in (getattr(u, 'assigned_machines', []) or []):
+    for u in User.query.options(selectinload(User.assigned_machines)).filter(User.role == 'technician', User.is_active_user == True).all():
+        for m in (u.assigned_machines or []):
             if m.section_id:
                 mechs_by_sec.setdefault(m.section_id, set()).add(u.display_name or u.username)
 
+    is_priv = current_user.has_role('admin', 'director', 'technician')
     access_by_sec = {}
-    for u in User.query.filter(User.is_active_user == True).all():
-        vis = list(getattr(u, 'visible_sections', []) or [])
-        for s in vis:
-            access_by_sec.setdefault(s.id, []).append(u.display_name or u.username)
+    users_by_id = {}
+    if is_priv:
+        for u in User.query.options(selectinload(User.visible_sections)).filter(User.is_active_user == True).all():
+            users_by_id[u.id] = u
+            for s in (u.visible_sections or []):
+                access_by_sec.setdefault(s.id, []).append(u.display_name or u.username)
 
     equip_by_sec = {}
     equip_all = []
-    for e in Equipment.query.all():
+    eq_q = Equipment.query
+    if sec_ids is not None:
+        eq_q = eq_q.filter(Equipment.section_id.in_(list(sec_ids))) if sec_ids else eq_q.filter(False)
+    for e in eq_q.all():
         item = {'id': e.id, 'name': e.name, 'type': e.equipment_type or '',
                 'x': e.floor_x, 'y': e.floor_y, 'section_id': e.section_id}
         equip_all.append(item)
         if e.section_id:
             equip_by_sec.setdefault(e.section_id, []).append(item)
 
+    sec_q = FactorySection.query.options(
+        selectinload(FactorySection.responsible_persons),
+        joinedload(FactorySection.responsible_user),
+    )
+    if sec_ids is not None:
+        sec_q = sec_q.filter(FactorySection.id.in_(list(sec_ids))) if sec_ids else sec_q.filter(False)
+
     sections = []
-    for s in FactorySection.query.all():
-        machines = [{'id': m.id, 'name': m.name} for m in machines_all if m.section_id == s.id]
+    for s in sec_q.all():
         resp_users = []
-        if s.responsible_user_id:
-            ru = db.session.get(User, s.responsible_user_id)
-            if ru:
-                resp_users.append(ru.display_name or ru.username)
-        resp_persons = [p.naam for p in s.responsible_persons]
+        if s.responsible_user:
+            resp_users.append(s.responsible_user.display_name or s.responsible_user.username)
+        elif s.responsible_user_id and s.responsible_user_id in users_by_id:
+            ru = users_by_id[s.responsible_user_id]
+            resp_users.append(ru.display_name or ru.username)
+        resp_persons = [p.naam for p in (s.responsible_persons or [])]
+        resp_ids = [p.id for p in (s.responsible_persons or [])]
+        ln_first = (lines_by_sec.get(s.id) or [{}])[0]
         sections.append({
             'id': s.id, 'name': s.name, 'description': s.description or '',
             'type': s.section_type, 'color': s.color,
             'x': s.floor_x, 'y': s.floor_y, 'w': s.width, 'h': s.height,
-            'responsible_ids': [p.id for p in s.responsible_persons],
+            'responsible_ids': resp_ids,
             'responsible': ', '.join(resp_persons) if resp_persons else None,
-            'line_points': (lines_by_sec.get(s.id) or [{}])[0].get('points', []),
-            'line_id': (lines_by_sec.get(s.id) or [{}])[0].get('id'),
-            'label_x': (lines_by_sec.get(s.id) or [{}])[0].get('label_x'),
-            'label_y': (lines_by_sec.get(s.id) or [{}])[0].get('label_y'),
-            'machines': machines,
+            'line_points': ln_first.get('points', []),
+            'line_id': ln_first.get('id'),
+            'label_x': ln_first.get('label_x'),
+            'label_y': ln_first.get('label_y'),
+            'machines': machines_by_sec.get(s.id, []),
             'mechanics': sorted(mechs_by_sec.get(s.id, [])),
             'resp_users': resp_users,
             'resp_person_names': resp_persons,
             'access_users': sorted(access_by_sec.get(s.id, [])),
             'equipment': equip_by_sec.get(s.id, []),
         })
-    machines = []
-    from security import filter_machines_for_user
-    for m in filter_machines_for_user(Machine.query).all():
-        machines.append({
-            'id': m.id, 'name': m.name, 'status': m.status,
-            'type': m.machine_type or '', 'serial': m.serial_number or '',
-            'x': m.floor_x, 'y': m.floor_y, 'section_id': m.section_id,
-            'marker_size': m.marker_size or 30,
-        })
-    return jsonify({'sections': sections, 'machines': machines,
+    return jsonify({'sections': sections, 'machines': machines_out,
                     'lines': all_lines, 'equipment': equip_all})
 
 
@@ -740,10 +843,12 @@ def settings_restart_app():
     import sys
     argv = [str(a or '') for a in sys.argv]
     is_local = any('run_server' in a for a in argv) or 'python' in (argv[0] or '').lower()
-    # uWSGI / PA / frozen service — execv небезопасен
-    if any('uwsgi' in a.lower() for a in argv) or os.environ.get('SERVER_SOFTWARE', '').startswith('PythonAnywhere'):
+    # uWSGI / PA / frozen service / gunicorn — execv небезопасен
+    if (not is_local or getattr(sys, 'frozen', False)
+            or any('uwsgi' in a.lower() or 'gunicorn' in a.lower() for a in argv)
+            or os.environ.get('SERVER_SOFTWARE', '').startswith('PythonAnywhere')):
         return jsonify({'ok': True, 'manual': True,
-                        'hint': 'touch wsgi.py (PythonAnywhere) or restart the service'})
+                        'hint': 'touch wsgi.py (PythonAnywhere) or restart run_server.py manually'})
     try:
         import threading, time
         def _do_restart():
@@ -773,8 +878,9 @@ def api_settings_logs():
 
 
 def _load_error_logs(limit=40):
-    """Последние ошибки: SystemLog ERROR/WARNING + хвост logs/errors.log."""
-    rows = SystemLog.query.filter(
+    """Последние ошибки: SystemLog ERROR/WARNING + хвост logs/*.log."""
+    from sqlalchemy.orm import joinedload
+    rows = SystemLog.query.options(joinedload(SystemLog.user)).filter(
         SystemLog.level.in_(('ERROR', 'CRITICAL', 'WARNING', 'error', 'warn', 'warning'))
     ).order_by(SystemLog.id.desc()).limit(limit).all()
     logs = []
@@ -788,21 +894,27 @@ def _load_error_logs(limit=40):
             'details': (r.details or '')[-1500:],
             'user': r.user.username if r.user else '',
         })
-    # tail of file log (если есть)
     file_tail = []
     try:
-        p = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'logs', 'errors.log')
-        if os.path.exists(p):
-            with open(p, 'r', encoding='utf-8', errors='ignore') as f:
-                lines = f.readlines()
-            file_tail = [ln.rstrip() for ln in lines[-40:]]
-    except Exception:
-        pass
-    try:
-        from logs_util import read_log_tail
-        file_tail = read_log_tail('app.log', 40)
-        err_tail = read_log_tail('error.log', 20)
-        file_tail = file_tail + (['--- error.log ---'] + err_tail if err_tail else [])
+        from logs_util import read_log_tail, log_file_path
+        app_tail = read_log_tail('app.log', 30)
+        err_tail = read_log_tail('error.log', 30)
+        errors_txt_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'logs', 'errors.log')
+        if not os.path.exists(errors_txt_path):
+            errors_txt_path = log_file_path('errors.log')
+        if app_tail:
+            file_tail.extend(['--- app.log ---'] + app_tail)
+        if err_tail:
+            file_tail.extend(['--- error.log ---'] + err_tail)
+        if os.path.exists(errors_txt_path):
+            with open(errors_txt_path, 'rb') as f:
+                f.seek(0, os.SEEK_END)
+                sz = f.tell()
+                chunk = min(sz, 32768)
+                f.seek(sz - chunk)
+                elns = f.read().decode('utf-8', errors='ignore').splitlines()[-25:]
+            if elns:
+                file_tail.extend(['--- errors.log ---'] + elns)
     except Exception:
         pass
     return {'db': logs, 'file_tail': file_tail}

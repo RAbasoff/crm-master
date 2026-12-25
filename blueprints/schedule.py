@@ -50,8 +50,9 @@ def _shifts_for_tpl():
 
 
 def _tech_monteurs():
-    """Активные механики с привязанным User (техслужба)."""
-    monteurs = Monteur.query.filter_by(actief=True).order_by(Monteur.naam).all()
+    """Активные механики с привязанным User (техслужба) — без N+1 на m.user."""
+    from sqlalchemy.orm import joinedload
+    monteurs = Monteur.query.options(joinedload(Monteur.user)).filter_by(actief=True).order_by(Monteur.naam).all()
     return [m for m in monteurs if m.user_id]
 
 
@@ -105,17 +106,24 @@ def _absence_periods(users, first_day, last_day):
     if not users:
         return []
     uid_list = [u.id for u in users]
+    # Ограничиваем выборку SQL-диапазоном (с буфером ±45 дней для склейки смежных периодов)
+    win_start = first_day - timedelta(days=45)
+    win_end = last_day + timedelta(days=45)
     rows = (WeekendShift.query
             .filter(WeekendShift.user_id.in_(uid_list),
-                    WeekendShift.shift_type.in_(ABSENCE_SHIFT_TYPES))
+                    WeekendShift.shift_type.in_(ABSENCE_SHIFT_TYPES),
+                    WeekendShift.date >= win_start,
+                    WeekendShift.date <= win_end)
             .order_by(WeekendShift.user_id, WeekendShift.date, WeekendShift.id)
             .all())
     marks = {}
-    for r in rows:  # одна отметка на (user, date) — в базе есть дубли, берём последнюю
+    for r in rows:
         marks[(r.user_id, r.date)] = r.shift_type
     vacs = (Vacation.query
             .filter(Vacation.user_id.in_(uid_list),
-                    Vacation.status == 'approved')
+                    Vacation.status == 'approved',
+                    Vacation.date_from <= last_day,
+                    Vacation.date_to >= first_day)
             .all())
     for v in vacs:
         st = VACATION_TYPE_MAP.get(v.vacation_type)
@@ -966,19 +974,22 @@ def schedule_test_push():
 @bp.route('/schedule/<int:user_id>', methods=['GET', 'POST'])
 @login_required
 def schedule_user(user_id):
-    if not current_user.has_role('admin', 'director') and current_user.id != user_id:
+    is_self = (resolve_user_id() == user_id)
+    if not current_user.has_role('admin', 'director') and not is_self:
         flash(_('Access denied'), 'error')
         return redirect(url_for('schedule.schedule_list'))
-    user = User.query.get_or_404(user_id)
+    user = db.get_or_404(User, user_id)
     if request.method == 'POST':
+        if not current_user.has_role('admin', 'director') and not director_can():
+            flash(_('Access denied. Insufficient rights.'), 'error')
+            return redirect(url_for('schedule.schedule_list'))
         work_days = ','.join(request.form.getlist('work_days'))
-        # Один активный график: старые деактивируем
-        WorkSchedule.query.filter_by(user_id=user.id, is_active=True).update({'is_active': False})
+        WorkSchedule.query.filter_by(user_id=user.id, is_active=True).update({'is_active': False}, synchronize_session=False)
         s = WorkSchedule(
             user_id=user.id,
-            name=request.form['name'],
-            shift_start=request.form['shift_start'],
-            shift_end=request.form['shift_end'],
+            name=(request.form.get('name') or 'Day Shift').strip(),
+            shift_start=(request.form.get('shift_start') or '09:00').strip(),
+            shift_end=(request.form.get('shift_end') or '18:00').strip(),
             break_minutes=safe_int(request.form.get('break_minutes'), 60),
             work_days=work_days or '1,2,3,4,5',
             rotation_w1=(request.form.get('rotation_w1') or '').strip(),
@@ -1131,15 +1142,13 @@ def schedule_monthly():
     else:
         users = all_users
 
-    # Get all weekend shifts for this month
-    shifts = WeekendShift.query.filter(
-        WeekendShift.date >= first_day,
-        WeekendShift.date <= last_day
-    ).all()
+    # Get all weekend shifts for this month (newest wins: order by id asc!)
+    shifts = (WeekendShift.query
+              .filter(WeekendShift.date >= first_day, WeekendShift.date <= last_day)
+              .order_by(WeekendShift.id.asc()).all())
     shift_map = {}
     for s in shifts:
-        key = (s.user_id, s.date)
-        shift_map[key] = s
+        shift_map[(s.user_id, s.date)] = s
 
     # Get work schedules for each user (newest active if multiple)
     user_schedules = {}
@@ -1150,7 +1159,7 @@ def schedule_monthly():
         if s.user_id not in user_schedules:
             user_schedules[s.user_id] = s
 
-    # Check missing WorkSchedule & orphaned shifts
+    # Check missing WorkSchedule & orphaned shifts (batch fetch orphan users — no N+1!)
     for u in users:
         if u.id not in user_schedules:
             schedule_warnings.append({
@@ -1160,9 +1169,11 @@ def schedule_monthly():
                 'text': f"Voor monteur '{worker_names.get(u.id) or u.display_name or u.username}' ontbreekt een actief werkrooster (WorkSchedule).",
             })
     active_uids = {u.id for u in all_users}
+    raw_orphan_ids = sorted({s.user_id for s in shifts if s.user_id not in active_uids and s.user_id is not None})
+    orphan_users_map = {u.id: u for u in User.query.filter(User.id.in_(raw_orphan_ids)).all()} if raw_orphan_ids else {}
     orphan_uids = []
-    for ouid in sorted({s.user_id for s in shifts if s.user_id not in active_uids}):
-        ou = User.query.get(ouid)
+    for ouid in raw_orphan_ids:
+        ou = orphan_users_map.get(ouid)
         if ou and ou.role in ('admin', 'director'):
             continue
         orphan_uids.append((ou.display_name or ou.username) if ou else f'#{ouid}')
@@ -1274,17 +1285,20 @@ def schedule_monthly():
 @role_required('admin', 'director')
 @director_only()
 def schedule_monthly_shift():
-    data = request.get_json()
+    data = request.get_json(silent=True) or {}
     user_id = safe_int(data.get('user_id'))
     date_str = data.get('date')
-    action = data.get('action')  # 'add' or 'remove'
+    action = data.get('action')
     shift_type = data.get('shift_type', 'full')
-    if not user_id or not date_str:
+    if not user_id or not date_str or action not in ('add', 'remove'):
         return jsonify({'error': 'Bad request'}), 400
     if action == 'add' and shift_type not in OFF_SHIFT_TYPES and shift_type != EMPTY_SHIFT_TYPE and not is_working_shift_type(shift_type):
         return jsonify({'error': 'Bad shift type'}), 400
 
-    date = datetime.strptime(date_str, '%Y-%m-%d').date()
+    try:
+        date = datetime.strptime(str(date_str), '%Y-%m-%d').date()
+    except ValueError:
+        return jsonify({'error': 'Bad date'}), 400
     # одна строка на (пользователь, дата) — раньше появлялись дубли, из-за чего
     # смена «не переключалась»: .first() попадал в старую запись
     rows = WeekendShift.query.filter_by(user_id=user_id, date=date).all()
@@ -1315,17 +1329,20 @@ def schedule_monthly_shift():
 @role_required('admin', 'director')
 @director_only()
 def schedule_monthly_delete():
-    data = request.get_json()
+    data = request.get_json(silent=True) or {}
     user_id = safe_int(data.get('user_id'))
     year = safe_int(data.get('year'))
     month = safe_int(data.get('month'))
-    if not user_id or not year or not (1 <= month <= 12):
+    if not user_id or not year or not month or not (1 <= month <= 12):
         return jsonify({'error': 'Bad request'}), 400
-    first_day = datetime(year, month, 1).date()
-    if month == 12:
-        last_day = datetime(year + 1, 1, 1).date() - timedelta(days=1)
-    else:
-        last_day = datetime(year, month + 1, 1).date() - timedelta(days=1)
+    try:
+        first_day = datetime(year, month, 1).date()
+        if month == 12:
+            last_day = datetime(year + 1, 1, 1).date() - timedelta(days=1)
+        else:
+            last_day = datetime(year, month + 1, 1).date() - timedelta(days=1)
+    except ValueError:
+        return jsonify({'error': 'Bad date'}), 400
     rows = WeekendShift.query.filter(
         WeekendShift.user_id == user_id,
         WeekendShift.date >= first_day,
@@ -1359,47 +1376,51 @@ def saturdays():
     """
     is_head = _is_schedule_head(current_user)
     filter_user = request.args.get('user', '')
-    monteurs = _tech_monteurs()
 
-    # Target user: head can pick anyone; mechanic sees only self (read-only)
     if is_head:
+        monteurs = _tech_monteurs()
         all_users = [m.user for m in monteurs if m.user]
         if filter_user:
             target = next((u for u in all_users if str(u.id) == filter_user), None)
         else:
             target = None
+        target_users = [target] if target else all_users
     else:
         target = current_user
         all_users = [current_user]
+        target_users = [current_user]
 
     # Next 12 Saturdays from today
     today = now_local().date()
-    days_ahead = (5 - today.weekday()) % 7  # 5=Sat
+    days_ahead = (5 - today.weekday()) % 7
     first_sat = today + timedelta(days=days_ahead)
-    saturdays_list = []
-    for i in range(12):
-        d = first_sat + timedelta(days=7 * i)
-        saturdays_list.append(d)
+    saturdays_list = [first_sat + timedelta(days=7 * i) for i in range(12)]
 
-    def _build_rows(u):
+    # Один batch-запрос WeekendShift для ВСЕХ пользователей × 12 суббот (вместо 12*N запросов!)
+    tuids = [u.id for u in target_users if getattr(u, 'id', None) is not None]
+    sat_set = set(saturdays_list)
+    wshift_map = {}
+    if tuids:
+        for ws in (WeekendShift.query
+                   .filter(WeekendShift.user_id.in_(tuids),
+                           WeekendShift.date.in_(saturdays_list))
+                   .order_by(WeekendShift.id.asc()).all()):
+            wshift_map[(ws.user_id, ws.date)] = ws
+    from types import SimpleNamespace
+
+    rows_by_user = {}
+    for u in target_users:
+        uid = getattr(u, 'id', None)
         rows = []
         for d in saturdays_list:
-            shift = get_day_shift(u.id, d)
+            ws = wshift_map.get((uid, d))
+            shift = SimpleNamespace(shift_type=ws.shift_type) if ws else None
             rows.append({
                 'date': d,
                 'shift': shift,
                 'is_working': bool(shift and is_working_shift_type(shift.shift_type)),
             })
-        return rows
-
-    rows_by_user = {}
-    if is_head and target:
-        rows_by_user[target.id] = _build_rows(target)
-    elif is_head:
-        for u in all_users:
-            rows_by_user[u.id] = _build_rows(u)
-    else:
-        rows_by_user[current_user.id] = _build_rows(current_user)
+        rows_by_user[uid] = rows
 
     return render_template('schedule_saturdays.html',
                            is_head=is_head,
@@ -1445,7 +1466,7 @@ def saturdays_set():
     if action == 'add':
         if existing:
             existing.shift_type = shift_type
-            existing.created_by = current_user.id
+            existing.created_by = resolve_user_id()
         else:
             db.session.add(WeekendShift(
                 user_id=user_id, date=date, shift_type=shift_type,

@@ -17,8 +17,8 @@
             <div class="form-group">
                 <label>{{ _('Status') }}</label>
                 <select name="status">
-                    {% for s in ['active', 'maintenance', 'broken', 'offline'] %}
-                    <option value="{{ s }}" {% if machine and machine.status==s %}selected{% endif %}>{{ s }}</option>
+                    {% for s in ['active', 'maintenance', 'broken', 'offline', 'retired', 'disposed'] %}
+                    <option value="{{ s }}" {% if (machine and machine.status==s) or (not machine and s=='active') %}selected{% endif %}>{{ s }}</option>
                     {% endfor %}
                 </select>
             </div>

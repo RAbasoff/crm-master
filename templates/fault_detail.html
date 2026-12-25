@@ -372,7 +372,7 @@
             <div style="flex:1;min-width:0">
                 <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
                     <div style="font-size:12px;color:#888">
-                        {{ report.technician.display_name or report.technician.username }} · {{ report.created_at.strftime('%H:%M') }}
+                        {% if report.technician %}{{ report.technician.display_name or report.technician.username }}{% else %}—{% endif %} · {{ report.created_at.strftime('%H:%M') if report.created_at else '' }}
                         {% if report.time_spent_hours %} · {{ report.time_spent_hours }}h{% endif %}
                     </div>
                     {% if current_user.has_role('technician', 'admin') %}
@@ -385,12 +385,11 @@
                 <div style="margin-top:8px" id="parts-display-{{ report.id }}"></div>
                 <script>
                 try {
-                    // parts_used — JSON-строка в TEXT: без JSON.parse |tojson даёт
-                    // JS-строку и список деталей никогда не показывался
                     const parts{{ report.id }} = JSON.parse({{ report.parts_used|tojson }});
                     if (Array.isArray(parts{{ report.id }}) && parts{{ report.id }}.length > 0) {
-                        let html = '<div style="background:white;padding:8px 10px;border-radius:6px;border:1px solid #e8ecf1;font-size:12px"><strong>📦 {{ _("Parts") }}:</strong> ';
-                        html += parts{{ report.id }}.map(p => (p.name || 'ID:' + p.part_id) + ' ×' + p.quantity).join(', ');
+                        const _escP = window.esc || function(s){var d=document.createElement('div');d.textContent=s==null?'':String(s);return d.innerHTML;};
+                        let html = '<div style="background:white;padding:8px 10px;border-radius:6px;border:1px solid #e8ecf1;font-size:12px"><strong>📦 {{ _("Parts")|tojson }}:</strong> ';
+                        html += parts{{ report.id }}.map(p => _escP(p.name || ('ID:' + p.part_id)) + ' ×' + _escP(p.quantity)).join(', ');
                         html += '</div>';
                         document.getElementById('parts-display-{{ report.id }}').innerHTML = html;
                     }

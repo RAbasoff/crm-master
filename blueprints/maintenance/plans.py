@@ -38,11 +38,19 @@ def maintenance_plans_list():
     if current_user.has_role('planner'):
         flash(_('Access denied. Insufficient rights.'), 'error')
         return redirect(url_for('index'))
+    from sqlalchemy.orm import joinedload, selectinload
+    q = MaintenancePlan.query.options(
+        joinedload(MaintenancePlan.machine),
+        joinedload(MaintenancePlan.mule),
+        joinedload(MaintenancePlan.equipment),
+        joinedload(MaintenancePlan.worker),
+        selectinload(MaintenancePlan.workers),
+    )
     if current_user.has_role('admin', 'director', 'technician'):
-        plans = MaintenancePlan.query.order_by(MaintenancePlan.planned_start.desc()).all()
+        plans = q.order_by(MaintenancePlan.planned_start.desc()).limit(300).all()
     else:
         machine_ids = [m.id for m in current_user.assigned_machines]
-        plans = MaintenancePlan.query.filter(MaintenancePlan.machine_id.in_(machine_ids)).order_by(MaintenancePlan.planned_start.desc()).all()
+        plans = q.filter(MaintenancePlan.machine_id.in_(machine_ids)).order_by(MaintenancePlan.planned_start.desc()).limit(200).all() if machine_ids else []
     machines = Machine.query.order_by(Machine.name).all()
     return render_template('maintenance_plans.html', plans=plans, machines=machines)
 
@@ -390,34 +398,44 @@ def api_maintenance_today():
     today = now_local().date()
     items = []
 
-    # Планы ТО, окно которых включает сегодня
-    plans = MaintenancePlan.query.all()
+    from sqlalchemy.orm import joinedload
+    from sqlalchemy import or_
+    # Планы ТО, окно которых включает сегодня (SQL-фильтр!)
+    plans = (MaintenancePlan.query
+             .options(joinedload(MaintenancePlan.machine), joinedload(MaintenancePlan.equipment))
+             .filter(MaintenancePlan.status != 'completed',
+                     MaintenancePlan.planned_start.isnot(None),
+                     MaintenancePlan.planned_start <= today)
+             .all())
     for pl in plans:
-        if pl.status == 'completed' or not pl.planned_start:
-            continue
         we = pl.window_end_date()
         if pl.planned_start <= today <= we:
             items.append({
                 'kind': 'plan',
-                'machine': _target_name(pl) if pl.machine else '—',
+                'machine': _target_name(pl) if (pl.machine or pl.equipment) else '—',
                 'machine_id': pl.machine_id,
                 'title': pl.title,
                 'window': f"{pl.planned_start.strftime('%d-%m')} – {we.strftime('%d-%m')}",
                 'type': pl.maintenance_type or 'preventive',
             })
 
-    # Детали: замена / ТО сегодня
-    for p in MachinePart.query.all():
+    # Детали: замена / ТО сегодня (SQL-фильтр + joinedload, вместо MachinePart.query.all()!)
+    parts_today = (MachinePart.query
+                   .options(joinedload(MachinePart.machine))
+                   .filter(MachinePart.machine_id.isnot(None),
+                           or_(MachinePart.next_replacement == today,
+                               MachinePart.next_maintenance == today))
+                   .all())
+    for p in parts_today:
         if p.machine is None:
             continue
         if p.next_replacement == today:
-            items.append({'kind': 'replacement', 'machine': p.machine.name if p.machine else _target_name(p), 'machine_id': p.machine_id,
+            items.append({'kind': 'replacement', 'machine': p.machine.name, 'machine_id': p.machine_id,
                           'title': p.name, 'window': today.strftime('%d-%m'), 'type': 'replacement'})
         if p.next_maintenance == today:
-            items.append({'kind': 'maintenance', 'machine': p.machine.name if p.machine else _target_name(p), 'machine_id': p.machine_id,
+            items.append({'kind': 'maintenance', 'machine': p.machine.name, 'machine_id': p.machine_id,
                           'title': p.name, 'window': today.strftime('%d-%m'), 'type': 'maintenance'})
 
-    # Оборудование
     try:
         for eq in Equipment.query.filter(Equipment.next_service_date == today).all():
             items.append({'kind': 'equipment', 'machine': eq.name, 'machine_id': None,
@@ -431,13 +449,18 @@ def api_maintenance_today():
 @bp.route('/api/mule/reminders')
 @login_required
 def api_mule_reminders():
-    """Ближайшее и просроченное ТО Mule (для всплывающих напоминаний)."""
+    """Ближайшее и просроченное ТО Mule (с joinedload и SQL-фильтром)."""
+    if not current_user.has_role('admin', 'director', 'technician') and getattr(current_user, 'username', '').lower() not in ('safa', 'hashem', 'hashim'):
+        return jsonify([])
+    from sqlalchemy.orm import joinedload
     today = now_local().date()
     soon = today + timedelta(days=14)
-    q = EquipmentMaintenance.query.filter(
-        EquipmentMaintenance.next_date.isnot(None),
-        EquipmentMaintenance.record_type.isnot('repair'),
-        EquipmentMaintenance.status != 'completed')
+    q = (EquipmentMaintenance.query
+         .options(joinedload(EquipmentMaintenance.machine))
+         .filter(EquipmentMaintenance.next_date.isnot(None),
+                 EquipmentMaintenance.next_date <= soon,
+                 db.or_(EquipmentMaintenance.record_type.is_(None), EquipmentMaintenance.record_type != 'repair'),
+                 EquipmentMaintenance.status != 'completed'))
     items = []
     for mro in q.all():
         d = mro.next_date.date() if isinstance(mro.next_date, datetime) else mro.next_date
@@ -461,16 +484,18 @@ def api_maintenance_reminders():
     today = now_local().date()
     soon = today + timedelta(days=14)
 
-    # Filter at DB level: only parts with upcoming dates
-    part_q = MachinePart.query.filter(
-        db.or_(
-            MachinePart.next_replacement <= soon,
-            MachinePart.next_maintenance <= soon
-        )
-    )
+    from sqlalchemy.orm import joinedload
+    # Filter at DB level with joinedload (no N+1!)
+    part_q = (MachinePart.query
+              .options(joinedload(MachinePart.machine))
+              .filter(db.or_(
+                  MachinePart.next_replacement <= soon,
+                  MachinePart.next_maintenance <= soon
+              )))
     if not current_user.has_role('admin', 'director', 'technician'):
-        machine_ids = [m.id for m in current_user.assigned_machines]
-        part_q = part_q.filter(MachinePart.machine_id.in_(machine_ids))
+        from security import filter_machines_for_user
+        vis_ids = [m.id for m in filter_machines_for_user(Machine.query.with_entities(Machine.id)).all()]
+        part_q = part_q.filter(MachinePart.machine_id.in_(vis_ids)) if vis_ids else part_q.filter(False)
 
     reminders = []
     for p in part_q.all():
@@ -491,12 +516,14 @@ def api_maintenance_reminders():
                 'days_left': days_left, 'overdue': days_left < 0
             })
 
-    consumables = VoorraadItem.query.filter(
-        VoorraadItem.consumable_type.isnot(None),
-        VoorraadItem.consumable_type != '',
-        VoorraadItem.next_replacement.isnot(None),
-        VoorraadItem.next_replacement <= soon
-    ).all()
+    consumables = []
+    if current_user.has_role('admin', 'director', 'technician'):
+        consumables = VoorraadItem.query.filter(
+            VoorraadItem.consumable_type.isnot(None),
+            VoorraadItem.consumable_type != '',
+            VoorraadItem.next_replacement.isnot(None),
+            VoorraadItem.next_replacement <= soon
+        ).limit(50).all()
     for c in consumables:
         days_left = (c.next_replacement - today).days
         reminders.append({

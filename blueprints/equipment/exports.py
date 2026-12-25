@@ -231,6 +231,7 @@ MRO_EXPORT_FIELDS = {
     'id':          lambda r: r.id,
     'number':      lambda r: r.number or '',
     'name':        lambda r: r.name or '',
+    'model_name':  lambda r: r.model_name or '',
     'serial':      lambda r: r.serial or '',
     'machine':     lambda r: r.machine.name if r.machine else '',
     'date':        lambda r: r.date.strftime('%d-%m-%Y') if r.date else '',

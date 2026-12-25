@@ -322,11 +322,15 @@ def air_map_3d():
 @bp.route('/api/map/point-position', methods=['POST'])
 @login_required
 @role_required('admin', 'director', 'technician')
+@director_only()
 def api_point_position():
     data = request.get_json(silent=True) or {}
     p = AirConnectionPoint.query.get_or_404(_opt_int(data.get('id')) or 0)
-    p.map_x = _opt_float(data.get('x'))
-    p.map_y = _opt_float(data.get('y'))
+    nx, ny = _opt_float(data.get('x')), _opt_float(data.get('y'))
+    if nx is not None:
+        p.map_x = nx
+    if ny is not None:
+        p.map_y = ny
     if safe_commit():
         return jsonify(ok=True)
     return jsonify(ok=False), 400
@@ -335,6 +339,7 @@ def api_point_position():
 @bp.route('/api/map/line-vertices', methods=['POST'])
 @login_required
 @role_required('admin', 'director', 'technician')
+@director_only()
 def api_line_vertices():
     data = request.get_json(silent=True) or {}
     ln = AirLine.query.get_or_404(_opt_int(data.get('id')) or 0)

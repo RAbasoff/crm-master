@@ -133,21 +133,17 @@ def _ensure_model_columns(cur):
 
 
 def ensure_perf():
-    """Производительность и совместимость: журнал TRUNCATE + индексы.
+    """Производительность и совместимость: оптимальный журнал SQLite + все нужные индексы.
 
-    ВАЖНО: НЕ WAL! На файловой системе PythonAnywhere WAL-файл -shm
-    (mmap) даёт sqlite3.OperationalError: disk I/O error — программа
-    падает с «что-то пошло не так». TRUNCATE — тот же rollback-журнал,
-    но без unlink на каждом коммите: быстрее DELETE и работает везде.
+    ВАЖНО: На PythonAnywhere (NFS) WAL вызывает disk I/O error -> используем TRUNCATE.
+    На локальном Windows (NTFS) используем WAL: параллельное чтение+запись без блокировок!
     """
     import time as _time
     try:
         from models import db
-        # Windows: TRUNCATE держит постоянный -journal → AV/индексатор его
-        # блокирует и SQLite отдаёт disk I/O error; DELETE журнала надёжнее.
-        # Linux (PA): TRUNCATE быстрее и работает без проблем.
         import os as _os
-        _jm = 'DELETE' if _os.name == 'nt' else 'TRUNCATE'
+        is_pa = bool(_os.environ.get('PYTHONANYWHERE_SITE'))
+        _jm = 'TRUNCATE' if (is_pa or _os.name != 'nt') else 'WAL'
         for _attempt in range(5):
             try:
                 conn = db.engine.raw_connection()
@@ -156,22 +152,107 @@ def ensure_perf():
                     mode = cur.execute(f"PRAGMA journal_mode={_jm}").fetchone()
                     cur.execute("PRAGMA synchronous=NORMAL")
                     cur.execute("PRAGMA temp_store=MEMORY")
-                    indexes = [
-                        "CREATE INDEX IF NOT EXISTS ix_notification_user_read ON notification (user_id, is_read, created_at)",
-                        "CREATE INDEX IF NOT EXISTS ix_notification_created ON notification (created_at)",
-                        "CREATE INDEX IF NOT EXISTS ix_push_sub_user ON push_subscription (user_id)",
-                        "CREATE INDEX IF NOT EXISTS ix_fault_report_status ON fault_report (status, created_at)",
-                        "CREATE INDEX IF NOT EXISTS ix_fault_report_reporter ON fault_report (reporter_id, status)",
-                        "CREATE INDEX IF NOT EXISTS ix_audit_log_created ON audit_log (created_at)",
-                        "CREATE INDEX IF NOT EXISTS ix_fault_report_created ON fault_report (created_at)",
-                        "CREATE INDEX IF NOT EXISTS ix_opdracht_created ON opdracht (aangemaakt)",
-                        "CREATE INDEX IF NOT EXISTS ix_supplier_price_item ON supplier_price (item_id)",
-                        "CREATE INDEX IF NOT EXISTS ix_work_report_entry_created ON work_report_entry (created_at)",
-                        "CREATE INDEX IF NOT EXISTS ix_equipment_maint_date ON equipment_maintenance (date)",
-                        "CREATE INDEX IF NOT EXISTS ix_user_activity_created ON user_activity_log (created_at)",
+                    cur.execute("PRAGMA cache_size=-64000")
+                    cur.execute("PRAGMA busy_timeout=30000")
+
+                    tbl_cols = {}
+                    for (tname,) in cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").fetchall():
+                        tbl_cols[tname] = {r[1] for r in cur.execute(f'PRAGMA table_info("{tname}")').fetchall()}
+
+                    index_specs = [
+                        ("notification", ("user_id", "is_read", "created_at"), "CREATE INDEX IF NOT EXISTS ix_notification_user_read ON notification (user_id, is_read, created_at)"),
+                        ("notification", ("created_at",), "CREATE INDEX IF NOT EXISTS ix_notification_created ON notification (created_at)"),
+                        ("push_subscription", ("user_id",), "CREATE INDEX IF NOT EXISTS ix_push_sub_user ON push_subscription (user_id)"),
+                        ("fault_report", ("status", "created_at"), "CREATE INDEX IF NOT EXISTS ix_fault_report_status ON fault_report (status, created_at)"),
+                        ("fault_report", ("reporter_id", "status"), "CREATE INDEX IF NOT EXISTS ix_fault_report_reporter ON fault_report (reporter_id, status)"),
+                        ("fault_report", ("created_at",), "CREATE INDEX IF NOT EXISTS ix_fault_report_created ON fault_report (created_at)"),
+                        ("fault_report", ("machine_id",), "CREATE INDEX IF NOT EXISTS ix_fault_report_machine ON fault_report (machine_id)"),
+                        ("fault_report", ("priority",), "CREATE INDEX IF NOT EXISTS ix_fault_report_priority ON fault_report (priority)"),
+                        ("fault_report", ("technician_id",), "CREATE INDEX IF NOT EXISTS ix_fault_report_tech ON fault_report (technician_id)"),
+                        ("fault_status_history", ("fault_id",), "CREATE INDEX IF NOT EXISTS ix_fsh_fault ON fault_status_history (fault_id)"),
+                        ("fault_photo", ("fault_id",), "CREATE INDEX IF NOT EXISTS ix_fphoto_fault ON fault_photo (fault_id)"),
+                        ("fault_video", ("fault_id",), "CREATE INDEX IF NOT EXISTS ix_fvideo_fault ON fault_video (fault_id)"),
+                        ("work_report", ("fault_id",), "CREATE INDEX IF NOT EXISTS ix_wreport_fault ON work_report (fault_id)"),
+                        ("work_report_photo", ("report_id",), "CREATE INDEX IF NOT EXISTS ix_wrphoto_rep ON work_report_photo (report_id)"),
+                        ("audit_log", ("created_at",), "CREATE INDEX IF NOT EXISTS ix_audit_log_created ON audit_log (created_at)"),
+                        ("opdracht", ("aangemaakt",), "CREATE INDEX IF NOT EXISTS ix_opdracht_created ON opdracht (aangemaakt)"),
+                        ("opdracht", ("status",), "CREATE INDEX IF NOT EXISTS ix_opdracht_status ON opdracht (status)"),
+                        ("opdracht", ("klant_id",), "CREATE INDEX IF NOT EXISTS ix_opdracht_klant ON opdracht (klant_id)"),
+                        ("opdracht", ("monteur_id",), "CREATE INDEX IF NOT EXISTS ix_opdracht_monteur ON opdracht (monteur_id)"),
+                        ("supplier_price", ("item_id",), "CREATE INDEX IF NOT EXISTS ix_supplier_price_item ON supplier_price (item_id)"),
+                        ("work_report_entry", ("created_at",), "CREATE INDEX IF NOT EXISTS ix_work_report_entry_created ON work_report_entry (created_at)"),
+                        ("equipment_maintenance", ("date",), "CREATE INDEX IF NOT EXISTS ix_equipment_maint_date ON equipment_maintenance (date)"),
+                        ("equipment_maintenance", ("record_type",), "CREATE INDEX IF NOT EXISTS ix_eqmaint_type ON equipment_maintenance (record_type)"),
+                        ("equipment_maintenance", ("machine_id",), "CREATE INDEX IF NOT EXISTS ix_eqmaint_machine ON equipment_maintenance (machine_id)"),
+                        ("equipment_maintenance", ("device_id",), "CREATE INDEX IF NOT EXISTS ix_eqmaint_device ON equipment_maintenance (device_id)"),
+                        ("equipment", ("next_service_date",), "CREATE INDEX IF NOT EXISTS ix_equip_next_svc ON equipment (next_service_date)"),
+                        ("equipment", ("section_id",), "CREATE INDEX IF NOT EXISTS ix_equip_section ON equipment (section_id)"),
+                        ("user_activity_log", ("created_at",), "CREATE INDEX IF NOT EXISTS ix_user_activity_created ON user_activity_log (created_at)"),
+                        ("user_activity_log", ("user_id", "created_at"), "CREATE INDEX IF NOT EXISTS ix_user_activity_user ON user_activity_log (user_id, created_at)"),
+                        ("user", ("role", "is_active_user"), "CREATE INDEX IF NOT EXISTS ix_user_role_active ON user (role, is_active_user)"),
+                        ("user", ("person_id",), "CREATE INDEX IF NOT EXISTS ix_user_person ON user (person_id)"),
+                        ("user_section_access", ("user_id",), "CREATE INDEX IF NOT EXISTS ix_usa_user ON user_section_access (user_id)"),
+                        ("client", ("group_id",), "CREATE INDEX IF NOT EXISTS ix_client_group ON client (group_id)"),
+                        ("client", ("monteur_id",), "CREATE INDEX IF NOT EXISTS ix_client_monteur ON client (monteur_id)"),
+                        ("worker", ("user_id",), "CREATE INDEX IF NOT EXISTS ix_worker_user ON worker (user_id)"),
+                        ("work_schedule", ("user_id", "is_active"), "CREATE INDEX IF NOT EXISTS ix_wsched_user_act ON work_schedule (user_id, is_active)"),
+                        ("weekend_shift", ("user_id", "date"), "CREATE INDEX IF NOT EXISTS ix_wshift_user_date ON weekend_shift (user_id, date)"),
+                        ("vacation", ("user_id", "status", "date_from", "date_to"), "CREATE INDEX IF NOT EXISTS ix_vac_user_st_dates ON vacation (user_id, status, date_from, date_to)"),
+                        ("vacation", ("date_from", "date_to"), "CREATE INDEX IF NOT EXISTS ix_vac_dates ON vacation (date_from, date_to)"),
+                        ("technical_work_order", ("created_by",), "CREATE INDEX IF NOT EXISTS ix_two_creator ON technical_work_order (created_by)"),
+                        ("technical_work_order", ("machine_id",), "CREATE INDEX IF NOT EXISTS ix_two_machine ON technical_work_order (machine_id)"),
+                        ("technical_work_order", ("planned_date",), "CREATE INDEX IF NOT EXISTS ix_two_planned ON technical_work_order (planned_date)"),
+                        ("two_assignment", ("two_id",), "CREATE INDEX IF NOT EXISTS ix_two_assign_two ON two_assignment (two_id)"),
+                        ("two_checklist_item", ("two_id",), "CREATE INDEX IF NOT EXISTS ix_two_chk_two ON two_checklist_item (two_id)"),
+                        ("machine", ("section_id",), "CREATE INDEX IF NOT EXISTS ix_machine_section ON machine (section_id)"),
+                        ("machine", ("name",), "CREATE INDEX IF NOT EXISTS ix_machine_name ON machine (name)"),
+                        ("machine_part", ("machine_id",), "CREATE INDEX IF NOT EXISTS ix_mpart_machine ON machine_part (machine_id)"),
+                        ("machine_part", ("next_replacement",), "CREATE INDEX IF NOT EXISTS ix_mpart_next_rep ON machine_part (next_replacement)"),
+                        ("machine_part", ("next_maintenance",), "CREATE INDEX IF NOT EXISTS ix_mpart_next_mnt ON machine_part (next_maintenance)"),
+                        ("machine_document", ("machine_id",), "CREATE INDEX IF NOT EXISTS ix_mdoc_machine ON machine_document (machine_id)"),
+                        ("machine_password", ("machine_id",), "CREATE INDEX IF NOT EXISTS ix_mpass_machine ON machine_password (machine_id)"),
+                        ("maintenance_plan", ("planned_start", "status"), "CREATE INDEX IF NOT EXISTS ix_mplan_start_st ON maintenance_plan (planned_start, status)"),
+                        ("maintenance_plan", ("machine_id",), "CREATE INDEX IF NOT EXISTS ix_mplan_machine ON maintenance_plan (machine_id)"),
+                        ("maintenance_record", ("date_performed",), "CREATE INDEX IF NOT EXISTS ix_mrec_date ON maintenance_record (date_performed)"),
+                        ("maintenance_record", ("machine_id",), "CREATE INDEX IF NOT EXISTS ix_mrec_machine ON maintenance_record (machine_id)"),
+                        ("warehouse_item", ("group_id",), "CREATE INDEX IF NOT EXISTS ix_whitem_group ON warehouse_item (group_id)"),
+                        ("warehouse_item", ("categorie",), "CREATE INDEX IF NOT EXISTS ix_whitem_cat ON warehouse_item (categorie)"),
+                        ("warehouse_item", ("naam",), "CREATE INDEX IF NOT EXISTS ix_whitem_naam ON warehouse_item (naam)"),
+                        ("warehouse_item", ("supplier_part_number",), "CREATE INDEX IF NOT EXISTS ix_whitem_spn ON warehouse_item (supplier_part_number)"),
+                        ("warehouse_reservation", ("item_id",), "CREATE INDEX IF NOT EXISTS ix_whres_item ON warehouse_reservation (item_id)"),
+                        ("warehouse_movement", ("item_id",), "CREATE INDEX IF NOT EXISTS ix_whmov_item ON warehouse_movement (item_id)"),
+                        ("warehouse_movement", ("aangemaakt",), "CREATE INDEX IF NOT EXISTS ix_whmov_date ON warehouse_movement (aangemaakt)"),
+                        ("message", ("receiver_id", "is_read"), "CREATE INDEX IF NOT EXISTS ix_msg_recv_read ON message (receiver_id, is_read)"),
+                        ("gas_cylinder", ("gas_type", "status"), "CREATE INDEX IF NOT EXISTS ix_gcyl_type_st ON gas_cylinder (gas_type, status)"),
+                        ("gas_cylinder", ("cylinder_number",), "CREATE INDEX IF NOT EXISTS ix_gcyl_num ON gas_cylinder (cylinder_number)"),
+                        ("gas_cylinder", ("barcode",), "CREATE INDEX IF NOT EXISTS ix_gcyl_barcode ON gas_cylinder (barcode)"),
+                        ("cylinder_log", ("action", "date"), "CREATE INDEX IF NOT EXISTS ix_clog_act_date ON cylinder_log (action, date)"),
+                        ("cylinder_log", ("cylinder_id",), "CREATE INDEX IF NOT EXISTS ix_clog_cyl ON cylinder_log (cylinder_id)"),
+                        ("cylinder_order", ("ordered_at", "gas_type", "status"), "CREATE INDEX IF NOT EXISTS ix_cord_dt_ts ON cylinder_order (ordered_at, gas_type, status)"),
+                        ("cylinder_failure", ("status", "gas_type", "date_broken"), "CREATE INDEX IF NOT EXISTS ix_cfail_st_gt ON cylinder_failure (status, gas_type, date_broken)"),
+                        ("gas_quality_check", ("check_date", "check_time"), "CREATE INDEX IF NOT EXISTS ix_gqc_date_time ON gas_quality_check (check_date, check_time)"),
+                        ("gas_quality_check", ("check_time",), "CREATE INDEX IF NOT EXISTS ix_gqc_time ON gas_quality_check (check_time)"),
+                        ("circuit_breaker", ("cabinet_id",), "CREATE INDEX IF NOT EXISTS ix_cbrk_cab ON circuit_breaker (cabinet_id)"),
+                        ("electrical_switch_log", ("created_at",), "CREATE INDEX IF NOT EXISTS ix_eswlog_dt ON electrical_switch_log (created_at)"),
+                        ("plan_order", ("created_at",), "CREATE INDEX IF NOT EXISTS ix_pord_created ON plan_order (created_at)"),
+                        ("plan_order", ("status",), "CREATE INDEX IF NOT EXISTS ix_pord_status ON plan_order (status)"),
+                        ("plan_order_line", ("order_id",), "CREATE INDEX IF NOT EXISTS ix_poline_order ON plan_order_line (order_id)"),
+                        ("plan_order_line", ("ship_date",), "CREATE INDEX IF NOT EXISTS ix_poline_ship ON plan_order_line (ship_date)"),
+                        ("plan_purchase", ("planned_date", "status"), "CREATE INDEX IF NOT EXISTS ix_ppur_dt_st ON plan_purchase (planned_date, status)"),
+                        ("plan_purchase", ("order_line_id",), "CREATE INDEX IF NOT EXISTS ix_poline_pur ON plan_purchase (order_line_id)"),
+                        ("plan_production", ("prod_date", "status"), "CREATE INDEX IF NOT EXISTS ix_pprod_dt_st ON plan_production (prod_date, status)"),
+                        ("plan_production", ("machine_id", "prod_date"), "CREATE INDEX IF NOT EXISTS ix_pprod_m_dt ON plan_production (machine_id, prod_date)"),
+                        ("plan_production", ("order_line_id",), "CREATE INDEX IF NOT EXISTS ix_poline_prod ON plan_production (order_line_id)"),
+                        ("plan_shipment", ("ship_date", "status"), "CREATE INDEX IF NOT EXISTS ix_pship_dt_st ON plan_shipment (ship_date, status)"),
+                        ("plan_shipment", ("order_line_id",), "CREATE INDEX IF NOT EXISTS ix_poline_ship ON plan_shipment (order_line_id)"),
+                        ("purchase_request", ("created_at",), "CREATE INDEX IF NOT EXISTS ix_preq_created ON purchase_request (created_at)"),
+                        ("purchase_request", ("requester_id",), "CREATE INDEX IF NOT EXISTS ix_preq_req ON purchase_request (requester_id)"),
+                        ("record_lock", ("record_type", "record_id"), "CREATE INDEX IF NOT EXISTS ix_rlock_rec ON record_lock (record_type, record_id)"),
                     ]
-                    for sql in indexes:
-                        cur.execute(sql)
+                    for tname, req_cols, sql in index_specs:
+                        have = tbl_cols.get(tname)
+                        if have and all(c in have for c in req_cols):
+                            cur.execute(sql)
                     conn.commit()
                     print('ensure_perf: journal_mode ->', mode[0] if mode else '?')
                     break
@@ -1184,6 +1265,9 @@ def ensure_schema():
                     cur.execute(sql)
                     report['tables_created'] += 1
                     _schema_log(f"created table {table_name}")
+            elif 'CREATE UNIQUE INDEX' in sql or 'CREATE INDEX' in sql:
+                cur.execute(sql)
+                _schema_log(f"ensured index {col_name}")
             elif 'ALTER TABLE' in sql:
                 table = sql.split('ALTER TABLE ')[1].split(' ADD COLUMN')[0]
                 col = sql.split('ADD COLUMN ')[1].split(' ')[0]
@@ -2056,7 +2140,7 @@ def ensure_plan_windows():
                     next_maintenance DATE, notes TEXT, created_by INTEGER, created_at DATETIME,
                     recurrence_type VARCHAR(20), recurrence_end DATE,
                     responsible_user_id INTEGER, responsible_person_id INTEGER,
-                    recurrence VARCHAR(20), window_days INTEGER DEFAULT 4, equipment_id INTEGER)''')
+                    recurrence VARCHAR(20), window_days INTEGER DEFAULT 4, equipment_id INTEGER, mule_id INTEGER, responsible_user_id INTEGER)''')
                 cur.execute("PRAGMA table_info(maintenance_plan)")
                 cols = [r[1] for r in cur.fetchall()]
                 collist = ','.join(cols)
@@ -2140,7 +2224,7 @@ def ensure_mule_registry():
             return _re.sub(r'\s+', ' ', (s or '').strip().lower())
 
         recs = (EquipmentMaintenance.query
-                .filter(EquipmentMaintenance.record_type.isnot('repair'),
+                .filter(db.or_(EquipmentMaintenance.record_type.is_(None), EquipmentMaintenance.record_type != 'repair'),
                         db.not_(EquipmentMaintenance.number.like('OJ-%')))
                 .order_by(EquipmentMaintenance.date.asc(), EquipmentMaintenance.id.asc())
                 .all())
@@ -2154,7 +2238,7 @@ def ensure_mule_registry():
         for r in recs:
             ns = _norm_sn(r.serial)
             if r.device_id:
-                dev = MuleDevice.query.get(r.device_id)
+                dev = db.session.get(MuleDevice, r.device_id)
                 if dev is not None and ns:
                     by_sn.setdefault(ns, dev)
             else:

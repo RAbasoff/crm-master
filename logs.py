@@ -43,7 +43,9 @@ def _subs_for_users(ids):
     try:
         from models import PushSubscription
         rows = PushSubscription.query.filter(PushSubscription.user_id.in_(list(ids))).all()
-        by_user = {}
+        by_user = dict(_SUB_CACHE['by_user']) if fresh else {}
+        for i in ids:
+            by_user[i] = []
         for s in rows:
             by_user.setdefault(s.user_id, []).append(
                 (s.id, s.endpoint, s.p256dh, s.auth, s.user_id))
@@ -276,17 +278,19 @@ def log_audit(action, entity_type=None, entity_id=None, details=None, commit=Tru
         if commit:
             db.session.rollback()
 
-# ── Журнал активности: буфер вместо INSERT+COMMIT на каждый запрос ──
-# Один commit на пачку: раньше каждый просмотр страницы делал fsync в SQLite
-# (это заметно тормозило ответ на медленном диске PythonAnywhere).
+# ── Журнал активности: потокобезопасный асинхронный буфер ────────
+# Запись в user_activity_log уходит в фоновый поток (_db_pool), чтобы
+# SQLite INSERT+fsync не задерживал HTTP-ответ пользователю.
 _activity_buf = []
+_activity_lock = threading.Lock()
 _activity_flushed_at = 0.0
 _ACTIVITY_MAX_AGE = 5.0      # сек: держим буфер не дольше
 _ACTIVITY_MAX_ROWS = 25      # ...или не больше N строк
+_ACTIVITY_FLUSHING = False
 
 
 def log_user_activity(action, page=None, method=None, entity_type=None, entity_id=None, details=None, duration_ms=None, status_code=None):
-    """Log user activity (page views, actions, etc.) — буферизованно."""
+    """Log user activity (page views, actions, etc.) — потокобезопасно и в фоне."""
     try:
         from flask import has_request_context
         uid = uname = ip = ua = sid = None
@@ -294,7 +298,7 @@ def log_user_activity(action, page=None, method=None, entity_type=None, entity_i
             if current_user.is_authenticated:
                 from utils import resolve_user_id
                 uid = resolve_user_id()
-                uname = current_user.username
+                uname = getattr(current_user, 'username', None)
             ip = request.remote_addr
             ua = str(request.user_agent)[:300] if request.user_agent else None
             sid = session.get('_id', '') if session else None
@@ -307,37 +311,55 @@ def log_user_activity(action, page=None, method=None, entity_type=None, entity_i
             ip_address=ip, user_agent=ua, session_id=sid,
             duration_ms=duration_ms, status_code=status_code,
         )
-        _activity_buf.append(row)
-        flush_activity_buffer(age=_ACTIVITY_MAX_AGE, rows=_ACTIVITY_MAX_ROWS)
+        global _activity_flushed_at, _ACTIVITY_FLUSHING
+        import time as _time
+        now = _time.time()
+        should_flush = False
+        with _activity_lock:
+            _activity_buf.append(row)
+            if _activity_flushed_at == 0.0:
+                _activity_flushed_at = now
+            if len(_activity_buf) >= _ACTIVITY_MAX_ROWS or (now - _activity_flushed_at) >= _ACTIVITY_MAX_AGE:
+                should_flush = not _ACTIVITY_FLUSHING
+                if should_flush:
+                    _ACTIVITY_FLUSHING = True
+        if should_flush:
+            _db_pool.submit(_async_flush_activity)
     except Exception as e:
         print('log_user_activity ERR:', e)
+
+
+def _async_flush_activity():
+    global _ACTIVITY_FLUSHING
+    try:
+        flush_activity_buffer(force=True)
+    finally:
+        with _activity_lock:
+            _ACTIVITY_FLUSHING = False
 
 
 def flush_activity_buffer(age=None, rows=None, force=False):
     """Сброс буфера активности в БД одной вставкой + одним commit.
 
-    force=True — сбросить немедленно (бэкап/выгрузка/тесты).
+    force=True — сбросить немедленно (бэкап/выгрузка/тесты/фон).
     При ошибке строки ВОЗВРАЩАЮТСЯ в буфер (не теряются).
     """
     global _activity_flushed_at
     import time as _time
-    if not _activity_buf:
-        _activity_flushed_at = _time.time()
-        return 0
     now = _time.time()
-    if not force:
-        too_many = rows is not None and len(_activity_buf) >= rows
-        too_old = age is not None and (now - _activity_flushed_at) >= age and _activity_flushed_at > 0
-        if _activity_flushed_at == 0.0:
-            # первый буфер: ждём наполнения (rows) — иначе засекаем часы
-            if not too_many:
-                _activity_flushed_at = now
-                return 0
-        elif not (too_many or too_old):
+    with _activity_lock:
+        if not _activity_buf:
+            _activity_flushed_at = now
             return 0
-    batch = _activity_buf[:]
+        if not force:
+            too_many = rows is not None and len(_activity_buf) >= rows
+            too_old = age is not None and (now - _activity_flushed_at) >= age and _activity_flushed_at > 0
+            if not (too_many or too_old):
+                return 0
+        batch = _activity_buf[:]
+        del _activity_buf[:len(batch)]
+        _activity_flushed_at = now
     try:
-        from models import UserActivityLog
         from flask import current_app, has_app_context
         if has_app_context():
             _flush_batch(batch)
@@ -345,8 +367,6 @@ def flush_activity_buffer(age=None, rows=None, force=False):
             from app import app as _app
             with _app.app_context():
                 _flush_batch(batch)
-        del _activity_buf[:len(batch)]
-        _activity_flushed_at = _time.time()
         return len(batch)
     except Exception as e:
         print('flush_activity_buffer ERR:', e)
@@ -355,11 +375,10 @@ def flush_activity_buffer(age=None, rows=None, force=False):
             db.session.rollback()
         except Exception:
             pass
-        # не теряем строки: возвращаем в начало буфера
-        _activity_buf[:0] = batch
-        # чтобы не копились бесконечно — ограничение
-        if len(_activity_buf) > 5000:
-            del _activity_buf[:-1000]
+        with _activity_lock:
+            _activity_buf[:0] = batch
+            if len(_activity_buf) > 5000:
+                del _activity_buf[:-1000]
         return 0
 
 

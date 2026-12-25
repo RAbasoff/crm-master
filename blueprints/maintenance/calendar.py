@@ -35,20 +35,29 @@ from .plans import skip_weekend
 def maintenance_calendar():
     today = now_local().date()
     month = request.args.get('month', today.strftime('%Y-%m'))
-    year, mon = map(int, month.split('-'))
+    try:
+        year, mon = map(int, (month or '').split('-'))
+        if not (1 <= mon <= 12):
+            raise ValueError
+    except (ValueError, AttributeError):
+        year, mon = today.year, today.month
     month_start = datetime(year, mon, 1).date()
     if mon == 12:
         month_end = datetime(year + 1, 1, 1).date()
     else:
         month_end = datetime(year, mon + 1, 1).date()
-    
+
+    from sqlalchemy.orm import joinedload
+    from security import filter_machines_for_user
+    vis_machines = filter_machines_for_user(Machine.query).all()
+    visible_machine_ids = {m.id for m in vis_machines}
+    visible_machines_map = {m.id: m for m in vis_machines}
+
     # Get all parts with upcoming maintenance/replacement (eagerly load machine)
-    # Планер тоже видит все машины (он строит план производства вокруг простоев).
     if current_user.has_role('admin', 'director', 'technician', 'planner'):
         parts = MachinePart.query.options(joinedload(MachinePart.machine)).all()
     else:
-        machine_ids = [m.id for m in current_user.assigned_machines]
-        parts = MachinePart.query.options(joinedload(MachinePart.machine)).filter(MachinePart.machine_id.in_(machine_ids)).all()
+        parts = MachinePart.query.options(joinedload(MachinePart.machine)).filter(MachinePart.machine_id.in_(list(visible_machine_ids))).all() if visible_machine_ids else []
     
     # Build calendar events
     events = []
@@ -174,43 +183,46 @@ def maintenance_calendar():
             _add_done_from_date(events, done_seen, p.last_replacement, 'replacement', p)
         if p.last_maintenance:
             _add_done_from_date(events, done_seen, p.last_maintenance, 'maintenance', p)
-        # Check maintenance records (from batch-fetched data)
-        for mr in maint_by_machine.get(p.machine_id, []):
-            if mr.next_maintenance and month_start <= mr.next_maintenance.date() < month_end:
-                done = False
-                for log in logs_by_part.get(p.id, []):
-                    if log.date and _log_date(log) >= mr.next_maintenance.date():
-                        done = True
-                        break
-                if mr.date_performed and mr.date_performed.date() >= mr.next_maintenance.date():
-                    done = True
-                events.append({
-                    'date': mr.next_maintenance.date(),
-                    'type': 'machine_maintenance',
-                    'part': mr.description[:40],
-                    'machine': p.machine.name if p.machine else _target_name(p),
-                    'machine_id': p.machine_id,
-                    'part_id': None,
-                    'category': mr.maintenance_type,
-                    'overdue': mr.next_maintenance.date() < today and not done,
-                    'done': done,
-                    'plan_id': None,
-                    'equipment_id': None,
-                    'mro_id': None,
-                    'record_id': mr.id
-                })
-            # выполненное ТО по журналу работ — остаётся зелёным
+    # Add maintenance records OUTSIDE parts loop (fixes missing/duplicated MaintenanceRecords!)
+    _mr_seen = set()
+    for mid_key, mrs in maint_by_machine.items():
+        if current_user.has_role('admin', 'director', 'technician', 'planner') and mid_key not in visible_machine_ids:
+            continue
+        m_obj = visible_machines_map.get(mid_key)
+        m_name = m_obj.name if m_obj else f'Machine #{mid_key}'
+        for mr in mrs:
+            if mr.id in _mr_seen:
+                continue
+            _mr_seen.add(mr.id)
+            if mr.next_maintenance:
+                nm_d = mr.next_maintenance.date() if hasattr(mr.next_maintenance, 'date') else mr.next_maintenance
+                if month_start <= nm_d < month_end:
+                    done = bool(mr.date_performed and mr.date_performed.date() >= nm_d)
+                    events.append({
+                        'date': nm_d,
+                        'type': 'machine_maintenance',
+                        'part': (mr.description or '')[:40],
+                        'machine': m_name,
+                        'machine_id': mid_key,
+                        'part_id': None,
+                        'category': mr.maintenance_type,
+                        'overdue': nm_d < today and not done,
+                        'done': done,
+                        'plan_id': None,
+                        'equipment_id': None,
+                        'mro_id': None,
+                        'record_id': mr.id
+                    })
             if mr.date_performed:
                 pd = mr.date_performed.date() if hasattr(mr.date_performed, 'date') else mr.date_performed
                 if month_start <= pd < month_end:
-                    skip = any(e.get('type') == 'machine_maintenance' and e.get('record_id') == mr.id and e.get('date') == pd for e in events)
-                    if not skip:
+                    if not (mr.next_maintenance and (mr.next_maintenance.date() if hasattr(mr.next_maintenance, 'date') else mr.next_maintenance) == pd):
                         events.append({
                             'date': pd,
                             'type': 'machine_maintenance',
-                            'part': mr.description[:40],
-                            'machine': p.machine.name if p.machine else _target_name(p),
-                            'machine_id': p.machine_id,
+                            'part': (mr.description or '')[:40],
+                            'machine': m_name,
+                            'machine_id': mid_key,
                             'part_id': None,
                             'category': mr.maintenance_type,
                             'overdue': False,
@@ -221,24 +233,31 @@ def maintenance_calendar():
                             'record_id': mr.id
                         })
     
-    # Add maintenance plans
-    # Планер (Lukas) видит весь календарь — правило владельца.
+    # Add maintenance plans (eager-loaded, skip cancelled, jump recurring dates cleanly)
+    from sqlalchemy.orm import joinedload
     if current_user.has_role('admin', 'director', 'technician', 'planner'):
-        plans = MaintenancePlan.query.all()
+        plans = (MaintenancePlan.query
+                 .options(joinedload(MaintenancePlan.machine), joinedload(MaintenancePlan.equipment))
+                 .filter(MaintenancePlan.status != 'cancelled',
+                         MaintenancePlan.planned_start.isnot(None))
+                 .all())
     else:
-        plan_machine_ids = [m.id for m in current_user.assigned_machines]
-        plans = MaintenancePlan.query.filter(MaintenancePlan.machine_id.in_(plan_machine_ids)).all()
-    # Отметки «выполнено» в журнале оборудования (планы без станка):
-    # _log_equipment_oh пишет запись OJ-{plan_id}-{YYYYMMDD} (журнал-отметка)
+        plan_machine_ids = list(visible_machine_ids)
+        plans = (MaintenancePlan.query
+                 .options(joinedload(MaintenancePlan.machine), joinedload(MaintenancePlan.equipment))
+                 .filter(MaintenancePlan.machine_id.in_(plan_machine_ids) if plan_machine_ids else False,
+                         MaintenancePlan.status != 'cancelled',
+                         MaintenancePlan.planned_start.isnot(None))
+                 .all())
     oh_nums = {e.number for e in EquipmentMaintenance.query.filter(
         EquipmentMaintenance.number.like('OJ-%')).all()}
     for pl in plans:
-        if not pl.planned_start:
+        if not pl.planned_start or pl.status == 'cancelled':
             continue
-        # Основное событие
+        if pl.machine_id and not current_user.has_role('admin', 'director', 'technician', 'planner') and pl.machine_id not in visible_machine_ids:
+            continue
         if month_start <= pl.planned_start < month_end:
             done = pl.status in ('completed',)
-            # Also check MaintenanceRecord for recurring plans
             if not done:
                 for mr in maint_by_machine.get(pl.machine_id, []):
                     if mr.date_performed and mr.date_performed.date() == pl.planned_start:
@@ -264,21 +283,22 @@ def maintenance_calendar():
                 'mro_id': None,
                 'record_id': None
             })
-        # Периодические повторения (виртуальные события)
+        # Периодические повторения (прыгаем к month_start, не упираемся в range(200)!)
         if pl.recurrence and pl.recurrence != 'none':
             d = pl.planned_start
             limit = month_end + timedelta(days=1)
-            for _ in range(200):
+            if pl.recurrence == 'daily' and d < month_start:
+                diff = (month_start - d).days
+                d = d + timedelta(days=diff)
+            for _ in range(400):
                 if d >= limit:
                     break
                 if d >= month_start and d != pl.planned_start:
-                    # Check if this specific occurrence was completed
                     occ_done = pl.status in ('completed',)
                     for mr in maint_by_machine.get(pl.machine_id, []):
                         if mr.date_performed and mr.date_performed.date() == d:
                             occ_done = True
                             break
-                        # заполнено при отметке «выполнено» на эту дату
                         if mr.next_maintenance and mr.next_maintenance.date() == d and mr.date_performed:
                             occ_done = True
                             break
@@ -302,7 +322,6 @@ def maintenance_calendar():
                         'mro_id': None,
                         'record_id': None
                     })
-                # Следующая дата
                 if pl.recurrence == 'daily':
                     d += timedelta(days=1)
                 elif pl.recurrence == 'weekly':
@@ -310,18 +329,21 @@ def maintenance_calendar():
                 elif pl.recurrence == 'biweekly':
                     d += timedelta(weeks=2)
                 elif pl.recurrence == 'monthly':
+                    nm = d.month + 1
+                    ny = d.year + (1 if nm > 12 else 0)
+                    nm = ((nm - 1) % 12) + 1
                     try:
-                        d = d.replace(year=d.year + (1 if d.month == 12 else 0), month=(d.month % 12) + 1)
+                        d = d.replace(year=ny, month=nm)
                     except ValueError:
-                        d = d.replace(year=d.year + (1 if d.month == 12 else 0), month=(d.month % 12) + 1, day=28)
+                        d = d.replace(year=ny, month=nm, day=28)
                 elif pl.recurrence == 'quarterly':
-                    m = d.month + 3
-                    y = d.year + (1 if m > 12 else 0)
-                    m = ((m - 1) % 12) + 1
+                    nm = d.month + 3
+                    ny = d.year + (1 if nm > 12 else 0)
+                    nm = ((nm - 1) % 12) + 1
                     try:
-                        d = d.replace(year=y, month=m)
+                        d = d.replace(year=ny, month=nm)
                     except ValueError:
-                        d = d.replace(year=y, month=m, day=28)
+                        d = d.replace(year=ny, month=nm, day=28)
                 elif pl.recurrence == 'yearly':
                     try:
                         d = d.replace(year=d.year + 1)

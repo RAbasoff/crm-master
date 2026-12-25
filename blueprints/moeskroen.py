@@ -478,8 +478,9 @@ def api_3d_design():
 
 @bp.route('/api/map/data')
 @login_required
-@role_required('admin', 'director')
+@role_required('admin', 'director', 'architect')
 def api_map_data():
+    from sqlalchemy.orm import selectinload
     markers = [{
         'id': m.id, 'number': m.number, 'name': m.name,
         'kind': m.kind, 'x': m.map_x, 'y': m.map_y,
@@ -490,18 +491,22 @@ def api_map_data():
         'id': ln.id, 'name': ln.name, 'kind': ln.kind,
         'color': ln.color or '#8e44ad', 'width': ln.width_px or 2.5,
         'vertices': [{'x': v.map_x, 'y': v.map_y} for v in ln.vertices],
-    } for ln in MoeskroenLine.query.all()]
+    } for ln in MoeskroenLine.query.options(selectinload(MoeskroenLine.vertices)).all()]
     return jsonify(markers=markers, lines=lines)
 
 
 @bp.route('/api/map/marker-position', methods=['POST'])
 @login_required
 @role_required('admin', 'director')
+@director_only()
 def api_marker_position():
     data = request.get_json(silent=True) or {}
     m = MoeskroenMarker.query.get_or_404(_opt_int(data.get('id')) or 0)
-    m.map_x = _opt_float(data.get('x'))
-    m.map_y = _opt_float(data.get('y'))
+    nx, ny = _opt_float(data.get('x')), _opt_float(data.get('y'))
+    if nx is not None:
+        m.map_x = nx
+    if ny is not None:
+        m.map_y = ny
     if safe_commit():
         return jsonify(ok=True)
     return jsonify(ok=False), 400
@@ -510,11 +515,18 @@ def api_marker_position():
 @bp.route('/api/map/line-vertices', methods=['POST'])
 @login_required
 @role_required('admin', 'director')
+@director_only()
 def api_line_vertices():
     data = request.get_json(silent=True) or {}
     ln = MoeskroenLine.query.get_or_404(_opt_int(data.get('id')) or 0)
     verts = data.get('vertices') or []
     _save_vertices(ln, verts, replace=True)
+    if data.get('color'):
+        ln.color = str(data.get('color'))[:30]
+    if data.get('width') is not None:
+        w = _opt_float(data.get('width'))
+        if w is not None:
+            ln.width_px = w
     if safe_commit():
         return jsonify(ok=True, count=len(verts))
     return jsonify(ok=False), 400

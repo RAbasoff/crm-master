@@ -324,19 +324,21 @@
     const url = typeof input === 'string' ? input : (input && input.url) || '';
     const isMutation = method === 'POST' || method === 'PUT' || method === 'PATCH' || method === 'DELETE';
     const isApi = /\/api\//.test(url) || /\/gas\/api\//.test(url) || /\/chat\/api\//.test(url);
+    const isAuthOrPush = /^\/(logout|switch-user|reset-role)\b/.test(url) || /^\/api\/push\//.test(url) || /^\/api\/offline\//.test(url);
 
-    // Add offline idempotency header to mutations when possible
-    if (isMutation && init.headers) {
+    // Add offline idempotency header only when offline or replaying (avoid extra DB SELECT on every online POST!)
+    if (isMutation && !navigator.onLine && !isAuthOrPush) {
       try {
+        init.headers = init.headers || {};
         const h = new Headers(init.headers);
-        if (!h.has('X-Offline-Client-Id') && url.indexOf('/api/offline/') === -1) {
+        if (!h.has('X-Offline-Client-Id')) {
           h.set('X-Offline-Client-Id', uuid4());
           init.headers = h;
         }
       } catch (e) { /* non-Headers headers */ }
     }
 
-    if (!navigator.onLine && isMutation) {
+    if (!navigator.onLine && isMutation && !isAuthOrPush) {
       // Queue instead of failing
       const body = init.body;
       let entry = {
@@ -421,7 +423,7 @@
     }
   }
 
-  async function replayOne(entry) {
+  async function replayOne(entry, csrfRetry) {
     const headers = {
       'X-Offline-Queue': '1',
       'X-Offline-Client-Id': entry.client_id || '',
@@ -431,10 +433,9 @@
       'Accept': 'application/json',
     };
 
-    // CSRF
+    // Prefer fresh CSRF token from current page over stale stored token
     const meta = document.querySelector('meta[name="csrf-token"]');
-    let csrf = meta ? meta.content : null;
-    if (entry.fields && entry.fields.csrf_token) csrf = entry.fields.csrf_token;
+    let csrf = (meta && meta.content) ? meta.content : (entry.fields && entry.fields.csrf_token) || '';
 
     let body;
     if (entry.kind === 'json') {
@@ -447,7 +448,7 @@
       body = entry.raw || '';
     } else if (entry.fields || entry.files) {
       body = rebuildFormData(entry);
-      if (csrf && entry.fields && !entry.fields.csrf_token) body.append('csrf_token', csrf);
+      if (csrf) body.set('csrf_token', csrf);
       headers['X-CSRFToken'] = csrf || '';
     } else {
       headers['X-CSRFToken'] = csrf || '';
@@ -467,14 +468,16 @@
       return { ok: false, network: true, error: String(e) };
     }
 
-    // CSRF expired → refresh token and retry once
-    if (res.status === 400 || res.status === 419) {
+    // CSRF expired → refresh token and retry ONCE (no infinite recursion!)
+    if ((res.status === 400 || res.status === 419) && !csrfRetry) {
       const text = await res.text();
       if (/csrf/i.test(text)) {
         const fresh = await refreshCsrf();
         if (fresh) {
           if (entry.fields) entry.fields.csrf_token = fresh;
-          return replayOne(entry);
+          const m2 = document.querySelector('meta[name="csrf-token"]');
+          if (m2) m2.content = fresh;
+          return replayOne(entry, true);
         }
       }
       return { ok: false, error: 'csrf', detail: text.slice(0, 200) };
@@ -569,7 +572,7 @@
   });
 
   setInterval(() => {
-    if (navigator.onLine) processQueue().then(updateBadge);
+    if (!document.hidden && navigator.onLine) processQueue().then(updateBadge);
   }, RETRY_INTERVAL_MS);
 
   // ---------- Init ----------

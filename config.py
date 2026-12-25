@@ -1,7 +1,7 @@
 import os, secrets
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-APP_VERSION = '2.20.11.01'
+APP_VERSION = '2.20.12.01'
 
 # Час самоочистки (0-23, локальное время): старые логи/уведомления + VACUUM.
 # Переопределяется без перезаливки файлом instance/.cleanup_hour (число).
@@ -46,16 +46,17 @@ class Config:
     # Не перечитывать объекты после каждого commit — иначе шаблоны генерируют
     # сотни лишних SELECT (кнопки/страницы тормозили)
     SQLALCHEMY_SESSION_OPTIONS = {'expire_on_commit': False}
-    SQLALCHEMY_ENGINE_OPTIONS = {
-        'pool_pre_ping': True,
-    }
+    SQLALCHEMY_ENGINE_OPTIONS = {}
     # SQLite-specific options (only when using SQLite)
     if 'sqlite' in SQLALCHEMY_DATABASE_URI:
-        SQLALCHEMY_ENGINE_OPTIONS['connect_args'] = {'timeout': 30}
+        SQLALCHEMY_ENGINE_OPTIONS['connect_args'] = {'timeout': 30, 'check_same_thread': False}
     # MySQL-specific options
     elif 'mysql' in SQLALCHEMY_DATABASE_URI:
+        SQLALCHEMY_ENGINE_OPTIONS['pool_pre_ping'] = True
         SQLALCHEMY_ENGINE_OPTIONS['pool_recycle'] = 280
         SQLALCHEMY_ENGINE_OPTIONS['pool_size'] = 5
+    else:
+        SQLALCHEMY_ENGINE_OPTIONS['pool_pre_ping'] = True
     BABEL_DEFAULT_LOCALE = 'nl'
     BABEL_SUPPORTED_LOCALES = ['nl', 'en', 'pl']
     BABEL_TRANSLATION_DIRECTORIES = os.path.join(BASE_DIR, 'translations')

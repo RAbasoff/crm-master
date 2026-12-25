@@ -22,13 +22,14 @@ bp = Blueprint('assets', __name__)
 @role_required('admin', 'director', 'technician', 'planner')
 def assets_list():
     status = request.args.get('status', '')
+    from sqlalchemy.orm import joinedload
     category = request.args.get('category', '')
-    q = Equipment.query
+    q = Equipment.query.options(joinedload(Equipment.section))
     if status:
         q = q.filter_by(status=status)
     if category:
         q = q.filter_by(category=category)
-    items = q.order_by(Equipment.name).all()
+    items = q.order_by(Equipment.name).limit(300).all()
     categories = db.session.query(Equipment.category).distinct().filter(Equipment.category.isnot(None), Equipment.category != '').all()
     categories = [c[0] for c in categories]
     return render_template('assets.html', items=items, categories=categories, status=status, category=category)
@@ -103,7 +104,7 @@ def assets_new():
         db.session.add(eq)
         if not safe_commit():
             flash(_('Save failed'), 'error')
-            return redirect(url_for('assets.assets_detail', eq_id=eq.id))
+            return redirect(url_for('assets.assets_new'))
         log_audit('create', 'equipment_asset', eq.id, eq.name)
         flash(_('Equipment added'), 'success')
         return redirect(url_for('assets.assets_detail', eq_id=eq.id))
@@ -118,7 +119,15 @@ def assets_new():
 @login_required
 @role_required('admin', 'director', 'technician', 'planner')
 def assets_detail(eq_id):
-    eq = Equipment.query.get_or_404(eq_id)
+    from sqlalchemy.orm import joinedload, selectinload
+    eq = (Equipment.query
+          .options(joinedload(Equipment.section),
+                   joinedload(Equipment.responsible_person),
+                   joinedload(Equipment.responsible_user),
+                   joinedload(Equipment.contractor_rel),
+                   selectinload(Equipment.documents),
+                   selectinload(Equipment.service_logs).joinedload(EquipmentServiceLog.performer))
+          .get_or_404(eq_id))
     return render_template('asset_detail.html', eq=eq, now=now_local())
 
 

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}{{ _('Mule Maintenance') }} — CRM{% include '_pagination.html' with context %}
+{% block title %}{{ _('Mule Maintenance') }} — CRM
 {% endblock %}
 {% block content %}
 <style>
@@ -336,18 +336,19 @@ function showReport() {
     document.querySelectorAll('tr[data-id]').forEach(tr => {
         if (!ids.length || ids.includes(tr.dataset.id)) rows.push(tr);
     });
+    const _e = window.esc || function(s){var x=document.createElement('div');x.textContent=s||'';return x.innerHTML;};
     rows.forEach(tr => {
         const d = tr.dataset;
         const html = `<tr>
-            <td style="font-family:monospace;font-weight:600;white-space:nowrap">${d.number}</td>
-            <td style="white-space:nowrap">${d.date}</td>
-            <td>${d.name}</td>
-            <td>${d.serial || '—'}</td>
-            <td>${d.machine || '—'}</td>
-            <td>${d.reason}</td>
-            <td>${d.parts}</td>
-            <td style="white-space:nowrap">${d.next || '—'}</td>
-            <td>${d.periodicity || '—'}</td>
+            <td style="font-family:monospace;font-weight:600;white-space:nowrap">${_e(d.number)}</td>
+            <td style="white-space:nowrap">${_e(d.date)}</td>
+            <td>${_e(d.name)}</td>
+            <td>${_e(d.serial || '—')}</td>
+            <td>${_e(d.machine || '—')}</td>
+            <td>${_e(d.reason)}</td>
+            <td>${_e(d.parts)}</td>
+            <td style="white-space:nowrap">${_e(d.next || '—')}</td>
+            <td>${_e(d.periodicity || '—')}</td>
         </tr>`;
         table.insertAdjacentHTML('beforeend', html);
     });

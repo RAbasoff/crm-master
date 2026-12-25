@@ -78,6 +78,7 @@ def guess_stock_mapping(headers):
     normed = [norm_header(h) for h in headers]
     mapping = {}
     used = set()
+    # Проход 1: точное совпадение по всем полям (чтобы 'Artikelcode' досталось code, а не name!)
     for field, syns in FIELD_SYNONYMS.items():
         best = None
         for idx, nh in enumerate(normed):
@@ -86,16 +87,24 @@ def guess_stock_mapping(headers):
             if nh in syns:
                 best = idx
                 break
-        if best is None:
+        mapping[field] = best
+        if best is not None:
+            used.add(best)
+    # Проход 2: частичное совпадение (синонимы >= 4 символов, от длинных к коротким)
+    for field, syns in FIELD_SYNONYMS.items():
+        if mapping.get(field) is not None:
+            continue
+        sorted_syns = sorted([s for s in syns if s and len(s) >= 4], key=len, reverse=True)
+        best = None
+        for syn in sorted_syns:
             for idx, nh in enumerate(normed):
                 if idx in used or not nh:
                     continue
-                for syn in syns:
-                    if syn and (nh.startswith(syn) or nh.endswith(syn)):
-                        best = idx
-                        break
-                if best is not None:
+                if nh.startswith(syn) or nh.endswith(syn):
+                    best = idx
                     break
+            if best is not None:
+                break
         mapping[field] = best
         if best is not None:
             used.add(best)
@@ -148,7 +157,7 @@ def build_stock_rows(headers, rows, mapping, default_warehouse=None):
     """
     def cell(row, field):
         idx = mapping.get(field)
-        if idx is None or idx >= len(row):
+        if idx is None or idx < 0 or idx >= len(row):
             return None
         return row[idx]
 

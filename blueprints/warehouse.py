@@ -316,23 +316,23 @@ def warehouse_qr():
 @login_required
 @role_required('admin', 'director', 'technician')
 def warehouse_list():
+    from sqlalchemy.orm import joinedload
     page = request.args.get('page', 1, type=int)
     cat = request.args.get('categorie', '')
     group_id = request.args.get('group', '')
-    q = VoorraadItem.query
-    q = _filter_items(q)   # планировщик видит только склады фабрики
+    q = VoorraadItem.query.options(joinedload(VoorraadItem.group), joinedload(VoorraadItem.contractor))
+    q = _filter_items(q)
 
     logistiek_group_id = _get_logistiek_warehouse_group_id()
 
-    # Logistiek group: restrict to Oktopus warehouse group only
     if logistiek_group_id and not current_user.has_role('admin', 'director'):
         group_id = str(logistiek_group_id)
 
+    gid_i = safe_int(group_id)
     if cat: q = q.filter_by(categorie=cat)
-    if group_id:
-        q = q.filter_by(group_id=int(group_id))
+    if gid_i:
+        q = q.filter_by(group_id=gid_i)
     else:
-        # For admin/director: exclude Logistiek-Oktopus items from main list (shown separately)
         if logistiek_group_id and current_user.has_role('admin', 'director'):
             q = q.filter((VoorraadItem.group_id != logistiek_group_id) | (VoorraadItem.group_id.is_(None)))
 
@@ -345,15 +345,16 @@ def warehouse_list():
         groups_q = _filter_groups(groups_q)
     cats = [c[0] for c in cats_q.all() if c[0]]
     groups = groups_q.all()
-    laag = [i for i in items if i.hoeveelheid <= i.minimum]
-    # Logistiek-Oktopus items for admin/director view
+    laag = [i for i in items if i.minimum and i.hoeveelheid <= i.minimum]
     oktopus_items = []
     oktopus_low = []
     if logistiek_group_id and current_user.has_role('admin', 'director'):
-        oktopus_items = VoorraadItem.query.filter_by(group_id=logistiek_group_id).order_by(VoorraadItem.naam).all()
+        oktopus_items = (VoorraadItem.query
+                         .options(joinedload(VoorraadItem.group), joinedload(VoorraadItem.contractor))
+                         .filter_by(group_id=logistiek_group_id).order_by(VoorraadItem.naam).limit(200).all())
         oktopus_low = [i for i in oktopus_items if i.minimum and i.hoeveelheid <= i.minimum]
     return render_template('warehouse.html', items=items, categories=cats, category_filter=cat,
-        groups=groups, group_filter=int(group_id) if group_id else None, low_stock=laag, pagination=pagination,
+        groups=groups, group_filter=gid_i, low_stock=laag, pagination=pagination,
         oktopus_items=oktopus_items, oktopus_low=oktopus_low, logistiek_group_id=logistiek_group_id)
 
 
@@ -381,9 +382,9 @@ def warehouse_new():
         group_id = None
         contractor_id = None
         if raw_group.startswith('g_'):
-            group_id = int(raw_group[2:])
+            group_id = safe_int(raw_group[2:])
         elif raw_group.startswith('c_'):
-            contractor_id = int(raw_group[2:])
+            contractor_id = safe_int(raw_group[2:])
         # Logistiek users: force Oktopus group
         if logistiek_wh_id and not current_user.has_role('admin', 'director'):
             group_id = logistiek_wh_id
@@ -430,20 +431,21 @@ def warehouse_edit(item_id):
     item = VoorraadItem.query.get_or_404(item_id)
     from utils import acquire_lock, release_lock
     if request.method == 'POST':
-        ok, lock_info = acquire_lock('warehouse', item_id, current_user.id, current_user.username)
+        uid_lock = resolve_user_id()
+        ok, lock_info = acquire_lock('warehouse', item_id, uid_lock, current_user.username)
         if not ok:
             flash(_('Record is being edited by %(user)s. Try again later.', user=lock_info.get('user_name', '?')), 'error')
             return redirect(url_for('warehouse.warehouse_list'))
-        item.naam = request.form['naam']
+        item.naam = (request.form.get('naam') or item.naam).strip() or item.naam
         item.description = request.form.get('description', '')
         item.categorie = request.form.get('categorie','')
         raw_group = request.form.get('group_id', '')
         if raw_group.startswith('g_'):
-            item.group_id = int(raw_group[2:])
+            item.group_id = safe_int(raw_group[2:])
             item.contractor_id = None
         elif raw_group.startswith('c_'):
             item.group_id = None
-            item.contractor_id = int(raw_group[2:])
+            item.contractor_id = safe_int(raw_group[2:])
         else:
             item.group_id = None
             item.contractor_id = None
@@ -511,15 +513,14 @@ def warehouse_delete(item_id):
     if item.mutaties:
         flash(_('Cannot delete item with movement history. Deactivate instead.'), 'error')
         return redirect(url_for('warehouse.warehouse_edit', item_id=item.id))
-    # Чистим связи (consumables/spare parts) перед удалением — FK-контроль включён
+    # Чистим связи (consumables/spare parts) перед удалением — колонки NOT NULL, поэтому .delete()!
     try:
-        from models import MachineConsumable, MachineSparePart
-        MachineConsumable.query.filter_by(warehouse_item_id=item.id).update(
-            {'warehouse_item_id': None}, synchronize_session=False)
-        MachineSparePart.query.filter_by(warehouse_item_id=item.id).update(
-            {'warehouse_item_id': None}, synchronize_session=False)
+        from models import MachineConsumable, MachineSparePart, WarehouseReservation
+        MachineConsumable.query.filter_by(warehouse_item_id=item.id).delete(synchronize_session=False)
+        MachineSparePart.query.filter_by(warehouse_item_id=item.id).delete(synchronize_session=False)
+        WarehouseReservation.query.filter_by(item_id=item.id).delete(synchronize_session=False)
     except Exception:
-        pass
+        db.session.rollback()
     db.session.delete(item)
     if not safe_commit():
         flash(_('Delete failed. Please try again.'), 'error')
@@ -558,16 +559,14 @@ def warehouse_move(item_id):
     if mt == 'uitgaand' and qty > item_available_qty(item):
         flash(_('Insufficient stock!') + f' ({_("Available")}: {item_available_qty(item)})', 'error')
         return redirect(url_for('warehouse.warehouse_list'))
-    # Атомарно: раньше `item.hoeveelheid += qty` теряло изменение при
-    # двух параллельных операциях
+    opdr_id = safe_int(request.form.get('opdracht_id')) or None
     adjust_stock(item_id, qty if mt == 'inkomend' else -qty, mt=mt,
-                 opdracht_id=request.form.get('opdracht_id') or None,
+                 opdracht_id=opdr_id,
                  opmerking=request.form.get('opmerking', ''),
                  user_id=resolve_user_id())
     if not safe_commit():
         flash(_('Movement failed. Please try again.'), 'error')
         return redirect(url_for('warehouse.warehouse_list'))
-    # Low-stock: одна проверка с анти-спамом (12ч на позицию)
     _maybe_notify_low_stock(item)
     flash(_('{} {} {} — {}').format(mt.capitalize(), qty, item.eenheid, item.naam), 'success')
     return redirect(url_for('warehouse.warehouse_list'))
@@ -577,19 +576,21 @@ def warehouse_move(item_id):
 @login_required
 @role_required('admin', 'director', 'technician')
 def warehouse_movements():
+    from sqlalchemy.orm import joinedload
     item_id = request.args.get('item', '')
     move_type = request.args.get('type', '')
-    q = VoorraadMutatie.query
+    q = VoorraadMutatie.query.options(joinedload(VoorraadMutatie.item), joinedload(VoorraadMutatie.opdracht))
     if _is_factory_only_user():
         q = q.filter(VoorraadMutatie.item_id.in_(
             db.session.query(VoorraadItem.id).filter(
                 VoorraadItem.group_id.in_(_factory_group_ids() or [-1]))))
-    if item_id: q = q.filter_by(item_id=int(item_id))
+    iid = safe_int(item_id)
+    if iid: q = q.filter_by(item_id=iid)
     if move_type: q = q.filter_by(type=move_type)
     movements = q.order_by(VoorraadMutatie.aangemaakt.desc()).limit(200).all()
-    items = _filter_items(VoorraadItem.query).order_by(VoorraadItem.naam).all()
+    items = _filter_items(VoorraadItem.query).order_by(VoorraadItem.naam).limit(300).all()
     return render_template('warehouse_movements.html', movements=movements, items=items,
-                         item_filter=int(item_id) if item_id else None, type_filter=move_type)
+                         item_filter=iid, type_filter=move_type)
 
 
 # ── RESERVATIONS ────────────────────────────────────────────
@@ -613,8 +614,11 @@ def item_available_qty(item):
 @role_required('admin', 'technician')
 @director_only()
 def warehouse_reserve(item_id):
-    item = VoorraadItem.query.get_or_404(item_id)
-    qty = safe_float(request.form.get('quantity'), 1)
+    item = db.get_or_404(VoorraadItem, item_id)
+    qty = safe_float(request.form.get('quantity'), 1) or 0
+    if qty <= 0:
+        flash(_('Quantity must be positive'), 'error')
+        return redirect(url_for('warehouse.warehouse_list'))
     available = item_available_qty(item)
     if qty > available:
         flash(_('Insufficient stock for reservation!') + f' ({_("Available")}: {available})', 'error')
@@ -622,7 +626,7 @@ def warehouse_reserve(item_id):
     r = WarehouseReservation(
         item_id=item_id, quantity=qty,
         reserved_for=request.form.get('reserved_for', ''),
-        reserved_by=current_user.id,
+        reserved_by=resolve_user_id(),
         notes=request.form.get('notes', '')
     )
     db.session.add(r)
@@ -917,28 +921,20 @@ def warehouse_transfer(item_id):
         if qty <= 0:
             flash(_('Quantity must be positive'), 'error')
             return redirect(url_for('warehouse.warehouse_transfer', item_id=item_id))
-        if qty > item.hoeveelheid:
-            flash(_('Insufficient stock! Available: {} {}').format(item_available_qty(item), item.eenheid), 'error')
+        avail = item_available_qty(item)
+        if qty > avail:
+            flash(_('Insufficient stock! Available: {} {}').format(avail, item.eenheid), 'error')
             return redirect(url_for('warehouse.warehouse_transfer', item_id=item_id))
 
-        person = Verantwoordelijke.query.get(person_id)
+        person = db.session.get(Verantwoordelijke, person_id)
         if not person:
             flash(_('Person not found'), 'error')
             return redirect(url_for('warehouse.warehouse_transfer', item_id=item_id))
 
-        # Create outgoing movement (атомарное списание остатка)
+        # Списание со склада (резерв НЕ добавляем повторно, чтобы не вычитать дважды!)
         adjust_stock(item_id, -qty, mt='uitgaand',
                      opmerking=f'Transfer to: {person.naam}' + (f' — {notes}' if notes else ''),
                      user_id=resolve_user_id())
-
-        # Create reservation (tracks who has it)
-        r = WarehouseReservation(
-            item_id=item_id, quantity=qty,
-            reserved_for=person.naam,
-            reserved_by=current_user.id,
-            notes=notes or f'Transferred to {person.naam}'
-        )
-        db.session.add(r)
         if not safe_commit():
             flash(_('Transfer failed. Please try again.'), 'error')
             return redirect(url_for('warehouse.warehouse_transfer', item_id=item_id))

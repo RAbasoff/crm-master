@@ -106,7 +106,7 @@
         }
         .form-group input[type="checkbox"], .form-group input[type="radio"] {
             width: auto; padding: 0; border: none; border-radius: 0; font-size: 16px;
-            -webkit-appearance: auto; appearance: auto; background: auto; min-height: auto; min-width: auto;
+            -webkit-appearance: auto; appearance: auto; background: transparent; min-height: auto; min-width: auto;
         }
         .form-group textarea { resize: vertical; min-height: 80px; }
         .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
@@ -257,7 +257,7 @@
             html { font-size: 15px; }
             body { padding-bottom: 72px; }
             .topbar { height: 52px; padding: 0 12px; }
-            .notif-panel { top: 52px; width: 100%; }
+            .notif-panel, .offline-panel { top: 52px; width: 100%; right: 0; left: 0; }
             .container { padding: 12px; }
             .card { padding: 14px; border-radius: 12px; margin-bottom: 12px; }
             .form-row { grid-template-columns: 1fr; gap: 10px; }

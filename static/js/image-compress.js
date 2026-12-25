@@ -39,6 +39,9 @@
           canvas.width = cw;
           canvas.height = ch;
           var ctx = canvas.getContext('2d');
+          // Белый фон для прозрачных PNG/WebP, иначе JPEG даёт чёрный фон!
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, cw, ch);
           ctx.drawImage(img, 0, 0, cw, ch);
           URL.revokeObjectURL(url);
           canvas.toBlob(function (blob) {

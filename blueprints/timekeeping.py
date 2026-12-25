@@ -249,6 +249,7 @@ def time_tracking_manual():
             return redirect(url_for('timekeeping.time_tracking'))
 
         # Паузы вручную: "HH:MM-HH:MM" через запятую/точку с запятой
+        db.session.flush()
         raw = (request.form.get('breaks') or '').strip()
         TimeBreak.query.filter_by(time_entry_id=entry.id).delete()
         if raw:
@@ -380,9 +381,15 @@ def time_report(user_id):
         flash(_('Access denied'), 'error')
         return redirect(url_for('timekeeping.time_tracking'))
     
-    user = User.query.get_or_404(user_id)
+    user = db.get_or_404(User, user_id)
     month = request.args.get('month', now_local().strftime('%Y-%m'))
-    year, mon = map(int, month.split('-'))
+    try:
+        year, mon = map(int, month.split('-'))
+        if not (1 <= mon <= 12):
+            raise ValueError
+    except ValueError:
+        year, mon = now_local().year, now_local().month
+        month = f'{year:04d}-{mon:02d}'
     start = datetime(year, mon, 1).date()
     if mon == 12:
         end = datetime(year + 1, 1, 1).date()
@@ -395,8 +402,8 @@ def time_report(user_id):
         TimeEntry.date < end
     ).order_by(TimeEntry.date).all()
     
-    total_hours = sum(e.hours_worked for e in entries)
-    total_overtime = sum(e.overtime_hours for e in entries)
+    total_hours = sum((e.hours_worked or 0) for e in entries)
+    total_overtime = sum((e.overtime_hours or 0) for e in entries)
     days_present = len([e for e in entries if e.status == 'present'])
     days_absent = len([e for e in entries if e.status in ['absent', 'sick']])
     
@@ -431,13 +438,18 @@ def team_hours_report():
         User.role.in_(['technician', 'user'])
     ).order_by(User.display_name, User.username).all()
 
+    from collections import defaultdict
+    uids = [u.id for u in users]
+    all_entries = (TimeEntry.query
+                   .filter(TimeEntry.user_id.in_(uids), TimeEntry.date >= start, TimeEntry.date < end)
+                   .all()) if uids else []
+    by_u = defaultdict(list)
+    for e in all_entries:
+        by_u[e.user_id].append(e)
+
     rows = []
     for u in users:
-        entries = TimeEntry.query.filter(
-            TimeEntry.user_id == u.id,
-            TimeEntry.date >= start,
-            TimeEntry.date < end
-        ).all()
+        entries = by_u.get(u.id, [])
         total_h = sum((e.hours_worked or 0) for e in entries)
         total_ot = sum((e.overtime_hours or 0) for e in entries)
         days = len([e for e in entries if e.status == 'present'])
@@ -478,8 +490,16 @@ def team_hours_export():
     buf = io.StringIO()
     w = csv.writer(buf, delimiter=';')
     w.writerow(['User', 'Days', 'Absent', 'Hours', 'Overtime'])
+    from collections import defaultdict
+    uids = [u.id for u in users]
+    all_entries = (TimeEntry.query
+                   .filter(TimeEntry.user_id.in_(uids), TimeEntry.date >= start, TimeEntry.date < end)
+                   .all()) if uids else []
+    by_u = defaultdict(list)
+    for e in all_entries:
+        by_u[e.user_id].append(e)
     for u in users:
-        entries = TimeEntry.query.filter(TimeEntry.user_id == u.id, TimeEntry.date >= start, TimeEntry.date < end).all()
+        entries = by_u.get(u.id, [])
         w.writerow([
             u.display_name or u.username,
             len([e for e in entries if e.status == 'present']),
@@ -516,9 +536,13 @@ def hours_report():
         d_from, d_to = d_to, d_from
         date_from, date_to = d_from.strftime('%Y-%m-%d'), d_to.strftime('%Y-%m-%d')
 
-    from utils import get_effective_shift, get_shift_definition
+    from sqlalchemy.orm import joinedload, selectinload
+    from utils import get_effective_shifts_bulk, get_shift_definition, get_belgian_holidays
+    from blueprints.schedule import _worker_dates
 
-    q = TimeEntry.query.filter(TimeEntry.date >= d_from, TimeEntry.date <= d_to)
+    q = (TimeEntry.query
+         .options(joinedload(TimeEntry.user), selectinload(TimeEntry.breaks))
+         .filter(TimeEntry.date >= d_from, TimeEntry.date <= d_to))
     if user_filter:
         try:
             q = q.filter(TimeEntry.user_id == int(user_filter))
@@ -530,13 +554,34 @@ def hours_report():
                                 User.role.in_(['technician', 'user', 'planner', 'admin', 'director'])
                                 ).order_by(User.display_name).all()
 
+    # Пакетно считаем эффективные смены для всех (user_id, date) за 1 проход (без N+1!)
+    from models import WeekendShift, WorkSchedule
+    e_uids = list({e.user_id for e in entries if e.user_id is not None})
+    dates_list = []
+    cur_d = d_from
+    while cur_d <= d_to:
+        dates_list.append({'date': cur_d, 'is_holiday': False})
+        cur_d += timedelta(days=1)
+    holidays = get_belgian_holidays(d_from.year)
+    if d_to.year != d_from.year:
+        holidays.update(get_belgian_holidays(d_to.year))
+    for dd in dates_list:
+        dd['is_holiday'] = dd['date'] in holidays
+    ws_rows = (WeekendShift.query
+               .filter(WeekendShift.user_id.in_(e_uids), WeekendShift.date >= d_from, WeekendShift.date <= d_to)
+               .order_by(WeekendShift.id.asc()).all()) if e_uids else []
+    smap = {(s.user_id, s.date): s for s in ws_rows}
+    scheds = {}
+    if e_uids:
+        for sc in WorkSchedule.query.filter(WorkSchedule.user_id.in_(e_uids), WorkSchedule.is_active == True).order_by(WorkSchedule.id.desc()).all():
+            scheds.setdefault(sc.user_id, sc)
+    wdates = {u.id: _worker_dates(u) for u in workers if u.id in e_uids}
+    eff_bulk = get_effective_shifts_bulk(e_uids, dates_list, smap, scheds, holidays=holidays, worker_dates=wdates) if e_uids else {}
+
     rows = []
     tot_gross = tot_pause = tot_net = 0.0
     for e in entries:
-        breaks = (TimeBreak.query
-                   .filter_by(time_entry_id=e.id)
-                   .order_by(TimeBreak.start_at)
-                   .all())
+        breaks = sorted(list(e.breaks or []), key=lambda b: b.start_at or datetime.min)
         _entry_totals(e)
         gross = 0.0
         if e.clock_in:
@@ -546,10 +591,15 @@ def hours_report():
         pause_h = (e.break_minutes or 0) / 60
         net_h = e.hours_worked or 0
 
-        eff = get_effective_shift(e.user_id, e.date)
+        eff = eff_bulk.get((e.user_id, e.date))
         if eff:
-            shift_name = eff.get('name') or eff.get('code') or ''
-            shift_code = eff.get('code') or ''
+            if hasattr(eff, 'get'):
+                shift_name = eff.get('name') or eff.get('code') or ''
+                shift_code = eff.get('code') or ''
+            else:
+                shift_code = getattr(eff, 'shift_type', '') or ''
+                sdef = get_shift_definition(shift_code)
+                shift_name = (sdef.name if sdef else shift_code) or ''
         else:
             shift_name, shift_code = '', ''
 

@@ -21,31 +21,37 @@ bp = Blueprint('archive', __name__)
 @role_required('admin', 'director', 'technician')
 def archive_page():
     q = (request.args.get('q') or '').strip()
-    archives = MonthlyArchive.query.order_by(MonthlyArchive.archive_month.desc(), MonthlyArchive.section).all()
     months = {}
     search_hits = []
     if q:
-        ql = q.lower()
+        archives = (MonthlyArchive.query
+                    .filter(MonthlyArchive.data_json.ilike(f'%{q}%'))
+                    .order_by(MonthlyArchive.archive_month.desc(), MonthlyArchive.section)
+                    .limit(50).all())
         for a in archives:
             try:
-                data = json.loads(a.data_json or '[]')
+                parsed = json.loads(a.data_json or '[]')
             except Exception:
-                data = []
-            if isinstance(data, list):
-                for row in data:
+                parsed = []
+            if isinstance(parsed, list):
+                for row in parsed:
                     blob = json.dumps(row, ensure_ascii=False).lower()
-                    if ql in blob:
+                    if q.lower() in blob:
                         search_hits.append({'month': a.archive_month, 'section': a.section, 'row': row})
                         if len(search_hits) >= 50:
                             break
-            elif isinstance(data, dict):
-                blob = json.dumps(data, ensure_ascii=False).lower()
-                if ql in blob:
-                    search_hits.append({'month': a.archive_month, 'section': a.section, 'row': data})
+            elif isinstance(parsed, dict):
+                search_hits.append({'month': a.archive_month, 'section': a.section, 'row': parsed})
             if len(search_hits) >= 50:
                 break
+        archives_meta = MonthlyArchive.query.with_entities(
+            MonthlyArchive.id, MonthlyArchive.archive_month, MonthlyArchive.section, MonthlyArchive.created_at
+        ).order_by(MonthlyArchive.archive_month.desc(), MonthlyArchive.section).all()
     else:
-        for a in archives:
+        archives_meta = MonthlyArchive.query.with_entities(
+            MonthlyArchive.id, MonthlyArchive.archive_month, MonthlyArchive.section, MonthlyArchive.created_at
+        ).order_by(MonthlyArchive.archive_month.desc(), MonthlyArchive.section).all()
+        for a in archives_meta:
             months.setdefault(a.archive_month, []).append(a)
     return render_template('archive.html', months=months, q=q, search_hits=search_hits)
 
@@ -159,5 +165,8 @@ def archive_create():
 @role_required('admin', 'director', 'technician')
 def archive_detail(month, section):
     archive = MonthlyArchive.query.filter_by(archive_month=month, section=section).first_or_404()
-    data = json.loads(archive.data_json or '[]')
+    try:
+        data = json.loads(archive.data_json or '[]')
+    except Exception:
+        data = []
     return render_template('archive_detail.html', archive=archive, data=data, month=month, section=section)

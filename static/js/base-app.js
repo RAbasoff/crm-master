@@ -115,11 +115,16 @@ function __T(k) { return (window.__BOOT && window.__BOOT.T && window.__BOOT.T[k]
             return fetch(url, opts);
         }
 
-        // Auto-inject CSRF token into all POST forms
+        // Auto-inject CSRF token into all POST forms (on DOMContentLoaded + submit capture, без тяжёлого MutationObserver)
         (function injectCsrf() {
-            const token = document.querySelector('meta[name="csrf-token"]').content;
+            function getToken() {
+                const m = document.querySelector('meta[name="csrf-token"]');
+                return m ? m.content : '';
+            }
             function addToken(form) {
                 if ((form.method === 'POST' || form.method === 'post') && !form.querySelector('input[name="csrf_token"]')) {
+                    const token = getToken();
+                    if (!token) return;
                     const inp = document.createElement('input');
                     inp.type = 'hidden'; inp.name = 'csrf_token'; inp.value = token;
                     form.appendChild(inp);
@@ -127,22 +132,24 @@ function __T(k) { return (window.__BOOT && window.__BOOT.T && window.__BOOT.T[k]
             }
             document.addEventListener('DOMContentLoaded', function() {
                 document.querySelectorAll('form').forEach(addToken);
-                new MutationObserver(mutations => {
-                    mutations.forEach(m => { m.addedNodes.forEach(n => {
-                        if (n.tagName === 'FORM') addToken(n);
-                        if (n.querySelectorAll) n.querySelectorAll('form').forEach(addToken);
-                    });});
-                }).observe(document.body, {childList: true, subtree: true});
             });
+            document.addEventListener('submit', function(e) {
+                if (e.target && e.target.tagName === 'FORM') addToken(e.target);
+            }, true);
         })();
 
         // XSS-safe text escaping for innerHTML
         function esc(t) { const d = document.createElement('div'); d.textContent = t; return d.innerHTML; }
 
         // NOTIFICATIONS
+        function isSafeLink(link) {
+            return typeof link === 'string' && /^\/(?!\/)/.test(link);
+        }
         function toggleNotifications() {
-            document.getElementById('notifPanel').classList.toggle('open');
-            if (document.getElementById('notifPanel').classList.contains('open')) {
+            const panel = document.getElementById('notifPanel');
+            if (!panel) return;
+            panel.classList.toggle('open');
+            if (panel.classList.contains('open')) {
                 loadNotifications();
             }
         }
@@ -151,48 +158,53 @@ function __T(k) { return (window.__BOOT && window.__BOOT.T && window.__BOOT.T[k]
         document.addEventListener('click', function(e) {
             const panel = document.getElementById('notifPanel');
             const notifBtn = document.getElementById('notifBtn');
-            if (panel.classList.contains('open') && !panel.contains(e.target) && !notifBtn.contains(e.target)) {
+            if (panel && notifBtn && panel.classList.contains('open') && !panel.contains(e.target) && !notifBtn.contains(e.target)) {
                 panel.classList.remove('open');
             }
         });
         
         function loadNotifications() {
-            fetch('/notifications').then(r => r.text()).then(html => {
-                const parser = new DOMParser();
-                const doc = parser.parseFromString(html, 'text/html');
-                const items = doc.querySelectorAll('.notif-item');
-                const list = document.getElementById('notifList');
-                list.innerHTML = '';
-                if (items.length === 0) {
-                    list.innerHTML = '<div style="padding:20px;text-align:center;color:#888">' + __T('No notifications') + '</div>';
-                    return;
-                }
-                // DOM-сборка вместо innerHTML-шаблонов: заголовки/тексты
-                // заявок — пользовательский ввод (XSS + ломалось на кавычках в link)
-                items.forEach(item => {
-                    const row = document.createElement('div');
-                    row.className = 'notif-item' + (item.classList.contains('unread') ? ' unread' : '');
-                    const id = item.dataset.id, link = item.dataset.link || '';
-                    row.addEventListener('click', function () { markRead(id, link); });
-                    const t = document.createElement('div');
-                    t.className = 'notif-title';
-                    t.textContent = item.querySelector('.notif-title')?.textContent || '';
-                    const m = document.createElement('div');
-                    m.className = 'notif-msg';
-                    m.textContent = item.querySelector('.notif-msg')?.textContent || '';
-                    const w = document.createElement('div');
-                    w.className = 'notif-time';
-                    w.textContent = item.querySelector('.notif-time')?.textContent || '';
-                    row.appendChild(t); row.appendChild(m); row.appendChild(w);
-                    list.appendChild(row);
-                });
-            });
+            const list = document.getElementById('notifList');
+            if (!list) return;
+            fetch('/notifications/recent?limit=15', {headers: {'Accept': 'application/json'}})
+                .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
+                .then(items => {
+                    list.innerHTML = '';
+                    if (!items || items.length === 0) {
+                        const empty = document.createElement('div');
+                        empty.style.cssText = 'padding:20px;text-align:center;color:#888';
+                        empty.textContent = __T('No notifications');
+                        list.appendChild(empty);
+                        return;
+                    }
+                    items.forEach(item => {
+                        const row = document.createElement('div');
+                        row.className = 'notif-item' + (!item.is_read ? ' unread' : '');
+                        row.addEventListener('click', function () { markRead(item.id, item.link || ''); });
+                        const t = document.createElement('div');
+                        t.className = 'notif-title';
+                        t.textContent = item.title || '';
+                        const m = document.createElement('div');
+                        m.className = 'notif-msg';
+                        m.textContent = item.message || '';
+                        const w = document.createElement('div');
+                        w.className = 'notif-time';
+                        w.textContent = item.time || '';
+                        row.appendChild(t); row.appendChild(m); row.appendChild(w);
+                        list.appendChild(row);
+                    });
+                }).catch(() => {});
         }
 
         function updateNotifCount() {
-            fetch('/notifications/unread').then(r => r.json()).then(d => {
+            if (document.hidden) return;
+            fetch('/notifications/unread', {headers: {'Accept': 'application/json'}}).then(r => {
+                if (!r.ok) throw new Error(r.status);
+                return r.json();
+            }).then(d => {
                 const btn = document.getElementById('notifBtn');
                 const countEl = document.getElementById('notifCount');
+                if (!btn || !countEl) return;
                 if (d.count > 0) {
                     btn.classList.add('has-notif');
                     countEl.textContent = d.count > 99 ? '99+' : d.count;
@@ -207,10 +219,8 @@ function __T(k) { return (window.__BOOT && window.__BOOT.T && window.__BOOT.T[k]
                             if (added > 1) msg += ' (+' + (added - 1) + ')';
                             if (typeof showToast === 'function') {
                                 showToast(msg, n.type === 'error' ? 'error' : 'info');
-                            } else {
-                                alert(msg);
                             }
-                            if (n.link) {
+                            if (isSafeLink(n.link)) {
                                 try {
                                     var box = document.querySelector('.toast-container .toast:last-child');
                                     if (box) {
@@ -229,31 +239,29 @@ function __T(k) { return (window.__BOOT && window.__BOOT.T && window.__BOOT.T[k]
                     countEl.style.display = 'none';
                 }
                 window.lastNotifCount = d.count;
-            });
+            }).catch(() => {});
         }
 
         function markRead(id, link) {
             csrfFetch(`/notifications/${id}/read`, {method: 'POST'}).then(() => {
-                if (link) window.location.href = link;
-                updateNotifCount();
-            });
+                if (isSafeLink(link)) window.location.href = link;
+                else updateNotifCount();
+            }).catch(() => {});
         }
         
         function markAllRead() {
             csrfFetch('/notifications/read-all', {method: 'POST'}).then(() => {
                 updateNotifCount();
                 loadNotifications();
-            });
+            }).catch(() => {});
         }
         
         function vibrateNotif() {
             try {
-                // Android Chrome / Firefox — вибрация без разрешений
                 if (navigator.vibrate) { navigator.vibrate([200, 100, 200]); }
-                // iOS Safari не поддерживает vibrate() — там вибрирует системный Web Push
             } catch (e) {}
         }
-                // Audio unlock for browser autoplay policy
+        // Single audio unlock for browser autoplay policy (was duplicated 3 times)
         (function(){
             var unlocked = false;
             function unlockAudio(){
@@ -263,24 +271,11 @@ function __T(k) { return (window.__BOOT && window.__BOOT.T && window.__BOOT.T[k]
                     if (!Ctx) return;
                     var c = new Ctx();
                     if (c.state === 'suspended') c.resume();
-                    window.__audioCtx = c;
-                } catch(e) {}
-            }
-            ['click','touchstart','keydown'].forEach(function(ev){
-                document.addEventListener(ev, unlockAudio, {once:true, passive:true});
-            });
-        })();
-        
-        // Audio unlock for autoplay policy
-        (function(){
-            var unlocked = false;
-            function unlockAudio(){
-                if (unlocked) return; unlocked = true;
-                try {
-                    var Ctx = window.AudioContext || window.webkitAudioContext;
-                    if (!Ctx) return;
-                    var c = new Ctx();
-                    if (c.state === 'suspended') c.resume();
+                    var o = c.createOscillator();
+                    var g = c.createGain();
+                    g.gain.value = 0;
+                    o.connect(g); g.connect(c.destination);
+                    o.start(0); o.stop(0.01);
                     window.__audioCtx = c;
                 } catch(e) {}
             }
@@ -293,7 +288,6 @@ function __T(k) { return (window.__BOOT && window.__BOOT.T && window.__BOOT.T[k]
                 const ctx = window.__audioCtx || new (window.AudioContext || window.webkitAudioContext)();
                 if (ctx.state === 'suspended') { ctx.resume(); }
                 window.__audioCtx = ctx;
-                // Double-chime like incoming message
                 [880, 1100].forEach((freq, i) => {
                     const osc = ctx.createOscillator();
                     const gain = ctx.createGain();
@@ -307,7 +301,6 @@ function __T(k) { return (window.__BOOT && window.__BOOT.T && window.__BOOT.T[k]
                     osc.stop(ctx.currentTime + i * 0.15 + 0.12);
                 });
             } catch(e) {}
-            // Vibrate on mobile — like incoming message (short double pulse)
             try {
                 if (navigator.vibrate) {
                     navigator.vibrate([200, 100, 200, 100, 400]);
@@ -316,21 +309,33 @@ function __T(k) { return (window.__BOOT && window.__BOOT.T && window.__BOOT.T[k]
         }
         
         updateNotifCount();
-        setInterval(updateNotifCount, 15000);
+        setInterval(updateNotifCount, 30000);
+        document.addEventListener('visibilitychange', function() {
+            if (!document.hidden) updateNotifCount();
+        });
 
         // ── Обновления: «Bijwerken» ставит код (run-update) и ДЕЙСТВИТЕЛЬНО
         //    перезапускает Python-процесс (/settings/restart-app). location.reload()
         //    сам по себе не обновляет APP_VERSION в памяти сервера — окно зацикливалось. ──
         window.APP_VERSION = window.__BOOT.APP_VERSION;
         var _updSeenKey = null;
+        function _cmpVer(a, b) {
+            var pa = String(a || '').replace(/^v/, '').split(/[.-]/).map(function(x){ return parseInt(x, 10) || 0; });
+            var pb = String(b || '').replace(/^v/, '').split(/[.-]/).map(function(x){ return parseInt(x, 10) || 0; });
+            var len = Math.max(pa.length, pb.length);
+            for (var i = 0; i < len; i++) {
+                var da = pa[i] || 0, db = pb[i] || 0;
+                if (da !== db) return da - db;
+            }
+            return 0;
+        }
         function checkAppUpdate() {
-            if (!window.APP_VERSION) return;
+            if (!window.APP_VERSION || document.hidden) return;
             if (document.getElementById('updateModal')) return;
             fetch('/api/version?since=' + encodeURIComponent(window.APP_VERSION))
-                .then(function (r) { return r.json(); })
+                .then(function (r) { return r.ok ? r.json() : null; })
                 .then(function (d) {
-                    // Страница браузера старее сервера — тихо перезагружаем
-                    // (даже если updates[] пуст: все версии уже «на сервере»).
+                    if (!d) return;
                     if (d && d.version && window.APP_VERSION && d.version !== window.APP_VERSION) {
                         if (!sessionStorage.getItem('updReloading')) {
                             sessionStorage.setItem('updReloading', '1');
@@ -347,8 +352,7 @@ function __T(k) { return (window.__BOOT && window.__BOOT.T && window.__BOOT.T[k]
                         return;
                     }
                     var target = d.updates[d.updates.length - 1].version;
-                    // Сервер уже на последней версии — окно обновления не показываем.
-                    if (d.version && target && d.version >= target) {
+                    if (d.version && target && _cmpVer(d.version, target) >= 0) {
                         if (window.APP_VERSION !== d.version && !sessionStorage.getItem('updReloading')) {
                             sessionStorage.setItem('updReloading', '1');
                             var u = new URL(location.href);
@@ -430,12 +434,13 @@ function __T(k) { return (window.__BOOT && window.__BOOT.T && window.__BOOT.T[k]
                 document.body.style.overflow = '';
             };
             document.getElementById('updateRestartBtn').onclick = function () {
-                // НЕ удаляем seen-key: иначе после reload окно вернётся.
-                // Грузим страницу с обходом кеша.
+                csrfFetch('/settings/restart-app', {method: 'POST'}).catch(function(){});
                 sessionStorage.setItem('updReloading', '1');
-                var u = new URL(location.href);
-                u.searchParams.set('_u', Date.now());
-                location.replace(u.toString());
+                setTimeout(function() {
+                    var u = new URL(location.href);
+                    u.searchParams.set('_u', Date.now());
+                    location.replace(u.toString());
+                }, 800);
             };
         }
         checkAppUpdate();
@@ -609,12 +614,18 @@ function __T(k) { return (window.__BOOT && window.__BOOT.T && window.__BOOT.T[k]
                 // чтобы пользователь видел кнопку при входе и понял, что делать
                 refreshPushBtn(false);
             } else if (Notification.permission === 'granted') {
-                    // Разрешение уже есть — восстанавливаем подписку БЕЗ клика
-                    // (браузер меняет push-endpoint; без этого уведомления «отваливаются»)
-                    subscribeNow().then(function () {
+                    // Троттлинг автосинка push-подписки: не чаще 1 раза в 24ч на пользователя
+                    var _pushKey = 'push_synced_' + (window.__BOOT.USER_ID || '0');
+                    var _lastSync = 0;
+                    try { _lastSync = parseInt(localStorage.getItem(_pushKey) || '0', 10) || 0; } catch (e) {}
+                    if (Date.now() - _lastSync > 24 * 3600 * 1000) {
+                        subscribeNow().then(function () {
+                            refreshPushBtn(true);
+                            try { localStorage.setItem(_pushKey, String(Date.now())); } catch (e) {}
+                        }, function () { refreshPushBtn(false); });
+                    } else {
                         refreshPushBtn(true);
-                        try { localStorage.setItem('push_autoheal', String(Date.now())); } catch (e) {}
-                    }, function () { refreshPushBtn(false); });
+                    }
             } else {
                 // Автоподписка для всех, кому приходят уведомления (правило
                 // владельца 2026-11-26, усилено 2026-11-28: без флага
@@ -902,16 +913,16 @@ function __T(k) { return (window.__BOOT && window.__BOOT.T && window.__BOOT.T[k]
             }
         })();
         
-        // Maintenance reminders
+        // Maintenance reminders — только для пользователей с доступом к maintenance и не в скрытой вкладке
         function checkMaintenanceReminders() {
-            fetch('/api/maintenance/reminders').then(r => r.json()).then(items => {
-                if (items.length === 0) return;
+            if (document.hidden || !window.T_base || !window.T_base.canMaint) return;
+            fetch('/api/maintenance/reminders').then(r => r.ok ? r.json() : []).then(items => {
+                if (!Array.isArray(items) || items.length === 0) return;
                 const overdue = items.filter(i => i.overdue);
                 const soon = items.filter(i => !i.overdue);
                 if (overdue.length > 0 || soon.length > 0) {
                     const btn = document.getElementById('notifBtn');
-                    btn.classList.add('has-notif');
-                    // Add maintenance badge to nav
+                    if (btn) btn.classList.add('has-notif');
                     const navLink = document.querySelector('a[href="/maintenance-calendar"]');
                     if (navLink && !navLink.querySelector('.maint-badge')) {
                         const badge = document.createElement('span');
@@ -924,7 +935,7 @@ function __T(k) { return (window.__BOOT && window.__BOOT.T && window.__BOOT.T[k]
             }).catch(() => {});
         }
         checkMaintenanceReminders();
-        setInterval(checkMaintenanceReminders, 120000);
+        setInterval(checkMaintenanceReminders, 180000);
         
         // Global Search
         const searchInput = document.getElementById('globalSearch');
@@ -980,43 +991,20 @@ function __T(k) { return (window.__BOOT && window.__BOOT.T && window.__BOOT.T[k]
         // Dark Mode
         function toggleDarkMode() {
             document.body.classList.toggle('dark-mode');
+            document.documentElement.classList.toggle('dark-mode');
             const isDark = document.body.classList.contains('dark-mode');
             localStorage.setItem('darkMode', isDark);
-            document.querySelector('.dark-toggle').textContent = isDark ? '☀️' : '🌙';
+            const dt = document.querySelector('.dark-toggle');
+            if (dt) dt.textContent = isDark ? '☀️' : '🌙';
         }
         
         // Load dark mode preference
         if (localStorage.getItem('darkMode') === 'true') {
             document.body.classList.add('dark-mode');
-            document.querySelector('.dark-toggle').textContent = '☀️';
+            document.documentElement.classList.add('dark-mode');
+            const dt = document.querySelector('.dark-toggle');
+            if (dt) dt.textContent = '☀️';
         }
-        
-        
-        // Audio unlock: browsers block sound until user gesture
-        (function(){
-            var unlocked = false;
-            function unlockAudio(){
-                if (unlocked) return;
-                unlocked = true;
-                try {
-                    var Ctx = window.AudioContext || window.webkitAudioContext;
-                    if (Ctx) {
-                        var c = new Ctx();
-                        if (c.state === 'suspended') { c.resume(); }
-                        // silent blip to prime
-                        var o = c.createOscillator();
-                        var g = c.createGain();
-                        g.gain.value = 0;
-                        o.connect(g); g.connect(c.destination);
-                        o.start(0); o.stop(0.01);
-                        window.__audioCtx = c;
-                    }
-                } catch (e) {}
-            }
-            ['click', 'touchstart', 'keydown'].forEach(function(ev){
-                document.addEventListener(ev, unlockAudio, {once: true, passive: true});
-            });
-        })();
 
         // Toast Notifications
         function showToast(message, type = 'info') {

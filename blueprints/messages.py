@@ -6,7 +6,7 @@ from flask_login import login_required, current_user
 from flask_babel import gettext as _
 
 from models import db, Message, User, Verantwoordelijke
-from utils import role_required, safe_commit, log_audit, create_notification
+from utils import role_required, safe_commit, safe_int, resolve_user_id, log_audit, create_notification
 from logs import create_notifications
 
 bp = Blueprint('messages', __name__)
@@ -15,56 +15,57 @@ bp = Blueprint('messages', __name__)
 @bp.route('/messages')
 @login_required
 def messages_list():
-    received = Message.query.filter_by(receiver_id=current_user.id).order_by(Message.created_at.desc()).all()
-    sent = Message.query.filter_by(sender_id=current_user.id).order_by(Message.created_at.desc()).all()
+    from sqlalchemy.orm import joinedload
+    uid = resolve_user_id()
+    received = (Message.query.options(joinedload(Message.sender), joinedload(Message.receiver))
+                .filter_by(receiver_id=uid).order_by(Message.created_at.desc()).limit(150).all()) if uid is not None else []
+    sent = (Message.query.options(joinedload(Message.sender), joinedload(Message.receiver))
+            .filter_by(sender_id=uid).order_by(Message.created_at.desc()).limit(150).all()) if uid is not None else []
     all_messages = []
-    if current_user.has_role('admin'):
-        all_messages = Message.query.order_by(Message.created_at.desc()).limit(200).all()
+    if current_user.has_role('admin', 'director'):
+        all_messages = Message.query.options(joinedload(Message.sender), joinedload(Message.receiver)).order_by(Message.created_at.desc()).limit(150).all()
     return render_template('messages.html', received=received, sent=sent, all_messages=all_messages)
 
 @bp.route('/messages/new', methods=['GET', 'POST'])
 @login_required
 def message_new():
     if request.method == 'POST':
-        receiver_ids = request.form.getlist('receiver_ids')
+        uid = resolve_user_id()
+        receiver_ids = list(request.form.getlist('receiver_ids'))
         verant_ids = request.form.getlist('verant_ids')
-        subject = request.form.get('subject', '')
-        body = request.form['body']
-        fault_id = request.form.get('fault_id') or None
-        # Resolve verantwoordelijke to linked users
+        subject = (request.form.get('subject') or '').strip()
+        body = (request.form.get('body') or '').strip()
+        if not body:
+            flash(_('Message text is required'), 'error')
+            return redirect(url_for('messages.message_new'))
+        fault_id = safe_int(request.form.get('fault_id')) or None
         skipped = []
-        for vid in verant_ids:
-            v = Verantwoordelijke.query.get(int(vid))
-            if v:
-                linked_user = User.query.filter_by(person_id=v.id, is_active_user=True).first()
+        v_ints = [safe_int(v) for v in verant_ids if safe_int(v)]
+        if v_ints:
+            v_map = {v.id: v for v in Verantwoordelijke.query.filter(Verantwoordelijke.id.in_(v_ints)).all()}
+            u_by_pid = {u.person_id: u for u in User.query.filter(User.person_id.in_(v_ints), User.is_active_user == True).all()}
+            for vid in v_ints:
+                v = v_map.get(vid)
+                if not v:
+                    continue
+                linked_user = u_by_pid.get(v.id)
                 if linked_user and str(linked_user.id) not in receiver_ids:
                     receiver_ids.append(str(linked_user.id))
                 elif not linked_user:
                     skipped.append(v.naam)
-        # If nobody selected — send to ALL active users
         if not receiver_ids:
             all_users = User.query.filter(User.is_active_user == True).order_by(User.role, User.id).all()
             receiver_ids = [str(u.id) for u in all_users]
-        # de-dup receivers, keep order
         seen = set()
         uniq = []
         for rid in receiver_ids:
-            try:
-                ri = int(rid)
-            except (TypeError, ValueError):
-                continue
-            if ri in seen:
-                continue
-            seen.add(ri)
-            uniq.append(ri)
-        # Copy to sender inbox (so sender also receives a copy)
-        if current_user.id not in seen:
-            uniq.append(current_user.id)
-            seen.add(current_user.id)
-        # Non-admin sender: BCC admin for oversight
+            ri = safe_int(rid)
+            if ri and ri not in seen and ri != uid:
+                seen.add(ri)
+                uniq.append(ri)
         if not current_user.has_role('admin'):
             admin = User.query.filter_by(role='admin', is_active_user=True).first()
-            if admin and admin.id not in seen:
+            if admin and admin.id not in seen and admin.id != uid:
                 uniq.append(admin.id)
                 seen.add(admin.id)
 
@@ -73,7 +74,7 @@ def message_new():
         _msg_rows = []
         for rid in uniq:
             m = Message(
-                sender_id=current_user.id,
+                sender_id=uid,
                 receiver_id=rid,
                 subject=subject,
                 body=body,
@@ -81,12 +82,12 @@ def message_new():
             )
             db.session.add(m)
             _msg_rows.append({'user_id': rid, 'title': 'New message',
-                'message': f"{_('From')}: {current_user.name} - {subject}",
+                'message': f"{_('From')}: {current_user.display_name or current_user.username} - {subject}",
                 'type': 'message', 'link': link})
             sent += 1
         if not safe_commit():
             flash(_('Save failed'), 'error')
-            return redirect(request.referrer or '/')
+            return redirect(url_for('messages.message_new'))
         create_notifications(_msg_rows)
         msg = _('Message sent to') + f' {sent} ' + _('users')
         if skipped:

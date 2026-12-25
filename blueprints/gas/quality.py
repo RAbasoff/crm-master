@@ -115,6 +115,9 @@ def gas_quality_edit(check_id):
         except ValueError:
             flash(_('O2 and CO2 must be numbers'), 'error')
             return redirect(url_for('gas.gas_quality_edit', check_id=check_id))
+        if not (0 <= o2 <= 100) or not (0 <= co2 <= 100):
+            flash(_('Percent must be 0–100'), 'error')
+            return redirect(url_for('gas.gas_quality_edit', check_id=check_id))
         chk.o2_percent = o2
         chk.co2_percent = co2
         chk.notes = request.form.get('notes', '') or ''
@@ -122,7 +125,7 @@ def gas_quality_edit(check_id):
         chk.sampled_by_id = safe_int(request.form.get('sampled_by_id'), default=None)
         d = safe_date(request.form.get('check_date'))
         if d:
-            chk.check_date = d
+            chk.check_date = d.date() if hasattr(d, 'date') else d
         if not safe_commit():
             flash(_('Save failed. Please try again.'), 'error')
             return redirect(url_for('gas.gas_quality_edit', check_id=check_id))

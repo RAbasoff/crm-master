@@ -8,10 +8,9 @@ night_optimize.py — ночная оптимизация программы + �
 
 Что делает ночью:
   1) VACUUM + ANALYZE SQLite
-  2) очистка старых сигналов звонков / присутствия
-  3) удаление старых логов (maintenance_jobs)
-  4) проверка «тяжёлых» таблиц и целостности
-  5) запись отчёта AppSetting('night_optimize_report')
+  2) удаление старых логов (maintenance_jobs)
+  3) проверка «тяжёлых» таблиц и целостности
+  4) запись отчёта AppSetting('night_optimize_report')
 
 Запуск:
   python night_optimize.py            # один прогон (PA Tasks)
@@ -99,19 +98,7 @@ def run_night_optimize(force=False):
     except Exception:
         pass
 
-    # 2) очистка старых данных звонков
-    try:
-        from models import CallSignal, UserCallPresence
-        cutoff_sig = now - timedelta(days=2)
-        n_sig = CallSignal.query.filter(CallSignal.created_at < cutoff_sig).delete()
-        cutoff_pres = now - timedelta(days=30)
-        n_pres = UserCallPresence.query.filter(UserCallPresence.last_seen < cutoff_pres).delete()
-        db.session.commit()
-        report.append('call cleanup: signals=%s presence=%s' % (n_sig, n_pres))
-    except Exception as e:
-        problems.append('call cleanup: %s' % e)
-
-    # 3) VACUUM + ANALYZE (только SQLite)
+    # 2) VACUUM + ANALYZE (только SQLite)
     try:
         url = str(db.engine.url)
         if url.startswith('sqlite'):

@@ -8,17 +8,7 @@
 (function () {
     'use strict';
     var cfg = window.PRIORITY_WIZARD || {};
-    var QUESTIONS = [
-        cfg.q1 || 'Is the machine powered?',
-        cfg.q2 || 'Does the machine start?',
-        cfg.q3 || 'Does the machine work incorrectly but still produce?'
-    ];
-    var LABELS = {
-        critical: cfg.crit || 'Critical',
-        high: cfg.high || 'High',
-        normal: cfg.norm || 'Normal',
-        low: cfg.low || 'Low'
-    };
+    function getCfg() { return window.PRIORITY_WIZARD || cfg || {}; }
     var ICONS = { critical: '🔴', high: '🟠', normal: '🔵', low: '🟢' };
     var COLORS = { critical: '#e74c3c', high: '#e67e22', normal: '#3498db', low: '#27ae60' };
 
@@ -26,6 +16,9 @@
 
     function build() {
         if (overlay) return;
+        cfg = getCfg();
+        QUESTIONS = [cfg.q1 || 'Is the machine powered?', cfg.q2 || 'Does the machine start?', cfg.q3 || 'Does the machine work incorrectly but still produce?'];
+        LABELS = { critical: cfg.crit || 'Critical', high: cfg.high || 'High', normal: cfg.norm || 'Normal', low: cfg.low || 'Low' };
         overlay = document.createElement('div');
         overlay.id = 'prioWizard';
         overlay.style.cssText = 'display:none;position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.55);align-items:center;justify-content:center;padding:16px';

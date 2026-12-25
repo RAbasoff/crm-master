@@ -443,23 +443,27 @@ def cylinder_assign_work():
     Если списка сканирования нет — сразу: сканировал → поставил на место.
     Если список есть, а номера в нём нет — спросить, что делать.
     """
-    data = request.get_json() or {}
+    data = request.get_json(silent=True) or {}
+    if not isinstance(data, dict):
+        return jsonify({'error': 'Invalid JSON'}), 400
     number = (data.get('number') or data.get('code') or '').strip()
     cyl_id = safe_int(data.get('cylinder_id'))
     side = (data.get('side') or '').strip()
-    gas_type = data.get('gas_type') or 'nitrogen'
+    gas_type_raw = (data.get('gas_type') or '').strip()
+    gas_type = gas_type_raw if gas_type_raw in GAS_TYPES else 'nitrogen'
     force = bool(data.get('force'))
-    action = (data.get('action') or '').strip()  # install | add_list | add_stock | cancel
+    action = (data.get('action') or '').strip()
     refill_date = (data.get('refill_date') or '').strip()
     if side not in ('left', 'right'):
         return jsonify({'error': 'Side must be left or right'}), 400
+    if not number and not cyl_id:
+        return jsonify({'error': 'Cylinder number or ID required'}), 400
 
     c = db.session.get(GasCylinder, cyl_id) if cyl_id else None
     if not c and number:
         c = GasCylinder.query.filter_by(cylinder_number=number).first()
 
     pending = _scan_list_pending()
-    # номер «в списке» = уже есть в БД (скан-лист или склад)
     in_list = bool(c)
 
     if pending > 0 and not in_list and not force and action not in ('add_list', 'add_stock', 'install'):
@@ -473,36 +477,53 @@ def cylinder_assign_work():
         }), 200
 
     if pending == 0 and not c:
-        # Нет списка — простая схема: сканировал → поставил на место
         action = action or 'install'
 
+    if action == 'cancel':
+        return jsonify({'ok': True, 'cancelled': True, 'list_pending': pending})
+
+    # add_list / add_stock — обработать и СРАЗУ вернуть (не перезаписывая в in_use!)
+    if action in ('add_list', 'add_stock'):
+        if not c:
+            status0 = 'scanned' if action == 'add_list' else 'full'
+            c = GasCylinder(gas_type=gas_type, cylinder_number=number, barcode=number,
+                            status=status0, side=None,
+                            received_at=None if action == 'add_list' else now_local(),
+                            installed_at=None)
+            db.session.add(c)
+            db.session.flush()
+            db.session.add(CylinderLog(cylinder_id=c.id, action='created' if action == 'add_list' else 'received',
+                                       performed_by=resolve_user_id(),
+                                       new_cylinder_number=number,
+                                       notes=f'Scan action={action}'))
+        elif action == 'add_stock' and (not c.received_at or c.status == 'scanned'):
+            if not c.received_at:
+                c.received_at = now_local()
+            if c.status not in ('in_use', 'empty', 'maintenance', 'defect'):
+                c.status = 'full'
+            db.session.add(CylinderLog(cylinder_id=c.id, action='received', performed_by=resolve_user_id(),
+                                       notes='Accepted to stock'))
+        if not safe_commit():
+            return jsonify({'error': 'Save failed'}), 500
+        log_audit(action, 'gas_cylinder', c.id, f'{c.cylinder_number} ({c.status})')
+        return jsonify({'ok': True, 'number': c.cylinder_number, 'status': c.status,
+                        'in_list': in_list, 'cylinder_id': c.id,
+                        'list_pending': _scan_list_pending()})
+
     if not c:
-        status0 = 'in_use'
-        received0 = now_local()
-        if action == 'add_list':
-            status0 = 'scanned'
-            received0 = None
-        elif action == 'add_stock':
-            status0 = 'full'
-        c = GasCylinder(gas_type=gas_type if gas_type in GAS_TYPES else 'nitrogen',
-                        cylinder_number=number, barcode=number,
-                        status=status0, side=None,
-                        received_at=received0, installed_at=None)
+        c = GasCylinder(gas_type=gas_type, cylinder_number=number, barcode=number,
+                        status='in_use', side=side,
+                        received_at=now_local(), installed_at=now_local())
         db.session.add(c)
         db.session.flush()
         db.session.add(CylinderLog(cylinder_id=c.id, action='created',
                                    performed_by=resolve_user_id(),
                                    new_cylinder_number=number,
                                    notes=f'Scan install action={action or "install"}'))
-    elif action == 'add_stock' and (not c.received_at or c.status == 'scanned'):
-        if not c.received_at:
-            c.received_at = now_local()
-        if c.status not in ('in_use', 'empty', 'maintenance', 'defect'):
-            c.status = 'full'
-        db.session.add(CylinderLog(
-            cylinder_id=c.id, action='received', performed_by=resolve_user_id(),
-            notes='Accepted to stock on install'
-        ))
+
+    # Если gas_type явно передан и валиден — применяем ДО вытеснения previous side!
+    if gas_type_raw and gas_type_raw in GAS_TYPES:
+        c.gas_type = gas_type_raw
 
     # снять предыдущий с этой стороны
     for other in GasCylinder.query.filter(
@@ -524,7 +545,6 @@ def cylinder_assign_work():
             c.refill_date = datetime.strptime(refill_date, '%Y-%m-%d').date()
         except Exception:
             pass
-    c.gas_type = gas_type if gas_type in GAS_TYPES else c.gas_type
     c.installed_at = now_local()
     db.session.add(CylinderLog(cylinder_id=c.id, action='install',
                                performed_by=resolve_user_id(),

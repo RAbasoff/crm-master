@@ -311,23 +311,27 @@ def _save_vertices(ln, verts_json, replace=False):
 
 @bp.route('/map')
 @login_required
-def air_map():
+def water_map():
     """Отдельная карта модуля: линии + точки по цехам."""
-    points = WaterConnectionPoint.query.order_by(WaterConnectionPoint.number).all()
-    lines = WaterLine.query.order_by(WaterLine.name).all()
+    from sqlalchemy.orm import joinedload, selectinload
+    points = WaterConnectionPoint.query.options(joinedload(WaterConnectionPoint.section)).order_by(WaterConnectionPoint.number).all()
+    lines = WaterLine.query.options(selectinload(WaterLine.vertices)).order_by(WaterLine.name).all()
     sections = FactorySection.query.order_by(FactorySection.name).all()
-    # отдельный фон карты сжатого воздуха (fallback — общий план)
     return render_template('water_map.html', points=points, lines=lines, sections=sections)
 
 
 @bp.route('/api/map/point-position', methods=['POST'])
 @login_required
 @role_required('admin', 'director', 'technician')
+@director_only()
 def api_point_position():
     data = request.get_json(silent=True) or {}
     p = WaterConnectionPoint.query.get_or_404(_opt_int(data.get('id')) or 0)
-    p.map_x = _opt_float(data.get('x'))
-    p.map_y = _opt_float(data.get('y'))
+    nx, ny = _opt_float(data.get('x')), _opt_float(data.get('y'))
+    if nx is not None:
+        p.map_x = nx
+    if ny is not None:
+        p.map_y = ny
     if safe_commit():
         return jsonify(ok=True)
     return jsonify(ok=False), 400
@@ -336,6 +340,7 @@ def api_point_position():
 @bp.route('/api/map/line-vertices', methods=['POST'])
 @login_required
 @role_required('admin', 'director', 'technician')
+@director_only()
 def api_line_vertices():
     data = request.get_json(silent=True) or {}
     ln = WaterLine.query.get_or_404(_opt_int(data.get('id')) or 0)

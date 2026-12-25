@@ -1,3 +1,6 @@
+2.20.12.01 | 2026-12-26 00:40
+Volledige snelheidsoptimalisatie, WebRTC-bellen module verwijderd en fouten in alle modules opgelost (machines, onderhoud, planning, gas, magazijn, storingen, TWO, gebruikers, instellingen).
+
 2.20.11.01 | 2026-12-15 13:41
 Snelheid: foto's/video's comprimeren bij upload; 3D draineertafel + draaitafel; Seydelman 2.5x
 

@@ -85,7 +85,7 @@ def _free_capacity(machine_id, day):
     """Свободные часы станка на день = 16 ч − занято − недоступно (fault/to)."""
     from blueprints.planning import DAY_CAPACITY_HOURS, _week_conflicts
     if not machine_id:
-        return DAY_CAPACITY_HOURS
+        return float(DAY_CAPACITY_HOURS)
     busy = (db.session.query(db.func.coalesce(db.func.sum(PlanProduction.hours), 0))
             .filter(PlanProduction.machine_id == machine_id,
                     PlanProduction.prod_date == day,
@@ -94,17 +94,20 @@ def _free_capacity(machine_id, day):
             .scalar()) or 0
     monday = day - timedelta(days=day.weekday())
     try:
-        _day_tags, _alerts = _week_conflicts(monday)
+        _day_tags, _alerts = _week_conflicts(monday, monday + timedelta(days=6))
     except Exception:
         _day_tags = {}
     tags = (_day_tags.get(machine_id) or {}).get(day) or []
-    blocked = DAY_CAPACITY_HOURS * 0.5 if tags else 0  # окно недоступности ≈ смена
+    blocked = DAY_CAPACITY_HOURS * 0.5 if tags else 0
     return max(0.0, float(DAY_CAPACITY_HOURS) - float(busy) - blocked)
 
 
-def _line_progress(line):
+def _line_progress(line, preloaded=None):
     """Сколько закрыто по позиции: план/факт/брак/потери/выход %."""
-    purchases, stages, shipments = _order_chain(line)
+    if preloaded is not None:
+        purchases, stages, shipments = preloaded
+    else:
+        purchases, stages, shipments = _order_chain(line)
     planned = sum(float(s.qty or 0) for s in stages if s.stage == 'process')
     done = sum(float(s.output_qty or s.qty or 0) for s in stages
                if s.stage == 'process' and s.status == 'done')
@@ -122,15 +125,8 @@ def _line_progress(line):
     }
 
 
-def _deadline_risk(line, stages):
-    """Помещается ли план позиции в ёмкость станков до даты отгрузки.
-
-    Возвращает None (всё ок / нечего проверять) или dict:
-      need_hours — сколько часов стадий осталось запланировать;
-      free_hours — свободная ёмкость нужных станков от сегодня до ship_date;
-      short      — на сколько часов не хватает.
-    Правило владельца 2026-11-28: «заказы на грани срыва» должны быть видны.
-    """
+def _deadline_risk(line, stages, busy_cache=None, conflicts_cache=None):
+    """Помещается ли план позиции в ёмкость станков до даты отгрузки (без O(lines*days*machines) взрыва)."""
     if line.fulfilment == 'stock' or not line.ship_date:
         return None
     today = now_local().date()
@@ -140,9 +136,7 @@ def _deadline_risk(line, stages):
     need = 0.0
     machine_ids = set()
     for s in stages:
-        if s.count_in_load is False:
-            continue
-        if s.status == 'cancelled':
+        if s.count_in_load is False or s.status == 'cancelled':
             continue
         need += float(s.hours or 0)
         if s.machine_id:
@@ -151,16 +145,28 @@ def _deadline_risk(line, stages):
         return None
     from blueprints.planning import DAY_CAPACITY_HOURS, _week_conflicts
     free = 0.0
-    d = today
-    while d <= ship:
-        monday = d - timedelta(days=d.weekday())
+    if conflicts_cache is not None:
+        day_tags = conflicts_cache
+    else:
         try:
-            day_tags, _ = _week_conflicts(monday, monday + timedelta(days=6))
+            day_tags, _ = _week_conflicts(today, min(ship, today + timedelta(days=180)))
         except Exception:
             day_tags = {}
+    d = today
+    while d <= ship:
         for mid in machine_ids:
-            avail = _free_capacity(mid, d)
-            free += avail
+            if busy_cache is not None:
+                busy = float(busy_cache.get((mid, d), 0.0))
+            else:
+                busy = (db.session.query(db.func.coalesce(db.func.sum(PlanProduction.hours), 0))
+                        .filter(PlanProduction.machine_id == mid,
+                                PlanProduction.prod_date == d,
+                                PlanProduction.status.in_(['planned', 'done']),
+                                PlanProduction.count_in_load.isnot(False))
+                        .scalar()) or 0
+            tags = (day_tags.get(mid) or {}).get(d) or []
+            blocked = DAY_CAPACITY_HOURS * 0.5 if tags else 0
+            free += max(0.0, float(DAY_CAPACITY_HOURS) - float(busy) - blocked)
         d += timedelta(days=1)
     short = max(0.0, need - free)
     return {'need_hours': round(need, 1), 'free_hours': round(free, 1),
@@ -173,7 +179,8 @@ def _deadline_risk(line, stages):
 @login_required
 @role_required('admin', 'director', 'planner', 'technician')
 def order_list():
-    q = PlanOrder.query
+    from sqlalchemy.orm import selectinload
+    q = PlanOrder.query.options(selectinload(PlanOrder.lines))
     f_client = (request.args.get('client') or '').strip()
     if f_client:
         q = q.filter(PlanOrder.client_name.ilike(f'%{f_client}%'))
@@ -229,21 +236,59 @@ def order_save():
 @login_required
 @role_required('admin', 'director', 'planner', 'technician')
 def order_detail(order_id):
-    order = PlanOrder.query.get_or_404(order_id)
+    from sqlalchemy.orm import joinedload, selectinload
+    order = (PlanOrder.query
+             .options(selectinload(PlanOrder.lines))
+             .get_or_404(order_id))
+    line_ids = [l.id for l in order.lines]
+    pur_by_line, stg_by_line, shp_by_line = {}, {}, {}
+    if line_ids:
+        for p in PlanPurchase.query.options(joinedload(PlanPurchase.contractor)).filter(PlanPurchase.order_line_id.in_(line_ids)).order_by(PlanPurchase.planned_date.asc()).all():
+            pur_by_line.setdefault(p.order_line_id, []).append(p)
+        for s in PlanProduction.query.options(joinedload(PlanProduction.machine), joinedload(PlanProduction.packaging_type)).filter(PlanProduction.order_line_id.in_(line_ids)).order_by(PlanProduction.prod_date.asc(), PlanProduction.id.asc()).all():
+            stg_by_line.setdefault(s.order_line_id, []).append(s)
+        for sh in PlanShipment.query.filter(PlanShipment.order_line_id.in_(line_ids)).order_by(PlanShipment.ship_date.asc()).all():
+            shp_by_line.setdefault(sh.order_line_id, []).append(sh)
+
+    # Один раз на весь заказ: конфликты и занятые часы станков на диапазон дат
+    today = now_local().date()
+    max_ship = today
+    for l in order.lines:
+        if l.ship_date:
+            sd = l.ship_date.date() if hasattr(l.ship_date, 'date') else l.ship_date
+            if sd > max_ship:
+                max_ship = min(sd, today + timedelta(days=180))
+    from blueprints.planning import _week_conflicts
+    try:
+        conflicts_cache, _ = _week_conflicts(today, max_ship)
+    except Exception:
+        conflicts_cache = {}
+    busy_cache = {}
+    busy_rows = (db.session.query(PlanProduction.machine_id, PlanProduction.prod_date, db.func.sum(PlanProduction.hours))
+                 .filter(PlanProduction.machine_id.isnot(None),
+                         PlanProduction.prod_date.between(today, max_ship),
+                         PlanProduction.status.in_(['planned', 'done']),
+                         PlanProduction.count_in_load.isnot(False))
+                 .group_by(PlanProduction.machine_id, PlanProduction.prod_date).all())
+    for mid, pdt, hrs in busy_rows:
+        if mid and pdt:
+            busy_cache[(mid, pdt.date() if hasattr(pdt, 'date') else pdt)] = float(hrs or 0)
+
     chains = []
     for line in order.lines:
-        p = _line_progress(line)
+        lid = line.id
+        pre = (pur_by_line.get(lid, []), stg_by_line.get(lid, []), shp_by_line.get(lid, []))
+        p = _line_progress(line, preloaded=pre)
         p['line'] = line
-        p['risk'] = _deadline_risk(line, p['stages'])
+        p['risk'] = _deadline_risk(line, p['stages'], busy_cache=busy_cache, conflicts_cache=conflicts_cache)
         chains.append(p)
     machines = Machine.query.order_by(Machine.name).all()
-    packagings = PackagingType.query.filter_by(is_active=True).order_by(
-        PackagingType.name).all()
+    packagings = PackagingType.query.filter_by(is_active=True).order_by(PackagingType.name).all()
     contractors = Contractor.query.order_by(Contractor.company_name).all()
     return render_template('planning_order_detail.html', order=order, chains=chains,
                            machines=machines, packagings=packagings,
                            contractors=contractors,
-                           today=now_local().date().isoformat(),
+                           today=today.isoformat(),
                            statuses=ORDER_STATUSES, stage_labels=STAGE_LABELS)
 
 
@@ -265,8 +310,15 @@ def order_status(order_id):
 @login_required
 @role_required('admin', 'director', 'planner')
 def order_delete(order_id):
-    order = PlanOrder.query.get_or_404(order_id)
+    order = db.get_or_404(PlanOrder, order_id)
     no = order.order_no
+    line_ids = [l.id for l in order.lines]
+    if line_ids:
+        PlanPurchase.query.filter(PlanPurchase.order_line_id.in_(line_ids)).delete(synchronize_session=False)
+        PlanProduction.query.filter(PlanProduction.order_line_id.in_(line_ids)).delete(synchronize_session=False)
+        PlanShipment.query.filter(PlanShipment.order_line_id.in_(line_ids)).delete(synchronize_session=False)
+        PlanOrderLinePackaging.query.filter(PlanOrderLinePackaging.order_line_id.in_(line_ids)).delete(synchronize_session=False)
+        PlanOrderLine.query.filter(PlanOrderLine.order_id == order.id).delete(synchronize_session=False)
     db.session.delete(order)
     if safe_commit():
         log_audit('delete', 'plan_order', order_id, no)
@@ -314,12 +366,22 @@ def line_save(order_id):
 @login_required
 @role_required('admin', 'director', 'planner')
 def line_delete(order_id, line_id):
-    line = PlanOrderLine.query.get_or_404(line_id)
+    line = db.get_or_404(PlanOrderLine, line_id)
+    if line.order_id != order_id:
+        flash(_('Access denied'), 'error')
+        return redirect(url_for('planning_orders.order_detail', order_id=order_id))
+    aname = line.article_name
+    PlanPurchase.query.filter_by(order_line_id=line.id).delete(synchronize_session=False)
+    PlanProduction.query.filter_by(order_line_id=line.id).delete(synchronize_session=False)
+    PlanShipment.query.filter_by(order_line_id=line.id).delete(synchronize_session=False)
+    PlanOrderLinePackaging.query.filter_by(order_line_id=line.id).delete(synchronize_session=False)
     db.session.delete(line)
     if safe_commit():
-        log_audit('delete', 'plan_order_line', line_id, line.article_name)
+        log_audit('delete', 'plan_order_line', line_id, aname)
         flash(_('Deleted'), 'success')
-    return redirect(url_for('planning_orders.order_detail', order_id=order.id))
+    else:
+        flash(_('Save failed'), 'error')
+    return redirect(url_for('planning_orders.order_detail', order_id=order_id))
 
 
 @bp.route('/planning/line/<int:line_id>/packaging/save', methods=['POST'])
@@ -1053,7 +1115,12 @@ def floor():
     # Показываем всю цепочку: и то, что уже сделано (серым), и то, что в
     # работе, и то, что впереди. Готовые стадии берём с вчерашнего дня —
     # старое в цеху не нужно.
-    q = PlanProduction.query.filter(
+    from sqlalchemy.orm import joinedload
+    q = PlanProduction.query.options(
+        joinedload(PlanProduction.machine),
+        joinedload(PlanProduction.packaging_type),
+        joinedload(PlanProduction.order_line).joinedload(PlanOrderLine.order),
+    ).filter(
         PlanProduction.status.in_(['planned', 'in_progress', 'done']),
         PlanProduction.prod_date >= today - timedelta(days=1),
         PlanProduction.prod_date <= end)

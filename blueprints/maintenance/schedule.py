@@ -40,19 +40,27 @@ def maintenance_schedule():
         else:
             key = f'm_{s.machine_id}'
         sched_by_target.setdefault(key, []).append(s)
+    eq_map = {e.id: e.name for e in equipment_list}
+    mach_map = {m.id: m.name for m in machines}
     return render_template('maintenance_schedule.html',
                            machines=machines, equipment_list=equipment_list,
+                           eq_map=eq_map, mach_map=mach_map,
                            schedules=schedules, sched_by_target=sched_by_target)
 
 @bp.route('/maintenance-schedule/new', methods=['POST'])
 @login_required
 @role_required('admin', 'technician')
 def maintenance_schedule_new():
-    target = request.form.get('target', '')
-    title = request.form.get('title', '').strip()
-    recurrence = request.form.get('recurrence', 'monthly')
+    import re as _re
+    target = (request.form.get('target') or '').strip()
+    title = (request.form.get('title') or '').strip()
+    recurrence = (request.form.get('recurrence') or 'monthly').strip()
     preferred_dow = safe_int(request.form.get('preferred_dow'))
+    if preferred_dow is not None and not (0 <= preferred_dow <= 6):
+        preferred_dow = None
     preferred_day = safe_int(request.form.get('preferred_day'))
+    if preferred_day is not None and not (1 <= preferred_day <= 28):
+        preferred_day = None
     mtype = request.form.get('maintenance_type', 'preventive')
     description = request.form.get('description', '')
 
@@ -60,22 +68,20 @@ def maintenance_schedule_new():
         flash(_('Target and title are required'), 'error')
         return redirect(url_for('maintenance.maintenance_schedule'))
 
-    # Parse target: m_5 = machine 5, e_3 = equipment 3
     machine_id = None
     equipment_id = None
     target_type = 'machine'
     target_name = ''
 
-    if target.startswith('m_'):
-        machine_id = safe_int(target[2:])
-        target_type = 'machine'
-    elif target.startswith('e_'):
-        equipment_id = safe_int(target[2:])
-        target_type = 'equipment'
+    if _re.fullmatch(r'm_\d+', target):
+        machine_id = safe_int(target[2:]) or None
+        target_type = 'machine' if machine_id else 'custom'
+    elif _re.fullmatch(r'e_\d+', target):
+        equipment_id = safe_int(target[2:]) or None
+        target_type = 'equipment' if equipment_id else 'custom'
     elif target == 'custom':
-        # Use free-text input
         target_type = 'custom'
-        target_name = request.form.get('custom_target', '').strip() or 'Other'
+        target_name = (request.form.get('custom_target') or '').strip() or 'Other'
     else:
         target_type = 'custom'
         target_name = target
@@ -125,7 +131,7 @@ def maintenance_schedule_toggle(sched_id):
 @role_required('admin', 'technician')
 def maintenance_schedule_generate():
     """Generate MaintenancePlan entries from active schedules."""
-    months = safe_int(request.form.get('months'), 3)
+    months = max(1, min(safe_int(request.form.get('months'), 3) or 3, 24))
     schedules = MaintenanceSchedule.query.filter_by(is_active=True).all()
     if not schedules:
         flash(_('No active schedules'), 'error')
@@ -138,29 +144,30 @@ def maintenance_schedule_generate():
     debug_info = []
 
     try:
-        # Pre-fetch all existing plans in the date range for dedup
         existing_plans = MaintenancePlan.query.filter(
             MaintenancePlan.planned_start >= today,
             MaintenancePlan.planned_start <= end_date
         ).all()
         existing_set = set()
         for p in existing_plans:
-            existing_set.add((p.machine_id, str(p.planned_start)))
+            existing_set.add((p.machine_id, p.equipment_id, (p.title or '').strip().lower(), str(p.planned_start)))
 
         for sched in schedules:
             dates = _generate_schedule_dates(sched, today, end_date)
             debug_info.append(f'Sched {sched.id}: machine={sched.machine_id} title={sched.title} dates={len(dates)}')
+            t_low = (sched.title or '').strip().lower()
             for d in dates:
                 d = skip_weekend(d)
                 if d.weekday() >= 5:
                     continue
-                key = (sched.machine_id, str(d))
+                key = (sched.machine_id, sched.equipment_id, t_low, str(d))
                 if key in existing_set:
                     skipped += 1
                     continue
                 existing_set.add(key)
                 p = MaintenancePlan(
                     machine_id=sched.machine_id,
+                    equipment_id=sched.equipment_id,
                     title=sched.title,
                     description=sched.description or sched.title,
                     maintenance_type=sched.maintenance_type,
@@ -251,51 +258,23 @@ def _generate_schedule_dates(sched, start, end):
             except ValueError:
                 d = d.replace(year=year, month=month, day=28)
 
-    elif sched.recurrence == 'quarterly':
-        td = day if day is not None else stagger_monthly
-        td = min(td, 28)
-        try:
-            d = start.replace(day=td)
-        except ValueError:
-            d = start.replace(day=28)
+    elif sched.recurrence in ('quarterly', 'semiannual'):
+        step_m = 3 if sched.recurrence == 'quarterly' else 6
+        td = day if (day is not None and 1 <= day <= 28) else stagger_monthly
+        d = start.replace(day=td)
         if d < start:
-            d = d + timedelta(days=1)
+            nm = d.month + step_m
+            ny = d.year + (1 if nm > 12 else 0)
+            nm = ((nm - 1) % 12) + 1
+            d = d.replace(year=ny, month=nm, day=td)
         while d < end:
             dd = skip_weekend(d)
             if dd < end and dd.weekday() < 5:
                 dates.append(dd)
-            month = d.month + 3
-            year = d.year
-            while month > 12:
-                month -= 12
-                year += 1
-            try:
-                d = d.replace(year=year, month=month, day=td)
-            except ValueError:
-                d = d.replace(year=year, month=month, day=28)
-
-    elif sched.recurrence == 'semiannual':
-        td = day if day is not None else stagger_monthly
-        td = min(td, 28)
-        try:
-            d = start.replace(day=td)
-        except ValueError:
-            d = start.replace(day=28)
-        if d < start:
-            d = d + timedelta(days=1)
-        while d < end:
-            dd = skip_weekend(d)
-            if dd < end and dd.weekday() < 5:
-                dates.append(dd)
-            month = d.month + 6
-            year = d.year
-            while month > 12:
-                month -= 12
-                year += 1
-            try:
-                d = d.replace(year=year, month=month, day=td)
-            except ValueError:
-                d = d.replace(year=year, month=month, day=28)
+            nm = d.month + step_m
+            ny = d.year + (1 if nm > 12 else 0)
+            nm = ((nm - 1) % 12) + 1
+            d = d.replace(year=ny, month=nm, day=td)
 
     elif sched.recurrence == 'yearly':
         td = day if day is not None else stagger_monthly

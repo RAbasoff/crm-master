@@ -8,7 +8,7 @@ from flask_login import login_required, current_user
 from flask_babel import gettext as _
 
 from models import db, ToolWear, ToolWearActDocument, Notification, now_local
-from utils import (role_required, safe_commit, safe_int, check_tool_wear_notifications,
+from utils import (role_required, safe_commit, safe_date, safe_int, resolve_user_id, check_tool_wear_notifications,
                    user_has_section_access, log_system, save_uploaded_file, log_audit)
 
 bp = Blueprint('tool_wear', __name__)
@@ -27,30 +27,36 @@ def tool_wear_page():
             db.session.add(t)
         if not safe_commit():
             flash(_('Save failed'), 'error')
-            return redirect(request.referrer or '/')
+            return redirect(url_for('index'))
         tools = ToolWear.query.order_by(ToolWear.machine_name).all()
 
+    from types import SimpleNamespace
     today = now_local().date()
+    view_tools = []
     for t in tools:
-        cycle = t.cycle_days or 14
+        cycle = max(1, int(t.cycle_days or 14))
         if t.last_replaced:
             days = (today - t.last_replaced).days
-            t.wear_percent = min(100.0, round((days / cycle) * 100, 1))
+            wear = min(100.0, round((days / cycle) * 100, 1))
         else:
-            t.wear_percent = 100.0
+            wear = 100.0
+        view_tools.append(SimpleNamespace(
+            id=t.id, machine_name=t.machine_name, tool_name=t.tool_name,
+            cycle_days=cycle, last_replaced=t.last_replaced, notes=t.notes,
+            wear_percent=wear,
+        ))
 
-    # Не создаём уведомления при каждом открытии страницы — только показываем % износа
-    acts = ToolWearActDocument.query.order_by(ToolWearActDocument.uploaded_at.desc()).all()
-    return render_template('tool_wear.html', tools=tools, today=today, acts=acts)
+    acts = ToolWearActDocument.query.order_by(ToolWearActDocument.uploaded_at.desc()).limit(100).all()
+    return render_template('tool_wear.html', tools=view_tools, today=today, acts=acts)
 
 
 @bp.route('/tool-wear/add', methods=['POST'])
 @login_required
 @role_required('admin', 'director')
 def tool_wear_add():
-    machine_name = request.form.get('machine_name', '').strip()
-    tool_name = request.form.get('tool_name', '').strip() or 'Messen / Frees'
-    cycle_days = safe_int(request.form.get('cycle_days'), 14)
+    machine_name = (request.form.get('machine_name') or '').strip()
+    tool_name = (request.form.get('tool_name') or '').strip() or 'Messen / Frees'
+    cycle_days = max(1, safe_int(request.form.get('cycle_days'), 14) or 14)
     if machine_name:
         t = ToolWear(machine_name=machine_name, tool_name=tool_name, cycle_days=cycle_days,
                      last_replaced=now_local().date())
@@ -66,15 +72,17 @@ def tool_wear_add():
 @login_required
 @role_required('admin', 'director')
 def tool_wear_update(tool_id):
-    tool = ToolWear.query.get_or_404(tool_id)
-    tool.machine_name = request.form.get('machine_name', tool.machine_name).strip()
-    tool.tool_name = request.form.get('tool_name', tool.tool_name).strip()
-    tool.cycle_days = safe_int(request.form.get('cycle_days'), tool.cycle_days or 14)
+    tool = db.get_or_404(ToolWear, tool_id)
+    tool.machine_name = (request.form.get('machine_name') or tool.machine_name).strip()
+    tool.tool_name = (request.form.get('tool_name') or tool.tool_name).strip()
+    tool.cycle_days = max(1, safe_int(request.form.get('cycle_days'), tool.cycle_days or 14) or 14)
     date_str = request.form.get('last_replaced')
     if date_str:
-        tool.last_replaced = datetime.strptime(date_str, '%Y-%m-%d').date()
+        d = safe_date(date_str)
+        if d:
+            tool.last_replaced = d.date() if hasattr(d, 'date') else d
     tool.notes = request.form.get('notes', tool.notes)
-    tool.updated_by = current_user.id
+    tool.updated_by = resolve_user_id()
     if not safe_commit():
         flash(_('Save failed'), 'error')
         return redirect(url_for('tool_wear.tool_wear_page'))
@@ -86,7 +94,7 @@ def tool_wear_update(tool_id):
 @login_required
 @role_required('admin')
 def tool_wear_delete(tool_id):
-    tool = ToolWear.query.get_or_404(tool_id)
+    tool = db.get_or_404(ToolWear, tool_id)
     db.session.delete(tool)
     if not safe_commit():
         flash(_('Save failed'), 'error')
@@ -99,10 +107,10 @@ def tool_wear_delete(tool_id):
 @login_required
 @role_required('admin', 'director')
 def tool_wear_reset(tool_id):
-    tool = ToolWear.query.get_or_404(tool_id)
+    tool = db.get_or_404(ToolWear, tool_id)
     tool.wear_percent = 0
     tool.last_replaced = now_local().date()
-    tool.updated_by = current_user.id
+    tool.updated_by = resolve_user_id()
     if not safe_commit():
         flash(_('Save failed'), 'error')
         return redirect(url_for('tool_wear.tool_wear_page'))
@@ -163,7 +171,7 @@ def act_doc_add():
         filename=fn,
         description=(request.form.get('description') or '').strip(),
         received_date=(dt := safe_date(request.form.get('received_date'))) and dt.date() or None,
-        uploaded_by=current_user.id)
+        uploaded_by=resolve_user_id())
     db.session.add(d)
     if not safe_commit():
         flash(_('Save failed'), 'error')
@@ -178,11 +186,20 @@ def act_doc_add():
 @role_required('admin', 'director', 'technician')
 def act_doc_delete(doc_id):
     """Удалить акт заточки."""
-    d = ToolWearActDocument.query.get_or_404(doc_id)
+    import os as _os
+    from flask import current_app
+    d = db.get_or_404(ToolWearActDocument, doc_id)
+    did, fname = d.id, d.filename
     db.session.delete(d)
     if not safe_commit():
         flash(_('Save failed'), 'error')
     else:
-        log_audit('delete', 'tool_wear_act_doc', d.id, d.filename)
+        if fname:
+            up_dir = _os.path.realpath(current_app.config.get('UPLOAD_FOLDER', 'static/uploads'))
+            fp = _os.path.realpath(_os.path.join(up_dir, _os.path.basename(fname)))
+            if fp.startswith(up_dir) and _os.path.isfile(fp):
+                try: _os.remove(fp)
+                except OSError: pass
+        log_audit('delete', 'tool_wear_act_doc', did, fname)
         flash(_('Deleted'), 'success')
     return redirect(url_for('tool_wear.tool_wear_page'))

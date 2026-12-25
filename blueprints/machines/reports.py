@@ -26,27 +26,42 @@ def machines_report():
     machine_ids = request.args.getlist('machine_ids') or request.form.getlist('machine_ids')
     date_from = request.args.get('date_from') or request.form.get('date_from')
     date_to = request.args.get('date_to') or request.form.get('date_to')
-    if not date_from:
-        date_from = (now_local() - timedelta(days=30)).strftime('%Y-%m-%d')
-    if not date_to:
-        date_to = now_local().strftime('%Y-%m-%d')
-    d_from = datetime.strptime(date_from, '%Y-%m-%d')
-    d_to = datetime.strptime(date_to, '%Y-%m-%d') + timedelta(days=1)
-    if machine_ids:
-        machines = Machine.query.filter(Machine.id.in_([int(i) for i in machine_ids])).all()
+    from sqlalchemy.orm import joinedload, selectinload
+    from utils import safe_date
+    d_from_p = safe_date(date_from) if date_from else None
+    d_to_p = safe_date(date_to) if date_to else None
+    if d_from_p:
+        d_from = d_from_p if isinstance(d_from_p, datetime) else datetime.combine(d_from_p, datetime.min.time())
     else:
-        machines = Machine.query.all()
+        d_from = (now_local() - timedelta(days=30)).replace(hour=0, minute=0, second=0, microsecond=0)
+    if d_to_p:
+        d_to = d_to_p if isinstance(d_to_p, datetime) else datetime.combine(d_to_p, datetime.min.time())
+    else:
+        d_to = now_local().replace(hour=0, minute=0, second=0, microsecond=0)
+    d_to = d_to + timedelta(days=1)
+    date_from = d_from.strftime('%Y-%m-%d')
+    date_to = (d_to - timedelta(days=1)).strftime('%Y-%m-%d')
+
+    all_machines = Machine.query.options(
+        joinedload(Machine.section), joinedload(Machine.responsible_user), joinedload(Machine.responsible_person)
+    ).order_by(Machine.name).all()
+    id_ints = [safe_int(i) for i in machine_ids if safe_int(i)]
+    if id_ints:
+        machines = [m for m in all_machines if m.id in set(id_ints)]
+    else:
+        machines = all_machines
     machine_ids_list = [m.id for m in machines]
-    all_faults = FaultReport.query.filter(
-        FaultReport.machine_id.in_(machine_ids_list),
-        FaultReport.created_at >= d_from,
-        FaultReport.created_at < d_to
-    ).all()
-    all_maintenance = MaintenanceRecord.query.filter(
-        MaintenanceRecord.machine_id.in_(machine_ids_list),
-        MaintenanceRecord.date_performed >= d_from,
-        MaintenanceRecord.date_performed < d_to
-    ).all()
+    all_faults = (FaultReport.query
+                  .options(selectinload(FaultReport.work_report))
+                  .filter(FaultReport.machine_id.in_(machine_ids_list) if machine_ids_list else False,
+                          FaultReport.created_at >= d_from,
+                          FaultReport.created_at < d_to)
+                  .all()) if machine_ids_list else []
+    all_maintenance = (MaintenanceRecord.query
+                       .filter(MaintenanceRecord.machine_id.in_(machine_ids_list) if machine_ids_list else False,
+                               MaintenanceRecord.date_performed >= d_from,
+                               MaintenanceRecord.date_performed < d_to)
+                       .all()) if machine_ids_list else []
     faults_by_machine = {}
     for f in all_faults:
         faults_by_machine.setdefault(f.machine_id, []).append(f)
@@ -63,11 +78,11 @@ def machines_report():
             'faults_open': len([f for f in faults if f.status in ['open', 'accepted', 'in_progress']]),
             'faults_resolved': len([f for f in faults if f.status in ['resolved', 'closed']]),
             'maintenance_total': len(maintenance),
-            'maintenance_cost': sum(rec.cost for rec in maintenance),
+            'maintenance_cost': sum(float(rec.cost or 0) for rec in maintenance),
             'fault_cost': sum(sum(wr.time_spent_hours or 0 for wr in f.work_report) * 50 for f in faults if f.work_report)
         })
     return render_template('machines_report.html', report_data=report_data,
-                           date_from=date_from, date_to=date_to, all_machines=Machine.query.all(),
+                           date_from=date_from, date_to=date_to, all_machines=all_machines,
                            selected_machines=machine_ids)
 
 
@@ -101,12 +116,19 @@ MACHINE_EXPORT_ALL_FIELDS = ['name', 'machine_type', 'serial_number', 'manufactu
 @login_required
 @role_required('admin', 'director')
 def machines_export(format_type):
+    from sqlalchemy.orm import joinedload
     ids_raw = request.args.get('ids', '')
-    id_list = [safe_int(x) for x in ids_raw.split(',') if x.strip()]
+    id_list = [safe_int(x) for x in ids_raw.split(',') if safe_int(x)]
+    q = Machine.query.options(
+        joinedload(Machine.section),
+        joinedload(Machine.responsible_user),
+        joinedload(Machine.responsible_person),
+        joinedload(Machine.contractor_rel),
+    )
     if id_list:
-        machines = Machine.query.filter(Machine.id.in_(id_list)).order_by(Machine.id).all()
+        machines = q.filter(Machine.id.in_(id_list)).order_by(Machine.id).all()
     else:
-        machines = Machine.query.order_by(Machine.id).all()
+        machines = q.order_by(Machine.id).all()
 
     fields_raw = request.args.get('fields', '')
     field_keys = [f.strip() for f in fields_raw.split(',') if f.strip() in MACHINE_EXPORT_FIELDS] if fields_raw else MACHINE_EXPORT_ALL_FIELDS
@@ -329,13 +351,17 @@ def machine_qr(machine_id):
 
 @bp.route('/qr-labels')
 @login_required
+@role_required('admin', 'director', 'technician')
 def machines_qr_labels():
+    from sqlalchemy.orm import joinedload
+    from security import filter_machines_for_user
     ids = request.args.get('ids', '')
+    q = filter_machines_for_user(Machine.query.options(joinedload(Machine.section)))
     if ids:
-        item_ids = [safe_int(x) for x in ids.split(',') if x.strip()]
-        machines = Machine.query.filter(Machine.id.in_(item_ids)).all()
+        item_ids = [safe_int(x) for x in ids.split(',') if safe_int(x)]
+        machines = q.filter(Machine.id.in_(item_ids)).all() if item_ids else []
     else:
-        machines = Machine.query.order_by(Machine.name).all()
+        machines = q.order_by(Machine.name).all()
     return render_template('machines_qr_labels.html', machines=machines)
 
 

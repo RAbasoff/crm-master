@@ -85,13 +85,11 @@ document.querySelector('[name=target]').addEventListener('change', function() {
     if (this.value === 'custom') {
         inp.style.display = '';
         inp.required = true;
-        this.name = 'target_type_selector';
         inp.focus();
     } else {
         inp.style.display = 'none';
         inp.required = false;
         inp.value = '';
-        this.name = 'target';
     }
 });
 </script>
@@ -123,15 +121,11 @@ document.querySelector('[name=target]').addEventListener('change', function() {
             {% elif first.target_type == 'custom' %}📌
             {% else %}🔧{% endif %}
             {% if first.target_type == 'equipment' and first.equipment_id %}
-                {% set eq_name = none %}
-                {% for e in equipment_list %}{% if e.id == first.equipment_id %}{% set eq_name = e.name %}{% endif %}{% endfor %}
-                {{ eq_name or first.target_name or 'Equipment' }}
+                {{ (eq_map.get(first.equipment_id) if eq_map is defined else None) or first.target_name or 'Equipment' }}
             {% elif first.machine %}
                 {{ first.machine.name }}
             {% elif first.machine_id %}
-                {% set mname = none %}
-                {% for m in machines %}{% if m.id == first.machine_id %}{% set mname = m.name %}{% endif %}{% endfor %}
-                {{ mname or ('Machine #' ~ first.machine_id) }}
+                {{ (mach_map.get(first.machine_id) if mach_map is defined else None) or ('Machine #' ~ first.machine_id) }}
             {% else %}
                 {{ first.target_name or 'Unknown' }}
             {% endif %}
@@ -162,7 +156,7 @@ document.querySelector('[name=target]').addEventListener('change', function() {
                 {% else %}{{ s.recurrence }}{% endif %}
             </td>
             <td>
-                {% if s.preferred_dow is not none %}
+                {% if s.preferred_dow is not none and 0 <= s.preferred_dow <= 6 %}
                     {% set dows = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'] %}
                     {{ dows[s.preferred_dow] }}
                 {% endif %}

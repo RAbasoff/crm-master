@@ -8,7 +8,7 @@ from flask_login import login_required, current_user
 from flask_wtf.csrf import generate_csrf
 
 from models import db, OfflineMutation, now_local
-from utils import safe_commit
+from utils import safe_commit, safe_int, resolve_user_id
 
 bp = Blueprint('offline', __name__)
 
@@ -24,10 +24,11 @@ def offline_csrf():
 @login_required
 def offline_status():
     """Server-side view of replayed offline mutations (debug / support)."""
-    limit = min(int(request.args.get('limit', 20)), 100)
+    limit = max(1, min(safe_int(request.args.get('limit'), 20), 100))
+    uid = resolve_user_id()
     q = OfflineMutation.query
     if not current_user.has_role('admin', 'director'):
-        q = q.filter_by(user_id=current_user.id)
+        q = q.filter_by(user_id=uid if uid is not None else -1)
     rows = q.order_by(OfflineMutation.created_at.desc()).limit(limit).all()
     return jsonify({
         'items': [{
@@ -50,7 +51,8 @@ def remember_mutation(client_id, path, method, temp_number, title, status, resul
         if rec is None:
             rec = OfflineMutation(client_id=client_id, path=path[:300], method=method[:10])
             db.session.add(rec)
-        rec.user_id = user_id if user_id is not None else (current_user.id if current_user.is_authenticated else None)
+        uid = user_id if user_id is not None else (resolve_user_id() if current_user.is_authenticated else None)
+        rec.user_id = uid
         rec.temp_number = (temp_number or '')[:50] or None
         rec.title = (title or '')[:200] or None
         rec.status = status

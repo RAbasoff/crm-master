@@ -3,7 +3,7 @@ from flask import request, redirect, url_for, flash, render_template
 from flask_login import login_required
 from flask_babel import gettext as _
 
-from models import GasSystemComponent
+from models import db, GasSystemComponent
 from utils import role_required, log_audit, safe_commit, safe_date
 
 from . import bp
@@ -36,12 +36,8 @@ def component_new():
             status=request.form.get('status', 'ok'),
             notes=request.form.get('notes', '')
         )
-        if request.form.get('last_check'):
-            d = safe_date(request.form.get('last_check'))
-            c.last_check = d.date() if d else None
-        if request.form.get('next_check'):
-            d = safe_date(request.form.get('next_check'))
-            c.next_check = d.date() if d else None
+        c.last_check = (d.date() if hasattr(d, 'date') else d) if request.form.get('last_check') and (d := safe_date(request.form.get('last_check'))) else None
+        c.next_check = (d.date() if hasattr(d, 'date') else d) if request.form.get('next_check') and (d := safe_date(request.form.get('next_check'))) else None
         db.session.add(c)
         if not safe_commit():
             flash(_('Save failed. Please try again.'), 'error')
@@ -64,12 +60,8 @@ def component_edit(comp_id):
         c.name = request.form['name']
         c.status = request.form.get('status', c.status)
         c.notes = request.form.get('notes', '')
-        if request.form.get('last_check'):
-            d = safe_date(request.form.get('last_check'))
-            c.last_check = d.date() if d else None
-        if request.form.get('next_check'):
-            d = safe_date(request.form.get('next_check'))
-            c.next_check = d.date() if d else None
+        c.last_check = (d.date() if hasattr(d, 'date') else d) if request.form.get('last_check') and (d := safe_date(request.form.get('last_check'))) else None
+        c.next_check = (d.date() if hasattr(d, 'date') else d) if request.form.get('next_check') and (d := safe_date(request.form.get('next_check'))) else None
         if not safe_commit():
             flash(_('Save failed. Please try again.'), 'error')
             return redirect(url_for('gas.component_edit', comp_id=comp_id))

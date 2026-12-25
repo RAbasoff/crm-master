@@ -114,9 +114,11 @@ def _workers_for_user(workers, user=None):
                 break
     return ' / '.join(me + names)
 
-app.config['TEMPLATES_AUTO_RELOAD'] = True
-app.config['SEND_FILE_MAX_AGE_DEFAULT'] = 0
+_IS_PROD = (os.environ.get('FLASK_ENV') == 'production' and os.environ.get('FLASK_DEBUG') != '1')
+app.config['TEMPLATES_AUTO_RELOAD'] = not _IS_PROD
+app.config['SEND_FILE_MAX_AGE_DEFAULT'] = 31536000  # 1 год кэш статики (версионируем через ?v=)
 app.config.from_object(Config)
+APP_VERSION_STR = getattr(__import__('config'), 'APP_VERSION', '2.20.12.01')
 app.config['WTF_CSRF_TIME_LIMIT'] = 60 * 60 * 24 * 7  # 7 days (was: unlimited)
 app.config['WTF_CSRF_SSL_STRICT'] = False  # allow CSRF across HTTP/HTTPS (PythonAnywhere proxy)
 app.config['MAX_CONTENT_LENGTH'] = 64 * 1024 * 1024  # 64MB — акты с фото
@@ -210,8 +212,6 @@ from blueprints.offline import bp as offline_bp, remember_mutation, find_mutatio
 app.register_blueprint(offline_bp)
 from blueprints.push import bp as push_api_bp
 app.register_blueprint(push_api_bp)
-from blueprints.calls import bp as calls_bp
-app.register_blueprint(calls_bp)
 
 csrf = CSRFProtect(app)
 try:
@@ -220,7 +220,7 @@ except Exception:
     pass
 db.init_app(app)
 
-# SQLite concurrency: enable WAL mode + busy_timeout on every new connection
+# SQLite concurrency & speed PRAGMAs on every new connection (journal_mode set once in ensure_perf)
 from sqlalchemy import event, text
 from sqlalchemy.pool import Pool
 
@@ -230,10 +230,10 @@ def _set_sqlite_pragma(dbapi_conn, connection_record):
     if isinstance(dbapi_conn, sqlite3.Connection):
         try:
             cursor = dbapi_conn.cursor()
-            cursor.execute("PRAGMA foreign_keys=ON")  # контроль ссылочной целостности
-            cursor.execute("PRAGMA journal_mode=DELETE")
+            cursor.execute("PRAGMA foreign_keys=ON")
             cursor.execute("PRAGMA busy_timeout=30000")
             cursor.execute("PRAGMA synchronous=NORMAL")
+            cursor.execute("PRAGMA temp_store=MEMORY")
             cursor.execute("PRAGMA cache_size=-64000")  # 64MB cache
             cursor.close()
         except Exception:
@@ -259,11 +259,14 @@ try:
 except ImportError:
     cache = None
 
-# Flask-Migrate — safe DB migrations (optional)
-try:
-    from flask_migrate import Migrate
-    migrate = Migrate(app, db)
-except ImportError:
+# Flask-Migrate — optional (off by default: importing Alembic costs ~2s per worker boot)
+if os.environ.get('USE_FLASK_MIGRATE') == '1':
+    try:
+        from flask_migrate import Migrate
+        migrate = Migrate(app, db)
+    except ImportError:
+        migrate = None
+else:
     migrate = None
 
 # ============================================================
@@ -271,20 +274,12 @@ except ImportError:
 # ============================================================
 
 def backup_database(force=False, suffix=''):
-    """Daily DB backup with 30-day rotation.
+    """Daily DB backup with 30-day rotation using SQLite online backup API (safe under writes/WAL).
 
-    Skips the copy when today's backup already exists unless force=True
-    (startup is cheap; login/settings can force a fresh snapshot).
+    Skips the copy when today's backup already exists unless force=True.
     suffix — метка времени в имени (напр. '_1230' для дневного бэкапа).
     """
-    import shutil
-    # Ежедневная синхронизация времени программы с часами сервера
-    try:
-        from models import sync_app_time
-        sync_app_time()
-    except Exception as _t_err:
-        print(f'TIME SYNC skip: {_t_err}')
-    os.environ['APP_TIMEZONE'] = 'Europe/Brussels'
+    import shutil, sqlite3
     db_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'instance', 'werkplaats.db')
     backup_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'backups')
     os.makedirs(backup_dir, exist_ok=True)
@@ -294,10 +289,36 @@ def backup_database(force=False, suffix=''):
         return None
     if not force and os.path.exists(backup_path):
         return backup_path
-    shutil.copy2(db_path, backup_path)
+    try:
+        from models import sync_app_time
+        sync_app_time(log_to_db=False)
+    except Exception as _t_err:
+        print(f'TIME SYNC skip: {_t_err}')
+    os.environ['APP_TIMEZONE'] = 'Europe/Brussels'
+    # Онлайн-бэкап SQLite (безопасен при активных записях и WAL)
+    tmp_backup = backup_path + '.tmp'
+    try:
+        src = sqlite3.connect(db_path, timeout=30)
+        dst = sqlite3.connect(tmp_backup, timeout=30)
+        try:
+            src.backup(dst)
+        finally:
+            dst.close()
+            src.close()
+        os.replace(tmp_backup, backup_path)
+    except Exception:
+        try:
+            if os.path.exists(tmp_backup):
+                os.remove(tmp_backup)
+        except Exception:
+            pass
+        shutil.copy2(db_path, backup_path)
     backups = sorted([f for f in os.listdir(backup_dir) if f.endswith('.db')])
     for old in backups[:-30]:
-        os.remove(os.path.join(backup_dir, old))
+        try:
+            os.remove(os.path.join(backup_dir, old))
+        except Exception:
+            pass
     print(f"BACKUP: created {backup_path}")
     return backup_path
 
@@ -565,17 +586,14 @@ def send_email(to_email, subject, body):
     return False
 
 # Auto-create database tables and seed data on import (for WSGI deployment)
+_SCHEMA_BOOT_VER = '2026-12-25-perf-v3'
 with app.app_context():
-    # Раньше -wal/-shm удалялись («causes crashes on PA») — теперь их и не
-    # должно быть: журнал TRUNCATE (см. schema.ensure_perf), не WAL.
-    import sqlite3 as _diag_sqlite3
-    _db_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'instance', 'werkplaats.db')
-    # Compact startup diagnostic (no per-table row counts — those ran on every import)
     import sqlite3 as _diag_sqlite3
     _diag_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'instance', 'werkplaats.db')
+    _ntables = 0
     if os.path.exists(_diag_path):
         try:
-            _dc = _diag_sqlite3.connect(_diag_path)
+            _dc = _diag_sqlite3.connect(_diag_path, timeout=30)
             _dcur = _dc.cursor()
             _dcur.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='table'")
             _ntables = _dcur.fetchone()[0]
@@ -586,43 +604,70 @@ with app.app_context():
     else:
         print("STARTUP: db missing — will create empty")
 
-    # Daily backup only when today's snapshot is absent (skip if already taken)
-    backup_database()
+    # Fast-path: check if schema & backfills already applied for this version
+    _schema_already_done = False
+    if _ntables > 10:
+        try:
+            from models import AppSetting as _AS
+            _stamp = db.session.get(_AS, '_schema_boot_ver')
+            if _stamp and _stamp.value == _SCHEMA_BOOT_VER:
+                _schema_already_done = True
+        except Exception:
+            _schema_already_done = False
 
-    db.create_all()
-    run_migrations()
-    run_data_migrations()
-    try:
-        from schema import ensure_floor_users, ensure_plan_windows, ensure_head_of_ts, ensure_perf, ensure_mechanic_schedules
-        ensure_perf()
-        ensure_floor_users()
+    if not _schema_already_done:
+        backup_database()
+        db.create_all()
+        run_migrations()
+        run_data_migrations()
         try:
-            ensure_mechanic_schedules()
-        except Exception as _ms_err:
-            print(f'ensure_mechanic_schedules skip: {_ms_err}')
+            from schema import ensure_floor_users, ensure_plan_windows, ensure_head_of_ts, ensure_perf, ensure_mechanic_schedules
+            ensure_perf()
+            ensure_floor_users()
+            try:
+                ensure_mechanic_schedules()
+            except Exception as _ms_err:
+                print(f'ensure_mechanic_schedules skip: {_ms_err}')
+            try:
+                from models import ensure_fault_serials as _efsn
+                _cnt = _efsn()
+                if _cnt:
+                    print("FAULT SERIALS: backfilled", _cnt)
+            except Exception as _e:
+                print("FAULT SERIALS: skip", _e)
+            try:
+                from schema import ensure_mule_numbering
+                ensure_mule_numbering()
+            except Exception as _e:
+                print("MULE NUMBERING: skip", _e)
+            try:
+                from schema import ensure_mule_registry
+                ensure_mule_registry()
+            except Exception as _e:
+                print("MULE REGISTRY: skip", _e)
+            ensure_plan_windows()
+            ensure_head_of_ts()
+        except Exception as _fu_err:
+            print(f'ensure_floor_users skip: {_fu_err}')
         try:
-            from models import ensure_fault_serials as _efsn
-            _cnt = _efsn()
-            if _cnt:
-                print("FAULT SERIALS: backfilled", _cnt)
-        except Exception as _e:
-            print("FAULT SERIALS: skip", _e)
+            from models import AppSetting as _AS, db as _db
+            _rec = _db.session.get(_AS, '_schema_boot_ver')
+            if _rec:
+                _rec.value = _SCHEMA_BOOT_VER
+            else:
+                _db.session.add(_AS(key='_schema_boot_ver', value=_SCHEMA_BOOT_VER))
+            _db.session.commit()
+        except Exception:
+            db.session.rollback()
+    else:
+        # Бесшумно убеждаемся в наличии индексов и оптимальном journal_mode (идемпотентно, быстро)
         try:
-            from schema import ensure_mule_numbering
-            ensure_mule_numbering()
-        except Exception as _e:
-            print("MULE NUMBERING: skip", _e)
-        try:
-            from schema import ensure_mule_registry
-            ensure_mule_registry()
-        except Exception as _e:
-            print("MULE REGISTRY: skip", _e)
-        ensure_plan_windows()
-        ensure_head_of_ts()
-    except Exception as _fu_err:
-        print(f'ensure_floor_users skip: {_fu_err}')
-    # ── Здоровье push: библиотека pywebpush ОБЯЗАНА быть установлена,
-    # иначе уведомления молча не доходят до телефонов (2026-11-04).
+            from schema import ensure_perf
+            ensure_perf()
+        except Exception:
+            pass
+
+    # ── Здоровье push: библиотека pywebpush ОБЯЗАНА быть установлена ──
     try:
         import logging as _pl
         _plog = _pl.getLogger('push.health')
@@ -632,17 +677,11 @@ with app.app_context():
         _plog = __import__('logging').getLogger('push.health')
         _plog.error("PUSH LIB: MISSING — pushmeldingen werken niet! Probeer bij te installeren (--user)...")
         try:
-            # В фоне: установка НЕ должна блокировать старт — иначе воркеры висят (504)
-            import subprocess as _sp, sys as _s, threading as _th, os as _os
-
-            def _pip_python():
-                # под uWSGI sys.executable = /usr/local/bin/uwsgi — нужен настоящий python
-                return _real_python_exe()
+            import subprocess as _sp, threading as _th
 
             def _bg_install():
                 try:
-                    _py = _pip_python()
-                    # без --user: в venv (--user там запрещён) ставим прямо в venv
+                    _py = _real_python_exe()
                     _r = _sp.run([_py, '-m', 'pip', 'install', 'pywebpush'],
                                  capture_output=True, text=True, timeout=300)
                     if _r.returncode != 0:
@@ -650,15 +689,13 @@ with app.app_context():
                                      capture_output=True, text=True, timeout=300)
                     if _r.returncode == 0:
                         _plog.warning("PUSH LIB: background install finished (%s), reload to activate", _py)
-                    else:
-                        _plog.error("PUSH LIB: background install FAILED rc=%s: %s",
-                                    _r.returncode, (_r.stderr or _r.stdout or '')[-300:])
                 except Exception as _e2:
                     _plog.error("PUSH LIB: background install failed: %s", _e2)
             _th.Thread(target=_bg_install, daemon=True).start()
         except Exception as _pe:
             _plog.error("PUSH LIB: AUTO-INSTALL FAILED — installeer handmatig: pip install pywebpush | %s", _pe)
-    # ── Контроль конфигурации уведомлений («бетон»: сбои видны сразу) ──
+
+    # ── Контроль конфигурации уведомлений + фоновая проверка ──
     try:
         from models import User, PushSubscription
         import logging as _nl
@@ -671,7 +708,6 @@ with app.app_context():
                           _u.username, _u.role)
         _sub_n = PushSubscription.query.count()
         _nlog.warning("NOTIFY CFG: push subscriptions = %s", _sub_n)
-        # Ежедневная самопроверка отправки уведомлений (фоновый цикл)
         try:
             from notify import start_daily_check
             start_daily_check()
@@ -679,31 +715,30 @@ with app.app_context():
             _nlog.warning("NOTIFY DAILY CHECK: start failed: %s", _dce)
     except Exception as _ne:
         print("NOTIFY CFG: check skipped", _ne)
-    # ── Анонс обновления: новая версия -> оповещение всем (колокольчик + push/тост) ──
-    # В ФОНЕ и с задержкой: push при импорте приложения шёл в момент fork uWSGI-воркеров
-    # и оставлял их зависшими (2026-11-26 14:24 — сайт молчал ~10 минут).
+
+    # ── Анонс обновления: в фоне с задержкой ──
     def _announce_job():
         import time as _t
-        _t.sleep(20)
+        _t.sleep(25)
         from app import app as _a
         with _a.app_context():
             try:
                 from models import AppSetting, User
-                from logs import create_notifications, _user_language
+                from logs import create_notifications
                 import json as _json
-                _ver = __import__('config').APP_VERSION
+                _ver = APP_VERSION_STR
                 _ann = db.session.get(AppSetting, 'announced_version')
                 if _ann is None or _ann.value != _ver:
                     _wn = {}
                     try:
-                        _wn = _json.load(open(os.path.join(
+                        with open(os.path.join(
                             os.path.dirname(os.path.abspath(__file__)), 'static', 'whats_new.json'),
-                            encoding='utf-8'))
+                            encoding='utf-8') as _wf:
+                            _wn = _json.load(_wf)
                     except Exception:
                         pass
                     _notes = _wn.get(_ver, {})
                     rows = []
-                    # Анонс обновлений: ТОЛЬКО нидерландский. Русский — только admin.
                     for _u in User.query.filter(User.is_active_user == True).all():
                         _is_admin = (_u.username or '').lower() == 'admin' or (_u.role or '') == 'admin'
                         _pref = (_u.preferred_language or '').lower()
@@ -724,7 +759,6 @@ with app.app_context():
                     _ann.value = _ver
                     from schema import safe_commit as _sc
                     _sc()
-                    print("UPDATE ANNOUNCE:", _ver, "->", len(rows), "users")
             except Exception as _ae:
                 print("UPDATE ANNOUNCE: skip", _ae)
     try:
@@ -732,54 +766,24 @@ with app.app_context():
         _th.Thread(target=_announce_job, daemon=True).start()
     except Exception:
         pass
-    try:
-        from models import sync_app_time
-        sync_app_time()
-    except Exception as _t_err:
-        print(f'TIME SYNC skip: {_t_err}')
-    os.environ['APP_TIMEZONE'] = 'Europe/Brussels'
+    if not os.environ.get('APP_TIMEZONE'):
+        os.environ['APP_TIMEZONE'] = 'Europe/Brussels'
     try:
         from utils import _migrations_already_applied, _stamp_migrations_applied
         if not _migrations_already_applied():
             _stamp_migrations_applied()
     except Exception as _st_err:
         print(f'schema stamp skip: {_st_err}')
-    # PDF export needs fpdf2 (often missing on PA) — install once at startup
+    # Ленивая инициализация fpdf2 (импорт fontTools занимал ~5с на каждом старте!)
     try:
-        ensure_fpdf()
-        print(f"APP STARTUP: fpdf2 OK, font={find_pdf_font()!r}")
-    except Exception as _fpdf_err:
-        print(f"APP STARTUP: fpdf2 unavailable: {_fpdf_err}")
-    # Auto-fix admin role (role-switcher corruption) — triple safety
-    _admin = User.query.filter_by(username='admin').first()
-    if _admin:
-        _old_role = _admin.role
-        if _old_role != 'admin':
-            _admin.role = 'admin'
-            if not safe_commit():
-                print('WARNING: safe_commit failed in startup')
-            print(f"APP STARTUP: Fixed admin role from '{_old_role}' to 'admin'")
-        # Also force via raw attribute for this request
-        _admin.role = 'admin'
-    # Also fix via raw SQL as fallback
-    try:
-        import sqlite3 as _sqlite3
-        _db_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'instance', 'werkplaats.db')
-        if os.path.exists(_db_path):
-            _conn = _sqlite3.connect(_db_path)
-            _cur = _conn.cursor()
-            _cur.execute("SELECT id, role FROM user WHERE username='admin'")
-            _row = _cur.fetchone()
-            if _row:
-                print(f"STARTUP DEBUG: admin id={_row[0]} role={_row[1]}")
-            if _row and _row[1] != 'admin':
-                _cur.execute("UPDATE user SET role='admin' WHERE username='admin'")
-                _conn.commit()
-                print(f"SQL FIX: admin role fixed from '{_row[1]}' to 'admin'")
-            _conn.close()
-    except Exception as _e:
-        print(f"SQL fix skipped: {_e}")
-    # Ensure admin account is healthy: role/active flags only — do NOT reset password here
+        import fpdf  # noqa: F401
+    except ImportError:
+        _vfp = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'vendor_fpdf')
+        if os.path.isdir(_vfp):
+            import sys as _sys
+            if _vfp not in _sys.path:
+                _sys.path.insert(0, _vfp)
+    # Ensure admin account is healthy (один запрос)
     _admin_user = User.query.filter_by(username='admin').first()
     if _admin_user:
         _needs_update = False
@@ -789,39 +793,14 @@ with app.app_context():
             if _force:
                 _admin_user.force_change_password = True
             _needs_update = True
-            print("STARTUP: admin password set (was empty)")
         if not _admin_user.is_active_user:
             _admin_user.is_active_user = True
             _needs_update = True
-            print("STARTUP: admin is_active_user fixed to True")
         if _admin_user.role != 'admin':
             _admin_user.role = 'admin'
             _needs_update = True
-            print("STARTUP: admin role fixed to 'admin'")
-        # force_change_password НЕ сбрасываем при старте: раньше флаг
-        # «сменить пароль при следующем входе» обнулялся при каждом
-        # перезапуске (их на PA много), и временные пароли оставались навсегда.
-        if _admin_user.login_count and _admin_user.login_count > 0:
-            _admin_user.login_count = 0
-            _needs_update = True
         if _needs_update:
-            if not safe_commit():
-                print('WARNING: safe_commit failed in startup')
-    # Снимаем флаг принудительной смены пароля у всех —
-    # смена только по желанию пользователя (или при выдаче временного пароля).
-    try:
-        _cleared = User.query.filter(User.force_change_password == True).update(
-            {'force_change_password': False}, synchronize_session=False)
-        _cleared += Verantwoordelijke.query.filter(
-            Verantwoordelijke.force_change_password == True).update(
-            {'force_change_password': False}, synchronize_session=False)
-        if _cleared:
-            if not safe_commit():
-                print('WARNING: safe_commit failed clearing force_change_password')
-            print(f"STARTUP: cleared force_change_password for {_cleared} account(s)")
-    except Exception as _e:
-        db.session.rollback()
-        print(f"STARTUP: force_change clear skipped: {_e}")
+            safe_commit()
     if User.query.count() == 0:
         admin = User(username='admin', display_name='Administrator', role='admin')
         _apw, _aforce = _bootstrap_password('BOOTSTRAP_ADMIN_PW')
@@ -834,10 +813,8 @@ with app.app_context():
         if _dforce:
             director.force_change_password = True
         db.session.add_all([admin, director])
-        if not safe_commit():
-            print('WARNING: safe_commit failed in startup')
-    # Ensure director exists (create if missing)
-    if not User.query.filter_by(username='director').first():
+        safe_commit()
+    elif not User.query.filter_by(username='director').first():
         d = User(username='director', display_name='Director', role='director')
         _dpw, _dforce = _bootstrap_password('BOOTSTRAP_DIRECTOR_PW')
         d.set_password(_dpw, save_plain=False)
@@ -845,17 +822,7 @@ with app.app_context():
             d.force_change_password = True
         d.is_active_user = True
         db.session.add(d)
-        if not safe_commit():
-            print('WARNING: safe_commit failed in startup')
-        print("STARTUP: created missing user 'director'")
-    # Remove fake test users (Sergei Petrov, Jan de Vries)
-    for _fake in ('tech', 'user'):
-        _fu = User.query.filter_by(username=_fake).first()
-        if _fu:
-            db.session.delete(_fu)
-            if not safe_commit():
-                print('WARNING: safe_commit failed in startup')
-            print(f"STARTUP: removed fake test user '{_fake}'")
+        safe_commit()
 
 def _safe_next(url):
     """Безопасный redirect-после-входа: только внутренние пути.
@@ -926,6 +893,10 @@ def license_page():
         ok, info = parse_license(key)
         if ok:
             save_license(key)
+            global _license_cache
+            _license_cache['at'] = 0.0
+            _license_cache['ok'] = True
+            _license_cache['info'] = info
             payload = info
             ok_msg = _('License activated')
         else:
@@ -941,15 +912,12 @@ def license_page():
 
 
 _BG_RUNNING = {}
+_BG_LAST_CHECK = {'at': 0.0}
+_BG_CHECK_INTERVAL = 60.0  # проверять фоновые задачи не чаще раза в 60 сек
 
 
 def _bg_job(fn, name):
-    """Запустить фоновую задачу в отдельном потоке, по одному экземпляру за раз.
-
-    Используется из before_request: обслуживание (бэкап, очистка, напоминания)
-    не должно задерживать HTTP-ответ. Повторный вызов, пока предыдущий ещё
-    работает, просто пропускается.
-    """
+    """Запустить фоновую задачу в отдельном потоке, по одному экземпляру за раз."""
     import threading
 
     def _run():
@@ -972,43 +940,50 @@ def _bg_job(fn, name):
 @app.before_request
 def before_request():
     g._req_start = time.time()
-    # Фоновые обслуживания НЕ должны тормозить запрос: раньше бэкап (копия
-    # всей БД), автоочистка (DELETE + VACUUM) и напоминания планирования
-    # выполнялись СИНХРОННО в before_request — тот запрос, на который они
-    # попали, мог висеть секунды. Теперь — в фоновый поток, по одному
-    # экземпляру каждой задачи за раз.
-    _bg_job(maybe_evening_backup, 'evening_backup')
-    try:
-        from maintenance_jobs import maybe_auto_cleanup
-    except Exception:
-        maybe_auto_cleanup = None
-    if maybe_auto_cleanup:
-        _bg_job(maybe_auto_cleanup, 'auto_cleanup')
-    try:
-        from maintenance_jobs import maybe_planning_reminders
-    except Exception:
-        maybe_planning_reminders = None
-    if maybe_planning_reminders:
-        _bg_job(maybe_planning_reminders, 'planning_reminders')
-    # Лицензия: без ключа — только /license, /static (проверка кешируется —
-    # раньше файл читался и парсился на КАЖДОМ запросе)
-    if request.endpoint not in ('license_page', 'static') and not (request.path or '').startswith('/static'):
+    # Статика, favicon и sw.js — мгновенный выход без лишней работы
+    path = request.path or ''
+    if request.endpoint in ('static', 'favicon', 'service_worker_js') or path.startswith('/static'):
+        return None
+
+    # Фоновые обслуживания — только не чаще раза в 60с (а НЕ 3 потока на каждый HTTP-запрос!)
+    now_ts = time.time()
+    if now_ts - _BG_LAST_CHECK['at'] >= _BG_CHECK_INTERVAL:
+        _BG_LAST_CHECK['at'] = now_ts
+        cur_hr = now_local().hour
+        if cur_hr in (0, 12, 13, 23):
+            _bg_job(maybe_evening_backup, 'evening_backup')
+        if cur_hr == 3:
+            try:
+                from maintenance_jobs import maybe_auto_cleanup
+                _bg_job(maybe_auto_cleanup, 'auto_cleanup')
+            except Exception:
+                pass
+        if cur_hr == 7:
+            try:
+                from maintenance_jobs import maybe_planning_reminders
+                _bg_job(maybe_planning_reminders, 'planning_reminders')
+            except Exception:
+                pass
+
+    # Лицензия: без ключа — только /license, /static (проверка кешируется на 60с)
+    if request.endpoint not in ('license_page', 'static') and not path.startswith('/static'):
         global _license_cache
-        import time as _lt
-        if _lt.time() - _license_cache['at'] > 60:
+        if now_ts - _license_cache['at'] > 60:
             from license import load_license, parse_license
             _license_cache['ok'], _license_cache['info'] = parse_license(load_license())
-            _license_cache['at'] = _lt.time()
+            _license_cache['at'] = now_ts
         if not _license_cache['ok']:
             return redirect(url_for('license_page'))
     if 'lang' not in session:
         session['lang'] = 'nl'
     g.lang = 'nl'
-    # Язык интерфейса — только нидерландский; переключателя больше нет
     g.LANGUAGES = LANGUAGES
 
+    if not current_user.is_authenticated:
+        return None
+
     # Auto-fix admin role (role-switcher corruption)
-    if current_user.is_authenticated and current_user.username == 'admin' and current_user.role != 'admin':
+    if getattr(current_user, 'username', None) == 'admin' and getattr(current_user, 'role', None) != 'admin':
         current_user.role = 'admin'
         try:
             User.query.filter_by(username='admin').update({'role': 'admin'})
@@ -1016,52 +991,49 @@ def before_request():
                 print('WARNING: safe_commit failed in startup')
         except Exception:
             db.session.rollback()
-    
-    # Force password change after 2 logins
-    if current_user.is_authenticated and getattr(current_user, 'force_change_password', False):
-        allowed = ('change_password', 'logout', 'static', 'set_language')
+
+    # Force password change
+    if getattr(current_user, 'force_change_password', False):
+        allowed = ('change_password', 'logout', 'static', 'set_language', 'license_page', 'favicon', 'service_worker_js')
         if request.endpoint and request.endpoint not in allowed:
             return redirect(url_for('change_password'))
 
-    # Права механика: без «Аналитики» и «Системы»
-    if current_user.is_authenticated:
-        denied = enforce_mechanic_access()
-        if denied is not None:
-            return denied
-        denied = enforce_floor_access()
-        if denied is not None:
-            return denied
-        denied = enforce_planner_access()
-        if denied is not None:
-            return denied
-        denied = enforce_architect_access()
-        if denied is not None:
-            return denied
-        # Сверка времени с сервером: 03:00 и каждые 6 часов (Europe/Brussels, DST авто)
-        try:
-            from models import time_needs_sync, sync_app_time
-            if time_needs_sync():
-                sync_app_time()
-        except Exception:
-            pass
+    # Права по ролям
+    denied = enforce_mechanic_access()
+    if denied is not None:
+        return denied
+    denied = enforce_floor_access()
+    if denied is not None:
+        return denied
+    denied = enforce_planner_access()
+    if denied is not None:
+        return denied
+    denied = enforce_architect_access()
+    if denied is not None:
+        return denied
+
+    # Сверка времени с сервером (раз в 6ч, не блокирует)
+    try:
+        from models import time_needs_sync, sync_app_time
+        if time_needs_sync():
+            sync_app_time(log_to_db=False)
+    except Exception:
+        pass
 
     # Доступ механиков только в рабочие часы по графику
-    # (не действует, если администратор смотрит от имени пользователя)
-    if current_user.is_authenticated and not session.get('impersonate_admin_id') and user_schedule_restricted(current_user):
+    if not session.get('impersonate_admin_id') and user_schedule_restricted(current_user):
         allowed = ('login', 'logout', 'static', 'set_language', 'change_password', 'work_hours_block', 'switch_back', 'switch_user')
         endpoint = request.endpoint or ''
-        # Заявки на неисправность и звонки доступны ВСЕГДА (24/7)
-        if not (endpoint in allowed or endpoint.startswith('static') or endpoint.startswith('faults.') or endpoint.startswith('mobile.') or endpoint.startswith('calls.')):
+        # Заявки на неисправность доступны ВСЕГДА (24/7)
+        if not (endpoint in allowed or endpoint.startswith('static') or endpoint.startswith('faults.') or endpoint.startswith('mobile.')):
             if not is_user_at_work(current_user):
                 return redirect(url_for('work_hours_block'))
 
     # Авто-выход после 10 минут бездействия (механики)
-    if current_user.is_authenticated and not session.get('impersonate_admin_id') and user_schedule_restricted(current_user):
+    if not session.get('impersonate_admin_id') and user_schedule_restricted(current_user):
         allowed = ('login', 'logout', 'static', 'set_language', 'change_password', 'work_hours_block', 'switch_back', 'switch_user')
         endpoint = request.endpoint or ''
         if endpoint not in allowed and not endpoint.startswith('static'):
-            import time as _time
-            now_ts = _time.time()
             last = session.get('last_activity')
             if last is not None and (now_ts - last) > 600:
                 session.clear()
@@ -1069,13 +1041,13 @@ def before_request():
                 return redirect(url_for('login'))
             session['last_activity'] = now_ts
 
-    # Offline queue idempotency: a replayed mutation with a known client_id
-    # must not create a second document.
+    # Offline queue idempotency — ТОЛЬКО для авторизованных и с проверкой владельца
     if request.method == 'POST':
         client_id = request.headers.get('X-Offline-Client-Id') or (request.form.get('_offline_client_id') if request.form else None)
         if client_id and len(client_id) <= 64:
             existing = find_mutation(client_id)
-            if existing and existing.result_json:
+            uid = resolve_user_id()
+            if existing and existing.result_json and (existing.user_id is None or existing.user_id == uid):
                 try:
                     payload = json.loads(existing.result_json)
                     payload['duplicate'] = True
@@ -1085,25 +1057,29 @@ def before_request():
 
 # ── Подробный журнал активности (кто онлайн, что смотрит) ─────────
 _SKIP_LOG_PATHS = (
-    '/notifications/unread', '/api/tool-wear/warnings', '/api/maintenance/reminders',
-    '/api/push/', '/calls/api/', '/static/', '/favicon',
+    '/notifications/unread', '/notifications/recent',
+    '/api/tool-wear/warnings', '/api/maintenance/reminders',
+    '/api/maintenance/today', '/api/mule/reminders',
+    '/api/push/', '/chat/api/', '/static/', '/favicon', '/sw.js',
 )
 
 
 @app.after_request
 def no_cache_html(response):
-    """HTML и API звонков не кешировать — иначе браузер показывает старую версию или пропускает вызовы."""
+    """HTML не кешировать — иначе браузер показывает старую версию. + Security headers."""
     ct = response.headers.get('Content-Type') or ''
-    path = request.path or ''
-    if 'text/html' in ct or path.startswith('/calls/api/'):
+    if 'text/html' in ct:
         response.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, max-age=0'
         response.headers['Pragma'] = 'no-cache'
+    response.headers.setdefault('X-Content-Type-Options', 'nosniff')
+    response.headers.setdefault('X-Frame-Options', 'SAMEORIGIN')
+    response.headers.setdefault('Referrer-Policy', 'same-origin')
     return response
 
 
 @app.after_request
 def log_request_activity(response):
-    """Пишем переходы и действия пользователей (без служебного шума)."""
+    """Пишем переходы и действия пользователей (без служебного шума, в фоне)."""
     try:
         if not current_user.is_authenticated:
             return response
@@ -1113,7 +1089,6 @@ def log_request_activity(response):
         if request.endpoint in (None, 'static'):
             return response
         method = request.method
-        # GET — только HTML-страницы; POST/PUT/DELETE — все действия
         is_page = method == 'GET' and 'text/html' in (response.headers.get('Content-Type') or '')
         is_write = method in ('POST', 'PUT', 'PATCH', 'DELETE')
         if not (is_page or is_write):
@@ -1138,38 +1113,42 @@ def log_request_activity(response):
 _reminder_cache = {'at': 0.0, 'val': 0}
 _users_cache = {'at': 0.0, 'val': []}
 _license_cache = {'at': 0.0, 'ok': True, 'info': None}
-_users_list_cache = {'at': 0.0, 'val': []}
 
 
 @app.context_processor
 def inject_section_access():
-    """Make user_has_section_access available in all templates"""
+    """Make user_has_section_access available in all templates (cached per request)."""
+    _req_sec_cache = {}
+
     def has_access(section_key, action='view'):
         if not current_user.is_authenticated:
             return False
-        # Цеховые ответственные: только SToringen / TWO / Communicatie + карта
+        k = (section_key, action)
+        hit = _req_sec_cache.get(k)
+        if hit is not None:
+            return hit
         if is_floor_user():
-            return section_key in ('faults', 'two', 'messages', 'floor', 'chat')
-        return user_has_section_access(section_key, action)
+            res = section_key in ('faults', 'two', 'messages', 'floor', 'chat', 'notifications')
+        else:
+            res = user_has_section_access(section_key, action)
+        _req_sec_cache[k] = res
+        return res
 
     def can_operate(*names):
-        """Есть ли право ВЫПОЛНЯТЬ действие (для кнопок).
-        У простых директоров — только просмотр: кнопки им не показываем."""
+        """Есть ли право ВЫПОЛНЯТЬ действие (для кнопок)."""
         try:
             from security import director_can
             return director_can(*names)
         except Exception:
             return True
 
-    # Reminder count for sidebar badge (кеш 60 сек — раньше 2 COUNT-запроса
-    # шли на КАЖДОМ рендере страницы)
     reminder_count = 0
     chat_unread = 0
-    if current_user.is_authenticated and request.endpoint not in ('static',):
+    is_auth = current_user.is_authenticated
+    endpoint = request.endpoint
+    if is_auth and endpoint not in ('static', 'favicon', 'service_worker_js'):
         try:
-            import time as _time
-            global _reminder_cache
-            now_ts = _time.time()
+            now_ts = time.time()
             if now_ts - _reminder_cache['at'] > 60:
                 today = now_local().date()
                 soon = today + timedelta(days=7)
@@ -1179,7 +1158,6 @@ def inject_section_access():
                         MachinePart.next_maintenance <= soon
                     )
                 ).count()
-                # Add overdue consumables
                 cnt += VoorraadItem.query.filter(
                     VoorraadItem.consumable_type.isnot(None),
                     VoorraadItem.next_replacement.isnot(None),
@@ -1192,19 +1170,19 @@ def inject_section_access():
             pass
         try:
             from blueprints.chat import get_unread_count
-            if isinstance(getattr(current_user, 'id', None), int):
-                chat_unread = get_unread_count(current_user.id)
+            uid = resolve_user_id() if is_auth else None
+            if uid is not None:
+                chat_unread = get_unread_count(uid)
         except Exception:
             pass
 
+    imp_id = session.get('impersonate_admin_id')
+    is_adm = bool(is_auth and current_user.has_role('admin') and not imp_id)
     _users_list = []
-    if current_user.is_authenticated and (current_user.has_role('admin') or session.get('impersonate_admin_id')):
+    if is_adm or imp_id:
         try:
-            import time as _t
-            global _users_cache
-            now_ts = _t.time()
+            now_ts = time.time()
             if now_ts - _users_cache['at'] > 30:
-                # только id/display/username/role — без ORM-объектов и lazy-join
                 rows = (db.session.query(User.id, User.display_name, User.username, User.role)
                         .filter(User.is_active_user == True)
                         .order_by(User.display_name, User.username).all())
@@ -1217,14 +1195,16 @@ def inject_section_access():
         except Exception:
             _users_list = []
 
+    _is_mech = is_mechanic()
+    _is_floor = is_floor_user()
     return dict(has_access=has_access, can_operate=can_operate, reminder_count=reminder_count, chat_unread=chat_unread,
-                APP_VERSION=getattr(__import__('config'), 'APP_VERSION', '2.15.4'),
-                impersonate_admin_id=session.get('impersonate_admin_id'),
-                impersonate_admin=db.session.get(User, session['impersonate_admin_id']) if session.get('impersonate_admin_id') else None,
-                is_admin=(current_user.is_authenticated and current_user.has_role('admin') and not session.get('impersonate_admin_id')),
-                is_mechanic=is_mechanic(),
-                is_floor_user=is_floor_user(),
-                can_view_analytics=(current_user.is_authenticated and (current_user.has_role('admin', 'director') or not is_mechanic()) and not is_floor_user()),
+                APP_VERSION=APP_VERSION_STR,
+                impersonate_admin_id=imp_id,
+                impersonate_admin=db.session.get(User, imp_id) if imp_id else None,
+                is_admin=is_adm,
+                is_mechanic=_is_mech,
+                is_floor_user=_is_floor,
+                can_view_analytics=(is_auth and (current_user.has_role('admin', 'director') or not _is_mech) and not _is_floor),
                 all_users_list=_users_list)
 
 
@@ -1270,7 +1250,7 @@ def offline_queue_response(response):
     location = response.headers.get('Location')
     number = None
     import re as _re
-    num_re = _re.compile(r'\b((?:TWO|EQ|EPO|WO|INV|ORD|OFFLINE)-[A-Z0-9]{4,}-\d{2,6})\b')
+    num_re = _re.compile(r'\b((?:TWO|EQ|EPO|WO|OH|REP|ACT|KO|INV|ORD|Z|OFFLINE)-[A-Z0-9]{4,}-\d{2,6})\b')
     for f in flash_list:
         found = num_re.search(f.get('message') or '')
         if found:
@@ -1281,7 +1261,7 @@ def offline_queue_response(response):
         if found:
             number = found.group(1)
 
-    # Redirect back to /login means auth/CSRF failure — not a successful mutation.
+    # Redirect back to /login or any error flash on redirect = NOT a successful mutation.
     login_redirect = bool(location and location.startswith('/login'))
 
     if 300 <= response.status_code < 400:
@@ -1301,15 +1281,14 @@ def offline_queue_response(response):
                     request.headers.get('X-Offline-Temp-Number'),
                     request.headers.get('X-Offline-Title'),
                     'done', json.dumps(payload, ensure_ascii=False),
+                    user_id=resolve_user_id(),
                 )
         resp = jsonify(payload)
         resp.status_code = 200
         return resp
 
     if response.status_code == 200:
-        # Successful non-redirect (rare) or validation re-render with 200.
-        # Treat as validation failure when flashes contain an error.
-        has_error = any((f.get('category') or '') == 'error' for f in flash_list)
+        has_error = any((f.get('category') or '') in ('error', 'danger') for f in flash_list)
         payload = {
             'ok': not has_error,
             'error': 'validation' if has_error else None,
@@ -1326,6 +1305,7 @@ def offline_queue_response(response):
                     request.headers.get('X-Offline-Temp-Number'),
                     request.headers.get('X-Offline-Title'),
                     'done', json.dumps(payload, ensure_ascii=False),
+                    user_id=resolve_user_id(),
                 )
         return jsonify(payload)
 
@@ -1334,13 +1314,17 @@ def offline_queue_response(response):
 
 @app.route('/set_language/<lang>')
 def set_language(lang):
-    """Заглушка: в программе только нидерландский, переключатель языка убран.
-
-    Маршрут сохранён, чтобы не ломать существующие ссылки и списки `allowed`.
-    """
+    """Заглушка: в программе только нидерландский, переключатель языка убран."""
     session['lang'] = 'nl'
     session.modified = True
-    return redirect(request.referrer or url_for('index'))
+    return redirect(_safe_next(request.referrer) or url_for('index'))
+
+
+@app.route('/set-language')
+def set_language_alias():
+    """Алиас без аргумента для белых списков прав."""
+    session['lang'] = 'nl'
+    return redirect(_safe_next(request.referrer) or url_for('index'))
 
 @app.route('/reset-role')
 @login_required
@@ -1354,19 +1338,30 @@ def reset_role():
 # USER LOADER
 # ============================================================
 
-@login_manager.user_loader
+@app.login_manager.user_loader
 def load_user(user_id):
-    # Responsible person IDs are prefixed with "r_"
+    from sqlalchemy.orm import joinedload as _jl, selectinload as _sl
     if str(user_id).startswith('r_'):
         try:
             person_id = int(str(user_id)[2:])
-            person = Verantwoordelijke.query.get(person_id)
+            person = (Verantwoordelijke.query
+                      .options(_jl(Verantwoordelijke.resp_group))
+                      .get(person_id))
             if person and person.password_hash and person.is_active:
                 return ResponsibleAuth(person)
         except (ValueError, TypeError):
             pass
         return None
-    return User.query.get(int(user_id))
+    try:
+        uid = int(user_id)
+    except (ValueError, TypeError):
+        return None
+    user = (User.query
+            .options(_jl(User.worker_profile), _jl(User.person), _sl(User.allowed_sections))
+            .get(uid))
+    if user and user.is_active_user:
+        return user
+    return None
 
 # ============================================================
 # ERROR HANDLERS
@@ -1377,7 +1372,7 @@ def bad_request(e):
     if request.accept_mimetypes.accept_json and not request.accept_mimetypes.accept_html:
         return jsonify(error=str(e)), 400
     flash(_('Bad request'), 'error')
-    return redirect(request.referrer or url_for('index'))
+    return redirect(_safe_next(request.referrer) or url_for('index'))
 
 @app.errorhandler(403)
 def forbidden(e):
@@ -1406,6 +1401,22 @@ def not_found(e):
     flash(_('Page not found'), 'error')
     return redirect(url_for('index'))
 
+def _render_500_page():
+    return (
+        '<!DOCTYPE html><html lang="nl"><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width,initial-scale=1">'
+        '<title>Fout 500 — ProMaster</title>'
+        '<style>body{font-family:system-ui,sans-serif;background:#0f172a;color:#e2e8f0;display:flex;'
+        'align-items:center;justify-content:center;min-height:100vh;margin:0;padding:16px}'
+        '.c{background:#1e293b;border:1px solid #334155;border-radius:14px;padding:28px;max-width:420px;text-align:center}'
+        'a{display:inline-block;margin-top:14px;padding:10px 18px;background:#3b82f6;color:#fff;'
+        'text-decoration:none;border-radius:8px;font-weight:700}</style></head>'
+        '<body><div class="c"><h2>⚠️ Er is een fout opgetreden (500)</h2>'
+        '<p>Probeer het opnieuw of ga terug naar het dashboard.</p>'
+        '<a href="/">🏠 Dashboard</a></div></body></html>'
+    ), 500
+
+
 @app.errorhandler(500)
 def internal_error(e):
     db.session.rollback()
@@ -1416,15 +1427,12 @@ def internal_error(e):
         pass
     if request.accept_mimetypes.accept_json and not request.accept_mimetypes.accept_html:
         return jsonify(error='Internal server error'), 500
-    flash(_('An error occurred. Please try again.'), 'error')
-    if current_user.is_authenticated:
-        return redirect(url_for('index'))
-    return redirect(url_for('login'))
+    return _render_500_page()
 
 
 @app.errorhandler(Exception)
 def unhandled_exception(e):
-    """Любое необработанное исключение — в лог ошибок (Настройки → Система)."""
+    """Любое необработанное исключение — в лог ошибок и чистая 500-страница без цикла редиректов."""
     if isinstance(e, HTTPException):
         return e
     db.session.rollback()
@@ -1435,10 +1443,7 @@ def unhandled_exception(e):
         pass
     if request.accept_mimetypes.accept_json and not request.accept_mimetypes.accept_html:
         return jsonify(error='Internal server error'), 500
-    flash(_('An error occurred. Please try again.'), 'error')
-    if current_user.is_authenticated:
-        return redirect(url_for('index'))
-    return redirect(url_for('login'))
+    return _render_500_page()
 
 @app.errorhandler(CSRFError)
 def handle_csrf_error(e):
@@ -1446,7 +1451,7 @@ def handle_csrf_error(e):
     if request.is_json or request.headers.get('X-Requested-With') == 'XMLHttpRequest':
         return jsonify(error='CSRF token missing or expired'), 400
     flash(_('Session expired. Please try again.'), 'error')
-    return redirect(request.referrer or url_for('login'))
+    return redirect(_safe_next(request.referrer) or url_for('login'))
 
 @app.route('/favicon.ico')
 def favicon():
@@ -1587,7 +1592,7 @@ def login():
                 _f.write(f"\n{'='*60}\n{now_local().isoformat()}\n{_trace}\n")
         except Exception:
             pass
-        flash(f'Login error: {_login_err}', 'error')
+        flash(_('An error occurred. Please try again.'), 'error')
         db.session.rollback()
         return render_template('login.html')
 
@@ -1625,13 +1630,15 @@ def switch_user(user_id):
         flash(_('Already this user'), 'info')
         return redirect(url_for('index'))
 
-    session['impersonate_admin_id'] = current_user.id
+    admin_user = current_user
+    admin_uname = admin_user.username
+    session['impersonate_admin_id'] = admin_user.id
     session['impersonate_started'] = now_local().isoformat()
-    login_user(target, remember=False)
     log_audit('switch_user', 'user', target.id,
-              f'admin {current_user.username} → {target.username}')
+              f'admin {admin_uname} → {target.username}')
     log_user_activity('switch_user', page=f'/switch-user/{target.id}',
-                      details=f'Admin viewed as {target.username}')
+                      details=f'Admin {admin_uname} viewed as {target.username}')
+    login_user(target, remember=False)
     flash(_('Viewing as') + ' ' + (target.display_name or target.username), 'warning')
     return redirect(url_for('index'))
 
@@ -1800,13 +1807,19 @@ def profile():
                 return redirect(url_for('profile'))
             current_user.username = new_username
 
-        # Change display name
-        current_user.display_name = request.form.get('display_name', current_user.display_name)
-        current_user.phone = request.form.get('phone', current_user.phone)
+        # Change display name & phone (User models only)
+        if not hasattr(current_user, '_person'):
+            current_user.display_name = request.form.get('display_name', current_user.display_name)
+            current_user.phone = request.form.get('phone', getattr(current_user, 'phone', None))
+        else:
+            if new_pass:
+                current_user._person.set_password(new_pass)
+                current_user._person.force_change_password = False
+                current_user.force_change_password = False
 
         # Change password
         new_pass = request.form.get('new_password')
-        if new_pass:
+        if new_pass and not hasattr(current_user, '_person'):
             confirm_pass = request.form.get('confirm_password')
             if new_pass != confirm_pass:
                 flash(_('Passwords do not match'), 'error')
@@ -1822,7 +1835,8 @@ def profile():
             return redirect(url_for('profile'))
         flash(_('Profile updated'), 'success')
     from models import PushSubscription
-    push_count = PushSubscription.query.filter_by(user_id=current_user.id).count()
+    uid = resolve_user_id()
+    push_count = PushSubscription.query.filter_by(user_id=uid).count() if uid is not None else 0
     return render_template('profile.html', push_count=push_count)
 
 
@@ -2051,41 +2065,55 @@ def index():
 
     # ── Дашборд цехового USER: только свои заявки/TWO, без склада ──
     if is_floor_user():
+        from sqlalchemy.orm import joinedload as _jl
         uid = resolve_user_id()
         if uid is None:
             person_id = getattr(current_user, 'person_id', None)
             linked = User.query.filter_by(person_id=person_id).first() if person_id else None
             uid = linked.id if linked else -1
         my_faults = FaultReport.query.filter_by(reporter_id=uid)
+        # Один GROUP BY вместо 6 COUNT(*)
+        st_rows = dict(
+            db.session.query(FaultReport.status, func.count())
+            .filter(FaultReport.reporter_id == uid)
+            .group_by(FaultReport.status).all()
+        )
+        in_prog = sum(st_rows.get(s, 0) for s in ('accepted', 'diagnosis', 'in_progress', 'parts_ordered', 'waiting_parts'))
+        paused = sum(st_rows.get(s, 0) for s in ('paused', 'reopened'))
+        done = st_rows.get('resolved', 0)
+        closed = st_rows.get('closed', 0)
+        total_f = sum(st_rows.values())
         f_stats = {
-            'submitted': my_faults.count(),
-            'in_progress': my_faults.filter(FaultReport.status.in_(['accepted', 'diagnosis', 'in_progress', 'parts_ordered', 'waiting_parts'])).count(),
-            'paused': my_faults.filter(FaultReport.status.in_(['paused', 'reopened'])).count(),
-            'done': my_faults.filter(FaultReport.status == 'resolved').count(),
-            'closed': my_faults.filter(FaultReport.status == 'closed').count(),
-            'active': my_faults.filter(FaultReport.status.in_(['open', 'accepted', 'diagnosis', 'in_progress', 'parts_ordered', 'waiting_parts', 'paused', 'reopened', 'resolved'])).count(),
+            'submitted': total_f,
+            'in_progress': in_prog,
+            'paused': paused,
+            'done': done,
+            'closed': closed,
+            'active': total_f - closed,
         }
-        my_twos = TechnicalWorkOrder.query.filter_by(created_by=uid).all()
-        two_active = [t for t in my_twos if t.status not in ('completed', 'cancelled')]
-        my_machines = list(current_user.assigned_machines) if current_user.assigned_machines else []
+        two_active = (TechnicalWorkOrder.query
+                      .filter(TechnicalWorkOrder.created_by == uid,
+                              TechnicalWorkOrder.status.notin_(['completed', 'cancelled']))
+                      .order_by(TechnicalWorkOrder.created_at.desc())
+                      .limit(8).all())
+        my_machines = list(current_user.assigned_machines) if getattr(current_user, 'assigned_machines', None) else []
         person = getattr(current_user, 'person', None)
         if person is not None:
             for s in person.resp_sections:
                 for m in (s.machines or []):
                     if m not in my_machines:
                         my_machines.append(m)
-        # Качество газа — видно всем с допуском
         gas_quality = None
         show_gas_quality = False
         try:
             from models import GasQualityCheck
-            show_gas_quality = bool(current_user.has_role('admin', 'director', 'technician') or user_has_section_access('gas'))
-            gq = GasQualityCheck.query.order_by(GasQualityCheck.check_time.desc()).first()
+            show_gas_quality = bool(current_user.has_role('admin', 'director', 'technician') or user_has_section_access('gas') or is_floor_user())
+            gq = GasQualityCheck.query.options(_jl(GasQualityCheck.sampler)).order_by(GasQualityCheck.check_time.desc()).first()
             if gq:
                 gas_quality = {
                     'ok': gq.is_ok(), 'o2_ok': gq.o2_ok(), 'co2_ok': gq.co2_ok(),
-                    'date': gq.check_date.strftime('%d-%m-%Y'),
-                    'time': gq.check_time.strftime('%H:%M'),
+                    'date': gq.check_date.strftime('%d-%m-%Y') if gq.check_date else '',
+                    'time': gq.check_time.strftime('%H:%M') if gq.check_time else '',
                     'o2': gq.o2_percent,
                     'co2': gq.co2_percent,
                     'sampler': (gq.sampler.display_name or gq.sampler.username) if gq.sampler else '—',
@@ -2097,12 +2125,14 @@ def index():
             'index.html', now=now_local(),
             stats={'opdrachten_actief': 0, 'faults_active': f_stats['active'], 'opdrachten_vandaag': 0, 'voorraad_laag': 0},
             dashboard_stats={}, recent_orders=[], low_stock=[],
-            recent_faults=my_faults.order_by(FaultReport.created_at.desc()).limit(8).all(),
-            users=[], floor_stats=f_stats, floor_twos=two_active[:8], floor_machines=my_machines[:12],
+            recent_faults=my_faults.options(_jl(FaultReport.machine)).order_by(FaultReport.created_at.desc()).limit(8).all(),
+            users=[], floor_stats=f_stats, floor_twos=two_active, floor_machines=my_machines[:12],
             two_active_count=len(two_active), gas_quality=gas_quality, show_gas_quality=show_gas_quality,
         )
 
-    # Aggregate stats in one query (C2)
+    from sqlalchemy.orm import joinedload as _jl
+    is_adm_or_dir = current_user.has_role('admin', 'director')
+    # Aggregate stats in minimal queries
     today_start = now_local().date()
     open_states = ['open', 'accepted', 'in_progress']
     row = db.session.query(
@@ -2112,7 +2142,8 @@ def index():
     ).one()
     ver_count = Verantwoordelijke.query.count()
     mont_count = Monteur.query.filter_by(actief=True).count()
-    low_count = VoorraadItem.query.filter(VoorraadItem.hoeveelheid <= VoorraadItem.minimum).count()
+    laag_q = VoorraadItem.query.filter(VoorraadItem.minimum > 0, VoorraadItem.hoeveelheid <= VoorraadItem.minimum)
+    low_count = laag_q.count()
     fault_row = db.session.query(
         func.coalesce(func.sum(case((FaultReport.status == 'open', 1), else_=0)), 0),
         func.coalesce(func.sum(case((FaultReport.status.in_(open_states), 1), else_=0)), 0),
@@ -2127,37 +2158,43 @@ def index():
         'faults_open': int(fault_row[0] or 0),
         'faults_active': int(fault_row[1] or 0),
     }
-    recent = Opdracht.query.order_by(Opdracht.aangemaakt.desc()).limit(10).all()
-    laag = VoorraadItem.query.filter(VoorraadItem.hoeveelheid <= VoorraadItem.minimum).all()
+    # Клиенты и заказы — только если есть доступ к orders/clients (не механикам/планёру/архитектору)
+    can_see_orders = is_adm_or_dir or user_has_section_access('orders')
+    can_see_warehouse = current_user.has_role('admin', 'director', 'technician') or user_has_section_access('warehouse')
+    recent = (Opdracht.query
+              .options(_jl(Opdracht.verantwoordelijke))
+              .order_by(Opdracht.aangemaakt.desc()).limit(10).all()) if can_see_orders else []
+    laag = laag_q.limit(10).all() if can_see_warehouse else []
 
     recent_faults = []
-    if current_user.has_role('admin', 'director', 'technician'):
+    if current_user.has_role('admin', 'director', 'technician', 'planner'):
         recent_faults = (FaultReport.query
-                         .options(db.joinedload(FaultReport.machine), db.joinedload(FaultReport.reporter))
+                         .options(_jl(FaultReport.machine), _jl(FaultReport.reporter))
                          .order_by(FaultReport.created_at.desc()).limit(5).all())
     else:
+        uid = resolve_user_id() or -1
         recent_faults = (FaultReport.query
-                         .filter_by(reporter_id=current_user.id)
-                         .options(db.joinedload(FaultReport.machine))
+                         .filter_by(reporter_id=uid)
+                         .options(_jl(FaultReport.machine))
                          .order_by(FaultReport.created_at.desc()).limit(5).all())
 
+    # Таблица пользователей в index.html свёрнута у всех, кроме admin/director — грузим только для admin/director
     users = (User.query
-             .options(db.joinedload(User.worker_profile), db.joinedload(User.person))
-             .order_by(User.id).all()) if current_user.has_role('admin') else []
+             .options(_jl(User.worker_profile), _jl(User.person))
+             .order_by(User.id).all()) if is_adm_or_dir else []
 
-    # Качество газа — для админа / директора / механиков / с допуском
     gas_quality = None
     show_gas_quality = False
     try:
         if current_user.has_role('admin', 'director', 'technician') or user_has_section_access('gas'):
             show_gas_quality = True
             from models import GasQualityCheck
-            gq = GasQualityCheck.query.order_by(GasQualityCheck.check_time.desc()).first()
+            gq = GasQualityCheck.query.options(_jl(GasQualityCheck.sampler)).order_by(GasQualityCheck.check_time.desc()).first()
             if gq:
                 gas_quality = {
                     'ok': gq.is_ok(), 'o2_ok': gq.o2_ok(), 'co2_ok': gq.co2_ok(),
-                    'date': gq.check_date.strftime('%d-%m-%Y'),
-                    'time': gq.check_time.strftime('%H:%M'),
+                    'date': gq.check_date.strftime('%d-%m-%Y') if gq.check_date else '',
+                    'time': gq.check_time.strftime('%H:%M') if gq.check_time else '',
                     'o2': gq.o2_percent,
                     'co2': gq.co2_percent,
                     'sampler': (gq.sampler.display_name or gq.sampler.username) if gq.sampler else '—',
@@ -2167,9 +2204,8 @@ def index():
         gas_quality = None
         show_gas_quality = current_user.has_role('admin', 'director', 'technician')
 
-    # Dashboard statistics for admin/director
     dashboard_stats = {}
-    if current_user.has_role('admin', 'director'):
+    if is_adm_or_dir:
         active_fault_states = ['open', 'accepted', 'in_progress', 'parts_ordered', 'reopened']
         prio_rows = db.session.query(
             FaultReport.priority, func.count()
@@ -2179,15 +2215,15 @@ def index():
         dashboard_stats['normal'] = prio_map.get('normal', 0)
         dashboard_stats['high'] = prio_map.get('high', 0)
         dashboard_stats['critical'] = prio_map.get('critical', 0)
-        
-        # Top machines with faults (single aggregated query)
+
         machine_stats = db.session.query(
             FaultReport.machine_id,
             func.count().label('fault_count'),
             func.sum(case((FaultReport.status.in_(['open', 'accepted', 'in_progress']), 1), else_=0)).label('open_count'),
             func.sum(case((FaultReport.priority == 'critical', 1), else_=0)).label('critical_count'),
-        ).group_by(FaultReport.machine_id).all()
-        machine_map = {m.id: m for m in Machine.query.filter(Machine.id.in_([s.machine_id for s in machine_stats])).all()}
+        ).filter(FaultReport.machine_id.isnot(None)).group_by(FaultReport.machine_id).all()
+        mids = [s.machine_id for s in machine_stats]
+        machine_map = {m.id: m for m in Machine.query.options(_jl(Machine.section)).filter(Machine.id.in_(mids)).all()} if mids else {}
         top_machines = []
         for s in machine_stats:
             m = machine_map.get(s.machine_id)
@@ -2197,19 +2233,27 @@ def index():
                 m.critical_count = int(s.critical_count or 0)
                 top_machines.append(m)
         top_machines.sort(key=lambda x: x.fault_count, reverse=True)
-        dashboard_stats['top_machines'] = top_machines
-        
-        # TWO warnings - active TWOs that need attention
-        today = now_local().date()
-        active_twos = TechnicalWorkOrder.query.filter(
-            TechnicalWorkOrder.status.in_(['draft', 'assigned', 'in_progress'])
-        ).all()
-        overdue_twos = [t for t in active_twos if t.planned_date and t.planned_date < today]
-        dashboard_stats['active_twos'] = len(active_twos)
-        dashboard_stats['overdue_twos'] = len(overdue_twos)
-        dashboard_stats['overdue_two_list'] = overdue_twos[:5]
+        dashboard_stats['top_machines'] = top_machines[:10]
 
-        # Werkorders (opdrachten) — разбивка по статусам
+        today = now_local().date()
+        active_two_states = ['draft', 'assigned', 'in_progress']
+        active_twos_count = TechnicalWorkOrder.query.filter(TechnicalWorkOrder.status.in_(active_two_states)).count()
+        overdue_twos_count = TechnicalWorkOrder.query.filter(
+            TechnicalWorkOrder.status.in_(active_two_states),
+            TechnicalWorkOrder.planned_date.isnot(None),
+            TechnicalWorkOrder.planned_date < today,
+        ).count()
+        overdue_two_list = (TechnicalWorkOrder.query
+                            .options(_jl(TechnicalWorkOrder.machine))
+                            .filter(TechnicalWorkOrder.status.in_(active_two_states),
+                                    TechnicalWorkOrder.planned_date.isnot(None),
+                                    TechnicalWorkOrder.planned_date < today)
+                            .order_by(TechnicalWorkOrder.planned_date.asc())
+                            .limit(5).all())
+        dashboard_stats['active_twos'] = active_twos_count
+        dashboard_stats['overdue_twos'] = overdue_twos_count
+        dashboard_stats['overdue_two_list'] = overdue_two_list
+
         wo_rows = db.session.query(Opdracht.status, func.count()).group_by(Opdracht.status).all()
         wo_map = {s: int(c or 0) for s, c in wo_rows}
         dashboard_stats['wo_open'] = wo_map.get('aangenomen', 0) + wo_map.get('diagnose', 0)
@@ -2219,7 +2263,6 @@ def index():
         dashboard_stats['wo_total_active'] = (
             dashboard_stats['wo_open'] + dashboard_stats['wo_progress'] + dashboard_stats['wo_ready'])
 
-        # ── Charts data (last 6 months) — 2 агрегата вместо 12 COUNT ──
         today = now_local().date()
         months = []
         for i in range(5, -1, -1):
@@ -2231,53 +2274,45 @@ def index():
             months.append((y, mo))
         labels = [f'{mo:02d}.{y % 100:02d}' for y, mo in months]
         first_m = datetime(months[0][0], months[0][1], 1).date()
-        # один запрос на faults, один на TO (группировка в Python — работает и в MySQL)
-        f_dates = db.session.query(FaultReport.created_at).filter(
-            FaultReport.created_at >= first_m).all()
+        f_dates = db.session.query(FaultReport.created_at).filter(FaultReport.created_at >= first_m).all()
         f_map = {}
         for (dt,) in f_dates:
             if dt:
                 key = dt.strftime('%Y-%m')
                 f_map[key] = f_map.get(key, 0) + 1
-        t_dates = db.session.query(MaintenanceRecord.date_performed).filter(
-            MaintenanceRecord.date_performed >= first_m).all()
+        t_dates = db.session.query(MaintenanceRecord.date_performed).filter(MaintenanceRecord.date_performed >= first_m).all()
         t_map = {}
         for (dt,) in t_dates:
             if dt:
                 key = dt.strftime('%Y-%m')
                 t_map[key] = t_map.get(key, 0) + 1
-        faults_by_month = []
-        to_by_month = []
-        for y, mo in months:
-            key = f'{y:04d}-{mo:02d}'
-            faults_by_month.append(f_map.get(key, 0))
-            to_by_month.append(t_map.get(key, 0))
         dashboard_stats['chart_labels'] = labels
-        dashboard_stats['chart_faults'] = faults_by_month
-        dashboard_stats['chart_to'] = to_by_month
+        dashboard_stats['chart_faults'] = [f_map.get(f'{y:04d}-{mo:02d}', 0) for y, mo in months]
+        dashboard_stats['chart_to'] = [t_map.get(f'{y:04d}-{mo:02d}', 0) for y, mo in months]
 
-        # faults by status (all-time, for donut/bars)
-        status_rows = db.session.query(
-            FaultReport.status, func.count()
-        ).group_by(FaultReport.status).all()
-        dashboard_stats['chart_status'] = [
-            {'status': s or 'unknown', 'count': int(c or 0)} for s, c in status_rows
-        ]
+        status_rows = db.session.query(FaultReport.status, func.count()).group_by(FaultReport.status).all()
+        dashboard_stats['chart_status'] = [{'status': s or 'unknown', 'count': int(c or 0)} for s, c in status_rows]
 
     my_twos = []
     my_overdue_to = 0
     try:
-        # Кнопки плана: механики, начальник ТС, админ — НЕ director
         if current_user.has_role('technician', 'admin') or getattr(current_user, 'worker_profile', None):
             my_twos = _get_user_two_plan(current_user, limit=8)
-            my_overdue_to = dashboard_stats.get('overdue_twos', 0)
+            today_d = now_local().date()
+            my_overdue_to = sum(1 for t in my_twos if t.planned_date and t.planned_date < today_d)
     except Exception:
         pass
+
+    today_entry = None
+    if current_user.has_role('technician', 'admin') or getattr(current_user, 'worker_profile', None):
+        uid_te = resolve_user_id()
+        if uid_te is not None:
+            today_entry = TimeEntry.query.filter_by(user_id=uid_te, date=now_local().date()).first()
 
     return render_template('index.html', stats=stats, recent_orders=recent, low_stock=laag, recent_faults=recent_faults, users=users, now=now_local(), dashboard_stats=dashboard_stats,
                            gas_quality=gas_quality, show_gas_quality=show_gas_quality,
                            my_twos=my_twos, my_overdue_to=my_overdue_to,
-                           today_time_entry=TimeEntry.query.filter_by(user_id=resolve_user_id(), date=now_local().date()).first())
+                           today_time_entry=today_entry)
 
 # ============================================================
 # ROUTES — OPDRACHTEN (existing)
@@ -2430,56 +2465,69 @@ def automation_check():
 @app.route('/search')
 @login_required
 def search_page():
+    from sqlalchemy.orm import joinedload as _jl
+    from security import is_floor_user, is_mechanic, is_architect_user
     q = request.args.get('q', '').strip()
     type_f = request.args.get('type', '').strip()
     results = []
+    is_priv = current_user.has_role('admin', 'director')
+    is_mech = is_mechanic()
+    is_fl = is_floor_user()
+    is_arch = is_architect_user()
     if q and len(q) >= 2:
         like = f'%{sanitize_like(q)}%'
-        if type_f in ('', 'machine'):
-            for m in Machine.query.filter(
-                Machine.name.ilike(like) | Machine.serial_number.ilike(like) | Machine.description.ilike(like)
-            ).limit(8).all():
+        if type_f in ('', 'machine') and not is_fl and user_has_section_access('machines'):
+            mq = filter_machines_for_user(Machine.query).filter(
+                Machine.name.ilike(like, escape='\\') | Machine.serial_number.ilike(like, escape='\\') | Machine.description.ilike(like, escape='\\')
+            )
+            for m in mq.limit(8).all():
                 results.append({'type': 'machine', 'icon': '⚙️', 'title': m.name,
                                 'subtitle': f'{m.machine_type or ""} {m.serial_number or ""}'.strip(),
                                 'url': f'/machines/{m.id}', 'status': m.status})
-        if type_f in ('', 'fault'):
-            for f in FaultReport.query.filter(
-                FaultReport.title.ilike(like) | FaultReport.description.ilike(like)
-            ).limit(8).all():
+        if type_f in ('', 'fault') and (is_priv or is_mech or current_user.has_role('planner') or user_has_section_access('faults')):
+            fq = FaultReport.query.options(_jl(FaultReport.machine)).filter(
+                FaultReport.title.ilike(like, escape='\\') | FaultReport.description.ilike(like, escape='\\')
+            )
+            if is_fl:
+                fq = fq.filter(FaultReport.reporter_id == (resolve_user_id() or -1))
+            for f in fq.limit(8).all():
                 results.append({'type': 'fault', 'icon': '⚠️', 'title': f.title or f'#{f.id}',
                                 'subtitle': (f.machine.name if f.machine else '') + ' · ' + (f.priority or ''),
                                 'url': f'/faults/{f.id}', 'status': f.status})
-        if type_f in ('', 'order'):
+        if type_f in ('', 'order') and not is_fl and not is_arch and not is_mech and user_has_section_access('orders'):
             for o in Opdracht.query.filter(
-                Opdracht.nummer.ilike(like) | Opdracht.apparaat.ilike(like) | Opdracht.model.ilike(like)
+                Opdracht.nummer.ilike(like, escape='\\') | Opdracht.apparaat.ilike(like, escape='\\') | Opdracht.model.ilike(like, escape='\\')
             ).limit(8).all():
                 results.append({'type': 'order', 'icon': '📋', 'title': f'{o.nummer} — {o.apparaat}',
                                 'subtitle': o.model or '', 'url': f'/orders/{o.id}', 'status': o.status})
-        if type_f in ('', 'warehouse'):
+        if type_f in ('', 'warehouse') and not is_fl and not is_arch and not current_user.has_role('planner') and (is_priv or is_mech or user_has_section_access('warehouse')):
             for i in VoorraadItem.query.filter(
-                VoorraadItem.naam.ilike(like) | VoorraadItem.categorie.ilike(like) | VoorraadItem.locatie.ilike(like)
+                VoorraadItem.naam.ilike(like, escape='\\') | VoorraadItem.categorie.ilike(like, escape='\\') | VoorraadItem.locatie.ilike(like, escape='\\')
             ).limit(8).all():
                 results.append({'type': 'warehouse', 'icon': '📦', 'title': i.naam,
                                 'subtitle': f'{i.categorie or ""} · {i.hoeveelheid} {i.eenheid or ""}',
                                 'url': f'/warehouse/{i.id}/edit',
                                 'status': 'low' if (i.minimum or 0) and i.hoeveelheid <= i.minimum else 'ok'})
-        if type_f in ('', 'client'):
+        if type_f in ('', 'client') and not is_fl and not is_arch and not current_user.has_role('planner') and user_has_section_access('clients'):
             for c in Verantwoordelijke.query.filter(
-                Verantwoordelijke.naam.ilike(like) | Verantwoordelijke.company.ilike(like) |
-                Verantwoordelijke.telefoon.ilike(like) | Verantwoordelijke.email.ilike(like)
+                Verantwoordelijke.naam.ilike(like, escape='\\') | Verantwoordelijke.company.ilike(like, escape='\\') |
+                Verantwoordelijke.telefoon.ilike(like, escape='\\') | Verantwoordelijke.email.ilike(like, escape='\\')
             ).limit(8).all():
                 results.append({'type': 'client', 'icon': '👤', 'title': c.naam,
                                 'subtitle': f'{c.company or ""} {c.telefoon or ""}'.strip(),
                                 'url': f'/responsible/{c.id}', 'status': 'active'})
-        if type_f in ('', 'two'):
-            for t in TechnicalWorkOrder.query.filter(
-                TechnicalWorkOrder.number.ilike(like) | TechnicalWorkOrder.description.ilike(like)
-            ).limit(8).all():
+        if type_f in ('', 'two') and (is_priv or is_mech or user_has_section_access('two')):
+            tq = TechnicalWorkOrder.query.filter(
+                TechnicalWorkOrder.number.ilike(like, escape='\\') | TechnicalWorkOrder.description.ilike(like, escape='\\')
+            )
+            if is_fl:
+                tq = tq.filter(TechnicalWorkOrder.created_by == (resolve_user_id() or -1))
+            for t in tq.limit(8).all():
                 results.append({'type': 'two', 'icon': '🔧', 'title': t.number,
                                 'subtitle': (t.description or '')[:60], 'url': f'/two/{t.id}', 'status': t.status})
-        if type_f in ('', 'worker'):
+        if type_f in ('', 'worker') and is_priv:
             for w in Monteur.query.filter(
-                Monteur.naam.ilike(like) | Monteur.specialisatie.ilike(like)
+                Monteur.naam.ilike(like, escape='\\') | Monteur.specialisatie.ilike(like, escape='\\')
             ).limit(5).all():
                 results.append({'type': 'worker', 'icon': '👷', 'title': w.naam,
                                 'subtitle': w.specialisatie or '', 'url': f'/monteurs', 'status': 'active' if w.actief else 'inactive'})
@@ -2662,4 +2710,4 @@ if __name__ == '__main__':
             print("=" * 50)
             print("Save these passwords! They are shown only once.\n")
     
-    app.run(debug=True, host='0.0.0.0', port=5000)
+    app.run(debug=False, host='127.0.0.1', port=5000)

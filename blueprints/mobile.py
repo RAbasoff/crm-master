@@ -10,7 +10,7 @@ from werkzeug.utils import secure_filename
 import os, io, json
 
 from models import (db, FaultReport, Machine, User, VoorraadItem)
-from utils import add_work_report, create_notification, log_audit, safe_commit, safe_int
+from utils import add_work_report, create_notification, log_audit, resolve_user_id, safe_commit, safe_int
 
 bp = Blueprint('mobile', __name__)
 
@@ -18,16 +18,21 @@ bp = Blueprint('mobile', __name__)
 @login_required
 def mobile_dashboard():
     """Lightweight mobile dashboard for workers."""
-    # My assigned faults
-    my_faults = FaultReport.query.filter(
-        (FaultReport.technician_id == current_user.id) |
-        (FaultReport.reporter_id == current_user.id)
-    ).filter(
-        (FaultReport.status.is_(None)) |
-        (FaultReport.status.notin_(('closed', 'rejected')))
-    ).order_by(FaultReport.created_at.desc()).limit(10).all()
+    from sqlalchemy.orm import joinedload
+    from sqlalchemy import or_
+    uid = resolve_user_id()
+    if uid is not None:
+        my_faults = (FaultReport.query
+                     .options(joinedload(FaultReport.machine))
+                     .filter(
+                         or_(FaultReport.technician_id == uid,
+                             FaultReport.reporter_id == uid,
+                             FaultReport.assigned_technicians.any(User.id == uid)),
+                         or_(FaultReport.status.is_(None), FaultReport.status.notin_(('closed', 'rejected')))
+                     ).order_by(FaultReport.created_at.desc()).limit(10).all())
+    else:
+        my_faults = []
 
-    # План дня механика: TWO с датами (первый блок на телефоне)
     my_twos = []
     try:
         from app import _get_user_two_plan
@@ -35,27 +40,20 @@ def mobile_dashboard():
     except Exception:
         my_twos = []
 
-    # My assigned machines
-    my_machines = current_user.assigned_machines[:12] if current_user.assigned_machines else []
+    my_machines = current_user.assigned_machines[:12] if getattr(current_user, 'assigned_machines', None) else []
 
-    # Quick stats
-    active_faults = FaultReport.query.filter(
-        (FaultReport.status.is_(None)) |
-        (FaultReport.status.notin_(('closed', 'rejected')))
-    ).count()
-    critical_faults = FaultReport.query.filter(
-        (FaultReport.status.is_(None)) |
-        (FaultReport.status.notin_(('closed', 'rejected'))),
-        FaultReport.priority == 'critical'
-    ).count()
-    low_stock = VoorraadItem.query.filter(VoorraadItem.hoeveelheid <= VoorraadItem.minimum).count()
+    active_faults, critical_faults = db.session.query(
+        db.func.count(FaultReport.id),
+        db.func.coalesce(db.func.sum(db.case((FaultReport.priority == 'critical', 1), else_=0)), 0),
+    ).filter(or_(FaultReport.status.is_(None), FaultReport.status.notin_(('closed', 'rejected')))).one()
+    low_stock = VoorraadItem.query.filter(VoorraadItem.minimum > 0, VoorraadItem.hoeveelheid <= VoorraadItem.minimum).count()
 
     return render_template('mobile_dashboard.html',
         my_faults=my_faults,
         my_twos=my_twos,
         my_machines=my_machines,
-        active_faults=active_faults,
-        critical_faults=critical_faults,
+        active_faults=int(active_faults or 0),
+        critical_faults=int(critical_faults or 0),
         low_stock=low_stock)
 
 
@@ -63,6 +61,7 @@ def mobile_dashboard():
 @login_required
 def mobile_fault_new():
     """Quick fault report from mobile — minimal form."""
+    uid = resolve_user_id()
     if request.method == 'POST':
         title = (request.form.get('title') or '').strip()
         description = (request.form.get('description') or '').strip()
@@ -80,7 +79,7 @@ def mobile_fault_new():
             machine_id=machine_id or None,
             priority=priority,
             status='open',
-            reporter_id=current_user.id
+            reporter_id=uid
         )
         rname = (request.form.get('reporter_name') or '').strip()
         if rname:
@@ -95,16 +94,14 @@ def mobile_fault_new():
         log_audit('create', 'fault_report', fault.id, f'Mobiel: {title} - {target} (melder: {who})')
         add_work_report(f'⚠️ Nieuwe storing (mob.): {title} - {target} (prioriteit: {priority}, melder: {who})')
 
-        # Notify all technicians
-        for tech in User.query.filter_by(role='technician', is_active_user=True).all():
-            if tech.id == fault.reporter_id:
-                continue  # заявитель получает только свои 5 сообщений
-            create_notification(tech.id, 'New fault report',
-                f"{_('Machine')}: {target} - {title} ({_('Reporter')}: {who})",
-                'fault',
-                url_for('faults.fault_detail', fault_id=fault.id)
-            )
-        # Заявитель получает подтверждение: «ЗАЯВКА СОЗДАНА: … — время»
+        from logs import create_notifications
+        techs = User.query.filter_by(role='technician', is_active_user=True).all()
+        create_notifications([{
+            'user_id': tech.id, 'title': 'New fault report',
+            'message': f"{_('Machine')}: {target} - {title} ({_('Reporter')}: {who})",
+            'type': 'fault',
+            'link': url_for('faults.fault_detail', fault_id=fault.id)
+        } for tech in techs if tech.id != fault.reporter_id])
         try:
             from blueprints.faults import _notify_reporter_status, _notify_director_status
             _notify_reporter_status(fault, 'created')
@@ -112,7 +109,6 @@ def mobile_fault_new():
         except Exception:
             pass
 
-        # Авто-TWO на заявку (не low): наряд + подпись как приёмка работы
         try:
             from blueprints.two import auto_two_for_fault
             if auto_two_for_fault(fault) is not None:
@@ -123,19 +119,24 @@ def mobile_fault_new():
         flash(_('Fault reported'), 'success')
         return redirect(url_for('mobile.mobile_dashboard'))
 
-    machines = Machine.query.order_by(Machine.name).all()
+    from security import filter_machines_for_user
+    machines = filter_machines_for_user(Machine.query).order_by(Machine.name).all()
     return render_template('mobile_fault_form.html', machines=machines)
 
 
 @bp.route('/mobile/qr/<int:machine_id>')
 @login_required
 def machine_qr_page(machine_id):
-    """Machine info page via QR code scan."""
-    m = Machine.query.get_or_404(machine_id)
-    faults = FaultReport.query.filter(
-        FaultReport.machine_id == m.id,
-        (FaultReport.status.is_(None)) |
-        (FaultReport.status.notin_(('closed', 'rejected')))
-    ).order_by(FaultReport.created_at.desc()).limit(5).all()
-
+    """Machine info page via QR code scan (с проверкой видимости)."""
+    from sqlalchemy.orm import joinedload
+    from security import machine_visible_for_user
+    m = db.get_or_404(Machine, machine_id)
+    if not machine_visible_for_user(m):
+        flash(_('Access denied. Insufficient rights.'), 'error')
+        return redirect(url_for('mobile.mobile_dashboard'))
+    faults = (FaultReport.query
+              .options(joinedload(FaultReport.reporter))
+              .filter(FaultReport.machine_id == m.id,
+                      db.or_(FaultReport.status.is_(None), FaultReport.status.notin_(('closed', 'rejected'))))
+              .order_by(FaultReport.created_at.desc()).limit(5).all())
     return render_template('machine_qr.html', machine=m, faults=faults)

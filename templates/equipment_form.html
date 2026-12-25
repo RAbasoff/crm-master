@@ -302,14 +302,15 @@
 
 var warehouseItems = [
     {% for w in warehouse_items %}
-    {id:{{ w.id }}, name:'{{ w.naam|e }}', spn:'{{ (w.supplier_part_number or "")|e }}', qty:{{ w.hoeveelheid }}, unit:'{{ w.eenheid }}', min:{{ w.minimum }} }{% if not loop.last %},{% endif %}
+    {id:{{ w.id }}, name:{{ (w.naam or '')|tojson }}, spn:{{ (w.supplier_part_number or '')|tojson }}, qty:{{ w.hoeveelheid or 0 }}, unit:{{ (w.eenheid or '')|tojson }}, min:{{ w.minimum or 0 }} }{% if not loop.last %},{% endif %}
     {% endfor %}
 ];
+function _escEq(s){var d=document.createElement('div');d.textContent=s==null?'':String(s);return d.innerHTML;}
 
 function addPart() {
     var opts = '<option value="">{{ _("Select from warehouse...") }}</option>';
     warehouseItems.forEach(function(w) {
-        opts += '<option value="' + w.id + '" data-name="' + w.name + '" data-spn="' + w.spn + '" data-qty="' + w.qty + '" data-unit="' + w.unit + '">' + w.name + (w.spn ? ' (' + w.spn + ')' : '') + ' [' + w.qty + ' ' + w.unit + ']</option>';
+        opts += '<option value="' + w.id + '" data-name="' + _escEq(w.name) + '" data-spn="' + _escEq(w.spn) + '" data-qty="' + _escEq(w.qty) + '" data-unit="' + _escEq(w.unit) + '">' + _escEq(w.name) + (w.spn ? ' (' + _escEq(w.spn) + ')' : '') + ' [' + _escEq(w.qty) + ' ' + _escEq(w.unit) + ']</option>';
     });
     var html = `
     <div class="part-row" style="display:flex;gap:8px;margin-bottom:8px;align-items:center">

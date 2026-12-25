@@ -163,9 +163,10 @@ function toggleStrict(on) {
       machine_id: td.getAttribute('data-machine-id') || '',
       machine_name: td.getAttribute('data-free-name') || ''
     };
+    var csrfMeta = document.querySelector('meta[name="csrf-token"]');
     fetch('/api/planning/production/' + pid + '/move', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRFToken': csrfMeta ? csrfMeta.content : '' },
       body: JSON.stringify(body)
     }).then(function (r) { return r.json(); }).then(function (d) {
       if (d && d.ok) {

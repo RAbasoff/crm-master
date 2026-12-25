@@ -35,40 +35,44 @@ def invoices_list():
 def invoice_new():
     if request.method == 'POST':
         try:
-            invoice_date = datetime.strptime(request.form['invoice_date'], '%Y-%m-%d').date()
+            invoice_date = datetime.strptime(request.form.get('invoice_date', ''), '%Y-%m-%d').date()
         except (ValueError, KeyError):
             flash(_('Invalid invoice date'), 'error')
             return redirect(url_for('invoices.invoice_new'))
+        descriptions = request.form.getlist('item_desc[]')
+        quantities = request.form.getlist('item_qty[]')
+        prices = request.form.getlist('item_price[]')
+        computed_total = 0.0
+        line_items = []
+        for i in range(len(descriptions)):
+            if descriptions[i].strip():
+                qty = safe_float(quantities[i], 1) if i < len(quantities) and quantities[i] else 1.0
+                price = safe_float(prices[i], 0) if i < len(prices) and prices[i] else 0.0
+                line_items.append((descriptions[i].strip(), qty, price, qty * price))
+                computed_total += qty * price
+        form_total = safe_float(request.form.get('total'), 0) or 0.0
+        final_total = computed_total if (line_items and form_total == 0) else (form_total or computed_total)
         inv = Invoice(
-            invoice_number=request.form['invoice_number'],
-            supplier=request.form['supplier'],
+            invoice_number=(request.form.get('invoice_number') or '').strip() or f'INV-{now_local().strftime("%Y%m%d%H%M%S")}',
+            supplier=(request.form.get('supplier') or '').strip() or '—',
             invoice_date=invoice_date,
-            due_date=(d := safe_date(request.form.get('due_date'))) and d.date() or None,
-            total=safe_float(request.form.get('total'), 0),
+            due_date=(d.date() if hasattr(d, 'date') else d) if request.form.get('due_date') and (d := safe_date(request.form.get('due_date'))) else None,
+            total=final_total,
             status='pending',
             notes=request.form.get('notes', ''),
             created_by=resolve_user_id()
         )
         db.session.add(inv)
+        db.session.flush()
+        for desc, qty, price, tp in line_items:
+            db.session.add(InvoiceItem(
+                invoice_id=inv.id, description=desc,
+                quantity=qty, unit_price=price, total_price=tp
+            ))
         if not safe_commit():
+            db.session.rollback()
             flash(_('Save failed'), 'error')
             return redirect(url_for('invoices.invoice_new'))
-        # Add items
-        descriptions = request.form.getlist('item_desc[]')
-        quantities = request.form.getlist('item_qty[]')
-        prices = request.form.getlist('item_price[]')
-        for i in range(len(descriptions)):
-            if descriptions[i].strip():
-                qty = float(quantities[i]) if i < len(quantities) and quantities[i] else 1
-                price = float(prices[i]) if i < len(prices) and prices[i] else 0
-                item = InvoiceItem(
-                    invoice_id=inv.id, description=descriptions[i],
-                    quantity=qty, unit_price=price, total_price=qty * price
-                )
-                db.session.add(item)
-        if not safe_commit():
-            flash(_('Save failed'), 'error')
-            return redirect(url_for('invoices.invoice_detail', invoice_id=inv.id))
         flash(_('Invoice created'), 'success')
         return redirect(url_for('invoices.invoice_detail', invoice_id=inv.id))
     items = VoorraadItem.query.order_by(VoorraadItem.naam).all()
@@ -108,8 +112,8 @@ def invoice_edit(invoice_id):
         prices = request.form.getlist('item_price[]')
         for i in range(len(descriptions)):
             if descriptions[i].strip():
-                qty = float(quantities[i]) if i < len(quantities) and quantities[i] else 1
-                price = float(prices[i]) if i < len(prices) and prices[i] else 0
+                qty = safe_float(quantities[i], 1) if i < len(quantities) and quantities[i] else 1.0
+                price = safe_float(prices[i], 0) if i < len(prices) and prices[i] else 0.0
                 item = InvoiceItem(
                     invoice_id=inv.id, description=descriptions[i],
                     quantity=qty, unit_price=price, total_price=qty * price
@@ -131,7 +135,7 @@ def invoice_edit(invoice_id):
 def invoice_approve(invoice_id):
     inv = Invoice.query.get_or_404(invoice_id)
     inv.status = 'approved'
-    inv.signed_by = current_user.id
+    inv.signed_by = resolve_user_id()
     inv.signed_at = now_local()
     if not safe_commit():
         flash(_('Save failed'), 'error')
@@ -148,7 +152,7 @@ def invoice_reject(invoice_id):
     inv = Invoice.query.get_or_404(invoice_id)
     inv.status = 'rejected'
     inv.rejection_reason = request.form.get('rejection_reason', '')
-    inv.signed_by = current_user.id
+    inv.signed_by = resolve_user_id()
     inv.signed_at = now_local()
     if not safe_commit():
         flash(_('Save failed'), 'error')

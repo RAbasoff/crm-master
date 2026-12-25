@@ -11,7 +11,7 @@ import os, io, json
 import qrcode
 
 from models import (db, Opdracht, Verantwoordelijke)
-from utils import sanitize_like
+from utils import safe_int, sanitize_like
 
 bp = Blueprint('qr', __name__)
 
@@ -77,12 +77,16 @@ def qr_product():
 @bp.route('/api/qr/lookup', methods=['POST'])
 @login_required
 def qr_lookup():
-    data = request.get_json()
+    data = request.get_json(silent=True) or {}
     code = data.get('code', '')
+    if not isinstance(code, str) or not code.strip():
+        return jsonify({'error': 'Code is required'}), 400
+    code = code.strip()
     try:
         parsed = json.loads(code)
-        if parsed.get('type') == 'opdracht':
-            order = Opdracht.query.get(parsed.get('id'))
+        if isinstance(parsed, dict) and parsed.get('type') == 'opdracht':
+            oid = safe_int(parsed.get('id'))
+            order = db.session.get(Opdracht, oid) if oid else None
             if order:
                 return jsonify({
                     'found': True, 'type': 'opdracht',
@@ -101,7 +105,7 @@ def qr_lookup():
             'apparaat': order.apparaat, 'model': order.model,
             'klant': order.verantwoordelijke.naam if order.verantwoordelijke else '', 'status': order.status
         })
-    klant = Verantwoordelijke.query.filter(Verantwoordelijke.telefoon.like(f"%{sanitize_like(code)}%")).first()
+    klant = Verantwoordelijke.query.filter(Verantwoordelijke.telefoon.like(f"%{sanitize_like(code)}%", escape='\\')).first()
     if klant:
         orders = Opdracht.query.filter_by(responsible_id=klant.id).order_by(Opdracht.aangemaakt.desc()).limit(5).all()
         return jsonify({

@@ -24,27 +24,37 @@ bp = Blueprint('stats', __name__)
 @login_required
 @role_required('admin', 'director', 'technician')
 def stats_faults():
-    total = FaultReport.query.count()
-    open_count = FaultReport.query.filter_by(status='open').count()
-    in_progress = FaultReport.query.filter(FaultReport.status.in_(['accepted', 'in_progress'])).count()
-    resolved = FaultReport.query.filter_by(status='resolved').count()
-    
+    from sqlalchemy.orm import joinedload, selectinload
+    from models import FaultStatusHistory
+    from datetime import timedelta as _td
+    total, open_count, in_progress, resolved = db.session.query(
+        func.count(FaultReport.id),
+        func.coalesce(func.sum(case((FaultReport.status == 'open', 1), else_=0)), 0),
+        func.coalesce(func.sum(case((FaultReport.status.in_(['accepted', 'in_progress']), 1), else_=0)), 0),
+        func.coalesce(func.sum(case((FaultReport.status == 'resolved', 1), else_=0)), 0),
+    ).one()
+
     by_machine = db.session.query(
         Machine.name, db.func.count(FaultReport.id)
     ).join(FaultReport).group_by(Machine.name).all()
-    
+
     by_priority = db.session.query(
         FaultReport.priority, db.func.count(FaultReport.id)
     ).group_by(FaultReport.priority).all()
 
-    # Среднее время ремонта по механикам и по машинам (подтверждённое или авто-расчёт)
+    # Среднее время ремонта — с eager loading и предзагруженным status_history (0 N+1!)
     from blueprints.faults import fault_work_hours
     done = (FaultReport.query
+            .options(joinedload(FaultReport.technician),
+                     joinedload(FaultReport.machine),
+                     selectinload(FaultReport.assigned_technicians),
+                     selectinload(FaultReport.status_history))
             .filter(FaultReport.status.in_(['resolved', 'closed']))
             .order_by(FaultReport.id.desc()).limit(200).all())
     mech_hours, mach_hours, all_hours = {}, {}, []
+    now_t = now_local()
     for f in done:
-        h = fault_work_hours(f)
+        h = fault_work_hours(f, hist=f.status_history, now=now_t)
         if h is None:
             continue
         all_hours.append(h)
@@ -74,102 +84,132 @@ def stats_full():
     date_from = request.args.get('date_from', '')
     date_to = request.args.get('date_to', '')
     
-    if date_from and date_to:
-        d_from = datetime.strptime(date_from, '%Y-%m-%d')
-        d_to = datetime.strptime(date_to, '%Y-%m-%d') + timedelta(days=1)
-        period = (d_to - d_from).days
+    d_from_p = safe_date(date_from) if date_from else None
+    d_to_p = safe_date(date_to) if date_to else None
+    if d_from_p and d_to_p:
+        d_from = datetime.combine(d_from_p.date() if hasattr(d_from_p, 'date') else d_from_p, datetime.min.time())
+        d_to = datetime.combine(d_to_p.date() if hasattr(d_to_p, 'date') else d_to_p, datetime.min.time()) + timedelta(days=1)
+        period = max(1, (d_to - d_from).days)
     else:
-        period = safe_int(request.args.get('period'), 30)
-        d_from = now_local() - timedelta(days=period)
+        period = max(1, safe_int(request.args.get('period'), 30))
+        d_from = (now_local() - timedelta(days=period)).replace(hour=0, minute=0, second=0, microsecond=0)
         d_to = now_local() + timedelta(days=1)
         date_from = d_from.strftime('%Y-%m-%d')
         date_to = (d_to - timedelta(days=1)).strftime('%Y-%m-%d')
-    
-    # Faults stats
-    faults_total = FaultReport.query.count()
-    faults_period = FaultReport.query.filter(FaultReport.created_at >= d_from).count()
-    faults_open = FaultReport.query.filter(FaultReport.status.in_(['open', 'accepted', 'in_progress'])).count()
-    faults_resolved = FaultReport.query.filter(FaultReport.status == 'resolved').count()
-    faults_critical = FaultReport.query.filter(FaultReport.priority == 'critical').count()
-    
+
+    # Faults stats (объединяем где возможно и учитываем d_to!)
+    f_tot, f_per, f_open, f_res, f_crit = db.session.query(
+        func.count(FaultReport.id),
+        func.coalesce(func.sum(case((db.and_(FaultReport.created_at >= d_from, FaultReport.created_at < d_to), 1), else_=0)), 0),
+        func.coalesce(func.sum(case((FaultReport.status.in_(['open', 'accepted', 'in_progress']), 1), else_=0)), 0),
+        func.coalesce(func.sum(case((FaultReport.status == 'resolved', 1), else_=0)), 0),
+        func.coalesce(func.sum(case((FaultReport.priority == 'critical', 1), else_=0)), 0),
+    ).one()
+    faults_total, faults_period, faults_open, faults_resolved, faults_critical = int(f_tot or 0), int(f_per or 0), int(f_open or 0), int(f_res or 0), int(f_crit or 0)
+
     faults_by_priority = db.session.query(
         FaultReport.priority, db.func.count(FaultReport.id)
-    ).filter(FaultReport.created_at >= d_from).group_by(FaultReport.priority).all()
-    
+    ).filter(FaultReport.created_at >= d_from, FaultReport.created_at < d_to).group_by(FaultReport.priority).all()
+
     faults_by_status = db.session.query(
         FaultReport.status, db.func.count(FaultReport.id)
     ).group_by(FaultReport.status).all()
-    
-    # Top machines with faults
+
     top_machines = db.session.query(
         Machine.name, db.func.count(FaultReport.id).label('cnt')
-    ).join(FaultReport).filter(FaultReport.created_at >= d_from).group_by(Machine.name).order_by(db.desc('cnt')).limit(10).all()
-    
-    # Warehouse stats
-    warehouse_total = VoorraadItem.query.count()
-    warehouse_low = VoorraadItem.query.filter(VoorraadItem.hoeveelheid <= VoorraadItem.minimum).count()
-    warehouse_incoming = VoorraadMutatie.query.filter(VoorraadMutatie.type == 'inkomend', VoorraadMutatie.aangemaakt >= d_from).count()
-    warehouse_outgoing = VoorraadMutatie.query.filter(VoorraadMutatie.type == 'uitgaand', VoorraadMutatie.aangemaakt >= d_from).count()
-    
+    ).join(FaultReport).filter(FaultReport.created_at >= d_from, FaultReport.created_at < d_to).group_by(Machine.name).order_by(db.desc('cnt')).limit(10).all()
+
+    # Warehouse stats (2 агрегата вместо 5 COUNT)
+    warehouse_total, warehouse_low = db.session.query(
+        func.count(VoorraadItem.id),
+        func.coalesce(func.sum(case((db.and_(VoorraadItem.minimum > 0, VoorraadItem.hoeveelheid <= VoorraadItem.minimum), 1), else_=0)), 0),
+    ).one()
+    warehouse_total, warehouse_low = int(warehouse_total or 0), int(warehouse_low or 0)
+    warehouse_incoming, warehouse_outgoing = db.session.query(
+        func.coalesce(func.sum(case((VoorraadMutatie.type == 'inkomend', 1), else_=0)), 0),
+        func.coalesce(func.sum(case((VoorraadMutatie.type == 'uitgaand', 1), else_=0)), 0),
+    ).filter(VoorraadMutatie.aangemaakt >= d_from, VoorraadMutatie.aangemaakt < d_to).one()
+    warehouse_incoming, warehouse_outgoing = int(warehouse_incoming or 0), int(warehouse_outgoing or 0)
+
     # Users stats
     users_total = User.query.filter(User.is_active_user == True).count()
     users_online = UserActivityLog.query.filter(UserActivityLog.action == 'login', UserActivityLog.created_at >= now_local() - timedelta(hours=1)).count()
-    
-    # TWO stats
-    two_total = TechnicalWorkOrder.query.count()
-    two_active = TechnicalWorkOrder.query.filter(TechnicalWorkOrder.status.in_(['draft', 'assigned', 'in_progress', 'pending_approval'])).count()
-    two_completed = TechnicalWorkOrder.query.filter_by(status='completed').count()
-    two_cancelled = TechnicalWorkOrder.query.filter_by(status='cancelled').count()
-    # TWO по механикам
+
+    # TWO stats одним агрегатом
+    two_total, two_active, two_completed, two_cancelled = db.session.query(
+        func.count(TechnicalWorkOrder.id),
+        func.coalesce(func.sum(case((TechnicalWorkOrder.status.in_(['draft', 'assigned', 'in_progress', 'pending_approval']), 1), else_=0)), 0),
+        func.coalesce(func.sum(case((TechnicalWorkOrder.status == 'completed', 1), else_=0)), 0),
+        func.coalesce(func.sum(case((TechnicalWorkOrder.status == 'cancelled', 1), else_=0)), 0),
+    ).one()
+    two_total, two_active, two_completed, two_cancelled = int(two_total or 0), int(two_active or 0), int(two_completed or 0), int(two_cancelled or 0)
+
     from models import Monteur, two_workers
+    # Один GROUP BY вместо N+1 по механикам
+    two_stat_rows = (db.session.query(
+        two_workers.c.worker_id,
+        TechnicalWorkOrder.status,
+        func.count(TechnicalWorkOrder.id),
+    ).join(TechnicalWorkOrder, TechnicalWorkOrder.id == two_workers.c.two_id)
+     .group_by(two_workers.c.worker_id, TechnicalWorkOrder.status).all())
+    two_by_wid = {}
+    for wid, st, cnt in two_stat_rows:
+        d = two_by_wid.setdefault(wid, {'open': 0, 'completed': 0, 'cancelled': 0, 'total': 0})
+        d['total'] += int(cnt or 0)
+        if st == 'completed':
+            d['completed'] += int(cnt or 0)
+        elif st == 'cancelled':
+            d['cancelled'] += int(cnt or 0)
+        elif (st or '') not in ('done', 'closed'):
+            d['open'] += int(cnt or 0)
     two_by_mechanic = []
     for m in Monteur.query.order_by(Monteur.naam).all():
-        twos = (TechnicalWorkOrder.query
-                .join(two_workers, two_workers.c.two_id == TechnicalWorkOrder.id)
-                .filter(two_workers.c.worker_id == m.id)
-                .all())
-        two_by_mechanic.append({
-            'name': m.naam,
-            'open': sum(1 for t in twos if (t.status or '') not in ('completed', 'cancelled', 'done', 'closed')),
-            'completed': sum(1 for t in twos if t.status == 'completed'),
-            'cancelled': sum(1 for t in twos if t.status == 'cancelled'),
-            'total': len(twos),
-        })
-    
-    # Gas cylinder stats
-    cyl_n2_full = GasCylinder.query.filter_by(gas_type='nitrogen', status='full').count()
-    cyl_n2_in_use = GasCylinder.query.filter_by(gas_type='nitrogen', status='in_use').count()
-    cyl_co2_full = GasCylinder.query.filter_by(gas_type='co2', status='full').count()
-    cyl_co2_in_use = GasCylinder.query.filter_by(gas_type='co2', status='in_use').count()
-    
-    # Machine report with filtering
+        d = two_by_wid.get(m.id, {'open': 0, 'completed': 0, 'cancelled': 0, 'total': 0})
+        two_by_mechanic.append({'name': m.naam, **d})
+
+    # Gas cylinder stats одним GROUP BY
+    cyl_rows = {
+        (gt, st): int(cnt or 0)
+        for gt, st, cnt in db.session.query(GasCylinder.gas_type, GasCylinder.status, func.count(GasCylinder.id))
+        .filter(GasCylinder.status.in_(['full', 'in_use']))
+        .group_by(GasCylinder.gas_type, GasCylinder.status).all()
+    }
+    cyl_n2_full = int(cyl_rows.get(('nitrogen', 'full'), 0))
+    cyl_n2_in_use = int(cyl_rows.get(('nitrogen', 'in_use'), 0))
+    cyl_co2_full = int(cyl_rows.get(('co2', 'full'), 0))
+    cyl_co2_in_use = int(cyl_rows.get(('co2', 'in_use'), 0))
+
     section_filter = request.args.get('section', '')
     group_filter = request.args.get('group', '')
-    
-    machines_q = Machine.query.order_by(Machine.name)
-    if section_filter:
-        machines_q = machines_q.filter_by(section_id=int(section_filter))
-    
+
+    from sqlalchemy.orm import joinedload
+    machines_q = Machine.query.options(joinedload(Machine.section)).order_by(Machine.name)
+    sec_id_int = safe_int(section_filter)
+    if sec_id_int:
+        machines_q = machines_q.filter_by(section_id=sec_id_int)
+
     all_machines = machines_q.all()
     sections = FactorySection.query.order_by(FactorySection.name).all()
     groups = ResponsibleGroup.query.order_by(ResponsibleGroup.name).all()
-    
-    # Bulk-fetch fault stats — single query instead of 5N
+
     machine_report = []
+    m_ids = [m.id for m in all_machines]
     fault_stats = db.session.query(
         FaultReport.machine_id,
         func.count().label('total_faults'),
-        func.sum(case((FaultReport.created_at >= d_from, 1), else_=0)).label('period_faults'),
+        func.sum(case((db.and_(FaultReport.created_at >= d_from, FaultReport.created_at < d_to), 1), else_=0)).label('period_faults'),
         func.sum(case((FaultReport.status.in_(['open', 'accepted', 'in_progress']), 1), else_=0)).label('open_faults'),
         func.sum(case((FaultReport.priority == 'critical', 1), else_=0)).label('critical_faults')
-    ).group_by(FaultReport.machine_id).all()
+    ).filter(FaultReport.machine_id.isnot(None), FaultReport.machine_id.in_(m_ids) if m_ids else False).group_by(FaultReport.machine_id).all()
     fault_map = {mid: (tf, pf, of_, cf) for mid, tf, pf, of_, cf in fault_stats}
 
-    # Bulk-fetch last fault per machine
+    # Последнее замечание по каждому станку одним запросом (вместо N+1!)
     last_faults = {}
-    for mid in fault_map:
-        lf = FaultReport.query.filter(FaultReport.machine_id == mid).order_by(FaultReport.created_at.desc()).first()
-        last_faults[mid] = lf
+    if fault_map:
+        max_fids = [r[0] for r in db.session.query(func.max(FaultReport.id)).filter(FaultReport.machine_id.in_(list(fault_map.keys()))).group_by(FaultReport.machine_id).all() if r[0]]
+        if max_fids:
+            for lf in FaultReport.query.filter(FaultReport.id.in_(max_fids)).all():
+                last_faults[lf.machine_id] = lf
 
     machine_map = {m.id: m for m in all_machines}
     for mid, (tf, pf, of_, cf) in fault_map.items():
@@ -260,22 +300,29 @@ def stats_export():
         }
     }
     
-    # Machine report
-    section_filter = request.args.get('section', '')
-    machines_q = Machine.query.order_by(Machine.name)
-    if section_filter:
-        machines_q = machines_q.filter_by(section_id=int(section_filter))
-    
+    # Machine report — 1 GROUP BY вместо 4N+1 запросов
+    section_id_e = safe_int(request.args.get('section', ''))
+    from sqlalchemy.orm import joinedload as _jl
+    machines_q = Machine.query.options(_jl(Machine.section)).order_by(Machine.name)
+    if section_id_e:
+        machines_q = machines_q.filter_by(section_id=section_id_e)
+    m_list = machines_q.all()
+    m_ids = [m.id for m in m_list]
+    f_rows = db.session.query(
+        FaultReport.machine_id,
+        func.count(FaultReport.id),
+        func.coalesce(func.sum(case((db.and_(FaultReport.created_at >= d_from, FaultReport.created_at < d_to), 1), else_=0)), 0),
+        func.coalesce(func.sum(case((FaultReport.status.in_(['open', 'accepted', 'in_progress']), 1), else_=0)), 0),
+        func.coalesce(func.sum(case((FaultReport.priority == 'critical', 1), else_=0)), 0),
+    ).filter(FaultReport.machine_id.in_(m_ids) if m_ids else False).group_by(FaultReport.machine_id).all()
+    fmap = {mid: (int(tf or 0), int(pf or 0), int(of_ or 0), int(cf or 0)) for mid, tf, pf, of_, cf in f_rows}
     machine_data = []
-    for m in machines_q.all():
-        total_f = FaultReport.query.filter(FaultReport.machine_id == m.id).count()
-        period_f = FaultReport.query.filter(FaultReport.machine_id == m.id, FaultReport.created_at >= d_from).count()
-        open_f = FaultReport.query.filter(FaultReport.machine_id == m.id, FaultReport.status.in_(['open', 'accepted', 'in_progress'])).count()
-        critical_f = FaultReport.query.filter(FaultReport.machine_id == m.id, FaultReport.priority == 'critical').count()
+    for m in m_list:
+        tf, pf, of_, cf = fmap.get(m.id, (0, 0, 0, 0))
         machine_data.append({
             'name': m.name, 'type': m.machine_type or '', 'serial': m.serial_number or '',
             'section': m.section.name if m.section else '',
-            'total': total_f, 'period': period_f, 'open': open_f, 'critical': critical_f
+            'total': tf, 'period': pf, 'open': of_, 'critical': cf
         })
     machine_data.sort(key=lambda x: x['period'], reverse=True)
     
@@ -646,26 +693,44 @@ def stats_export():
 @login_required
 @role_required('admin', 'director')
 def stats_parts():
-    low_stock = VoorraadItem.query.filter(VoorraadItem.hoeveelheid <= VoorraadItem.minimum).all()
-    recent_usage = VoorraadMutatie.query.filter_by(type='uitgaand').order_by(VoorraadMutatie.aangemaakt.desc()).limit(20).all()
+    from sqlalchemy.orm import joinedload
+    low_stock = VoorraadItem.query.filter(VoorraadItem.minimum > 0, VoorraadItem.hoeveelheid <= VoorraadItem.minimum).limit(200).all()
+    recent_usage = VoorraadMutatie.query.options(joinedload(VoorraadMutatie.item)).filter_by(type='uitgaand').order_by(VoorraadMutatie.aangemaakt.desc()).limit(20).all()
     return render_template('stats_parts.html', low_stock=low_stock, recent_usage=recent_usage)
 
 @bp.route('/api/stats')
 @login_required
+@role_required('admin', 'director')
 def api_stats():
+    today = now_local().date()
+    start_d = today - timedelta(days=29)
+    end_dt = datetime.combine(today + timedelta(days=1), datetime.min.time())
+    start_dt = datetime.combine(start_d, datetime.min.time())
+    # 3 групповых запроса вместо 30+6+2N+1!
+    day_rows = dict(
+        db.session.query(func.date(Opdracht.aangemaakt), func.count(Opdracht.id))
+        .filter(Opdracht.aangemaakt >= start_dt, Opdracht.aangemaakt < end_dt)
+        .group_by(func.date(Opdracht.aangemaakt)).all()
+    )
     days = []
     for i in range(29, -1, -1):
-        dag = now_local().date() - timedelta(days=i)
-        c = Opdracht.query.filter(Opdracht.aangemaakt >= datetime.combine(dag, datetime.min.time()),
-            Opdracht.aangemaakt < datetime.combine(dag + timedelta(days=1), datetime.min.time())).count()
-        days.append({'date': dag.strftime('%d.%m'), 'count': c})
-    statuses = {}
-    for s in ['aangenomen','diagnose','in behandeling','gereed','afgeleverd','geannuleerd']:
-        statuses[s] = Opdracht.query.filter_by(status=s).count()
+        dag = today - timedelta(days=i)
+        key = dag.isoformat()
+        days.append({'date': dag.strftime('%d.%m'), 'count': int(day_rows.get(key, 0))})
+    st_counts = dict(db.session.query(Opdracht.status, func.count(Opdracht.id)).group_by(Opdracht.status).all())
+    statuses = {s: int(st_counts.get(s, 0)) for s in ('aangenomen', 'diagnose', 'in behandeling', 'gereed', 'afgeleverd', 'geannuleerd')}
+    w_rows = dict(
+        db.session.query(Opdracht.monteur_id, func.count(Opdracht.id))
+        .filter(Opdracht.status == 'afgeleverd')
+        .group_by(Opdracht.monteur_id).all()
+    )
+    w_rev = dict(
+        db.session.query(Opdracht.monteur_id, func.coalesce(func.sum(Opdracht.totaal), 0))
+        .filter(Opdracht.status == 'afgeleverd')
+        .group_by(Opdracht.monteur_id).all()
+    )
     wdata = []
     for w in Monteur.query.filter_by(actief=True).all():
-        cnt = Opdracht.query.filter_by(monteur_id=w.id, status='afgeleverd').count()
-        rev = db.session.query(db.func.sum(Opdracht.totaal)).filter_by(monteur_id=w.id, status='afgeleverd').scalar() or 0
-        wdata.append({'id': w.id, 'name': w.naam, 'orders': cnt, 'revenue': float(rev)})
+        wdata.append({'id': w.id, 'name': w.naam, 'orders': int(w_rows.get(w.id, 0)), 'revenue': float(w_rev.get(w.id, 0) or 0)})
     return jsonify({'days': days, 'statuses': statuses, 'workers': wdata})
 

@@ -13,7 +13,7 @@ from models import (Contractor, FactorySection, FaultReport, Machine,
                     MaintenanceRecord, PurchaseRequest, TechnicalWorkOrder,
                     User, Verantwoordelijke, VoorraadItem, db)
 from security import director_only
-from utils import (acquire_lock, log_audit, release_lock, role_required,
+from utils import (acquire_lock, log_audit, release_lock, resolve_user_id, role_required,
                    safe_commit, safe_float, safe_int, sanitize_like,
                    save_uploaded_file)
 
@@ -29,26 +29,33 @@ def machines_list():
         if q:
             like = f'%{sanitize_like(q)}%'
             query = query.filter(db.or_(
-                Machine.name.ilike(like),
-                Machine.machine_type.ilike(like),
-                Machine.serial_number.ilike(like),
-                Machine.manufacturer.ilike(like),
-                Machine.description.ilike(like),
+                Machine.name.ilike(like, escape='\\'),
+                Machine.machine_type.ilike(like, escape='\\'),
+                Machine.serial_number.ilike(like, escape='\\'),
+                Machine.manufacturer.ilike(like, escape='\\'),
+                Machine.description.ilike(like, escape='\\'),
             ))
         return query
 
     from models import FaultReport as _FR
     if current_user.has_role('admin', 'director', 'technician', 'architect') or \
             (current_user.username or '').lower() == 'architekt':
-        # все машины одним списком + поиск — иначе новые станки «теряются»
-        # на последней странице пагинации (случай Meat slicer MBC 330)
         pagination = _filtered(
-            Machine.query.options(db.joinedload(Machine.section))
-            .order_by(Machine.name)
+            Machine.query.options(
+                db.joinedload(Machine.section),
+                db.joinedload(Machine.responsible_person),
+                db.joinedload(Machine.responsible_user),
+            ).order_by(Machine.name)
         ).paginate(page=page, per_page=200, error_out=False)
         machines = pagination.items
     else:
-        machines = current_user.assigned_machines
+        from security import filter_machines_for_user
+        mq = filter_machines_for_user(Machine.query.options(
+            db.joinedload(Machine.section),
+            db.joinedload(Machine.responsible_person),
+            db.joinedload(Machine.responsible_user),
+        ))
+        machines = _filtered(mq).order_by(Machine.name).all()
         pagination = None
     # счётчик заявок ОДНИМ запросом (вместо N+1 по m.faults)
     fault_counts = {}
@@ -82,7 +89,8 @@ def machines_map_3d():
 def machine_new():
     if request.method == 'POST':
         m = Machine(
-            name=request.form['name'],
+            name=(request.form.get('name') or '').strip() or 'Machine',
+            status=(request.form.get('status') or 'active').strip() or 'active',
             description=request.form.get('description', ''),
             serial_number=request.form.get('serial_number', ''),
             machine_type=request.form.get('machine_type', ''),
@@ -120,9 +128,11 @@ def machine_new():
             if filename:
                 m.photo = filename
         for uid in request.form.getlist('assigned_users'):
-            u = User.query.get(int(uid))
-            if u:
-                m.assigned_users.append(u)
+            uid_i = safe_int(uid)
+            if uid_i:
+                u = db.session.get(User, uid_i)
+                if u:
+                    m.assigned_users.append(u)
         if not safe_commit():
             flash(_('Save failed. Please try again.'), 'error')
             return redirect(url_for('machines.machine_new'))
@@ -139,12 +149,30 @@ def machine_new():
 @bp.route('/<int:machine_id>')
 @login_required
 def machine_detail(machine_id):
-    m = Machine.query.get_or_404(machine_id)
-    faults = FaultReport.query.filter_by(machine_id=m.id).order_by(FaultReport.created_at.desc()).all()
-    maintenance = MaintenanceRecord.query.filter_by(machine_id=m.id).order_by(MaintenanceRecord.date_performed.desc()).all()
-    warehouse_items = VoorraadItem.query.order_by(VoorraadItem.naam).all()
+    from sqlalchemy.orm import joinedload, selectinload
+    from security import machine_visible_for_user
+    m = (Machine.query
+         .options(joinedload(Machine.section),
+                  joinedload(Machine.responsible_person),
+                  joinedload(Machine.responsible_user),
+                  joinedload(Machine.contractor_rel),
+                  selectinload(Machine.assigned_users),
+                  selectinload(Machine.documents),
+                  selectinload(Machine.spare_parts).joinedload(MachineSparePart.warehouse_item),
+                  selectinload(Machine.consumables).joinedload(MachineConsumable.warehouse_item))
+         .get_or_404(machine_id))
+    if not machine_visible_for_user(m):
+        flash(_('Access denied. Insufficient rights.'), 'error')
+        return redirect(url_for('machines.machines_list'))
+    faults = (FaultReport.query.options(joinedload(FaultReport.technician))
+              .filter_by(machine_id=m.id).order_by(FaultReport.created_at.desc()).limit(100).all())
+    maintenance = (MaintenanceRecord.query.options(joinedload(MaintenanceRecord.performer))
+                   .filter_by(machine_id=m.id).order_by(MaintenanceRecord.date_performed.desc()).limit(100).all())
+    is_tech_staff = current_user.has_role('admin', 'technician')
+    warehouse_items = (VoorraadItem.query.order_by(VoorraadItem.naam).limit(200).all() if is_tech_staff else [])
     timeline = _build_machine_timeline(m.id, limit=80)
-    ensure_machine_to_checklists(m.id)
+    if is_tech_staff and not MachineTOChecklist.query.filter_by(machine_id=m.id).first():
+        ensure_machine_to_checklists(m.id)
     checks = MachineTOChecklist.query.filter_by(machine_id=m.id, is_active=True).order_by(
         MachineTOChecklist.period, MachineTOChecklist.sort_order, MachineTOChecklist.id).all()
     checklist_by_period = {k: [] for k in TO_PERIODS}
@@ -309,7 +337,10 @@ def _build_machine_timeline(machine_id, limit=100):
 @bp.route('/<int:machine_id>/timeline')
 @login_required
 def machine_timeline(machine_id):
-    m = Machine.query.get_or_404(machine_id)
+    from security import machine_visible_for_user
+    m = db.get_or_404(Machine, machine_id)
+    if not machine_visible_for_user(m):
+        return jsonify({'error': 'Forbidden'}), 403
     limit = min(max(request.args.get('limit', 100, type=int), 1), 500)
     events = _build_machine_timeline(m.id, limit=limit)
     if request.args.get('format') == 'html':
@@ -322,14 +353,15 @@ def machine_timeline(machine_id):
 @role_required('admin', 'director')
 @director_only('tim', 'peter')
 def machine_edit(machine_id):
-    m = Machine.query.get_or_404(machine_id)
+    uid_lock = resolve_user_id()
+    m = db.get_or_404(Machine, machine_id)
     if request.method == 'POST':
         # Verify lock on save
-        ok, lock_info = acquire_lock('machine', machine_id, current_user.id, current_user.username)
+        ok, lock_info = acquire_lock('machine', machine_id, uid_lock, current_user.username)
         if not ok:
             flash(_('Record is being edited by %(user)s. Try again later.', user=lock_info.get('user_name', '?')), 'error')
             return redirect(url_for('machines.machine_detail', machine_id=m.id))
-        m.name = request.form['name']
+        m.name = (request.form.get('name') or m.name).strip() or m.name
         m.description = request.form.get('description', '')
         m.serial_number = request.form.get('serial_number', '')
         m.machine_type = request.form.get('machine_type', '')
@@ -373,17 +405,19 @@ def machine_edit(machine_id):
                 m.photo = filename
         m.assigned_users = []
         for uid in request.form.getlist('assigned_users'):
-            u = User.query.get(int(uid))
-            if u:
-                m.assigned_users.append(u)
+            uid_i = safe_int(uid)
+            if uid_i:
+                u = db.session.get(User, uid_i)
+                if u:
+                    m.assigned_users.append(u)
         if not safe_commit():
             flash(_('Save failed. Please try again.'), 'error')
             return redirect(url_for('machines.machine_edit', machine_id=m.id))
-        release_lock('machine', machine_id, current_user.id)
+        release_lock('machine', machine_id, uid_lock)
         flash(_('Machine updated'), 'success')
         return redirect(url_for('machines.machine_detail', machine_id=m.id))
     # GET: acquire lock
-    ok, lock_info = acquire_lock('machine', machine_id, current_user.id, current_user.username)
+    ok, lock_info = acquire_lock('machine', machine_id, uid_lock, current_user.username)
     if not ok:
         flash(_('⚠️ This record is being edited by %(user)s (since %(time)s). You cannot edit it now.', user=lock_info.get('user_name', '?'), time=lock_info.get('locked_at', '?')), 'error')
         return redirect(url_for('machines.machine_detail', machine_id=m.id))
@@ -407,12 +441,21 @@ def machine_delete(machine_id):
     if open_faults > 0:
         flash(_('Cannot delete machine with {} open fault reports').format(open_faults), 'error')
         return redirect(url_for('machines.machine_detail', machine_id=m.id))
-    FaultReport.query.filter_by(machine_id=m.id).update({'machine_id': None})
-    MaintenanceRecord.query.filter_by(machine_id=m.id).delete()
-    MachinePart.query.filter_by(machine_id=m.id).delete()
-    MachineConsumable.query.filter_by(machine_id=m.id).delete()
-    MachineDocument.query.filter_by(machine_id=m.id).delete()
-    MachineSparePart.query.filter_by(machine_id=m.id).delete()
+    from models import MaintenancePhoto, MuleDevice, SavedDocument
+    FaultReport.query.filter_by(machine_id=m.id).update({'machine_id': None}, synchronize_session=False)
+    for mr in MaintenanceRecord.query.filter_by(machine_id=m.id).all():
+        MaintenancePhoto.query.filter_by(maintenance_id=mr.id).delete(synchronize_session=False)
+    MaintenanceRecord.query.filter_by(machine_id=m.id).delete(synchronize_session=False)
+    MachinePart.query.filter_by(machine_id=m.id).delete(synchronize_session=False)
+    MachineConsumable.query.filter_by(machine_id=m.id).delete(synchronize_session=False)
+    MachineDocument.query.filter_by(machine_id=m.id).delete(synchronize_session=False)
+    MachineSparePart.query.filter_by(machine_id=m.id).delete(synchronize_session=False)
+    MachineTOChecklist.query.filter_by(machine_id=m.id).delete(synchronize_session=False)
+    MaintenancePlan.query.filter_by(machine_id=m.id).update({'machine_id': None}, synchronize_session=False)
+    TechnicalWorkOrder.query.filter_by(machine_id=m.id).update({'machine_id': None}, synchronize_session=False)
+    PurchaseRequest.query.filter_by(machine_id=m.id).update({'machine_id': None}, synchronize_session=False)
+    MuleDevice.query.filter_by(machine_id=m.id).update({'machine_id': None}, synchronize_session=False)
+    SavedDocument.query.filter_by(machine_id=m.id).update({'machine_id': None}, synchronize_session=False)
     m.assigned_users = []
     db.session.delete(m)
     if not safe_commit():

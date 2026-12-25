@@ -25,7 +25,7 @@ def norm_header(s):
     """Заголовок → плоский ключ: 'Leverdatum (kg.)' -> 'leverdatumkg'."""
     s = (s or '').strip().lower()
     s = s.replace('ё', 'е')
-    for ch in ' \t_-\./()[]{},:;\'"`+*&%$#@!?|\\<>=~^':
+    for ch in ' \t_-\\./()[]{},:;\'"`+*&%$#@!?|<>~=^':
         s = s.replace(ch, '')
     return s
 
@@ -180,17 +180,33 @@ def guess_mapping(headers):
             if nh in syns:
                 best = idx
                 break
-        if best is None:
-            # частичное совпадение (заголовок длиннее синонима или наоборот)
+    # Проход 1: точное совпадение по всем полям (чтобы 'Status' не крало 'st' -> qty!)
+    for field, syns in FIELD_SYNONYMS.items():
+        best = None
+        for idx, nh in enumerate(normed):
+            if idx in used or not nh:
+                continue
+            if nh in syns:
+                best = idx
+                break
+        mapping[field] = best
+        if best is not None:
+            used.add(best)
+    # Проход 2: частичное совпадение (только синонимы >= 4 символов, от длинных к коротким)
+    for field, syns in FIELD_SYNONYMS.items():
+        if mapping.get(field) is not None:
+            continue
+        sorted_syns = sorted([s for s in syns if s and len(s) >= 4], key=len, reverse=True)
+        best = None
+        for syn in sorted_syns:
             for idx, nh in enumerate(normed):
                 if idx in used or not nh:
                     continue
-                for syn in syns:
-                    if syn and (nh.startswith(syn) or nh.endswith(syn)):
-                        best = idx
-                        break
-                if best is not None:
+                if nh.startswith(syn) or nh.endswith(syn):
+                    best = idx
                     break
+            if best is not None:
+                break
         mapping[field] = best
         if best is not None:
             used.add(best)
@@ -210,7 +226,6 @@ def parse_date(v):
     s = str(v).strip()
     if not s:
         return None
-    # Excel-серийный номер (например 45123) — если вдруг пришёл числом
     if re.fullmatch(r'\d{5}(\.0+)?', s):
         try:
             n = int(float(s))
@@ -219,12 +234,19 @@ def parse_date(v):
                 return (date(1899, 12, 30) + timedelta(days=n))
         except Exception:
             pass
-    for fmt in ('%Y-%m-%d', '%d-%m-%Y', '%d/%m/%Y', '%Y/%m/%d', '%d.%m.%Y',
-                '%Y-%m-%d %H:%M:%S', '%d-%m-%Y %H:%M', '%Y%m%d'):
+    s_norm = s.replace('T', ' ').strip()
+    for fmt in ('%Y-%m-%d %H:%M:%S', '%d-%m-%Y %H:%M:%S', '%d/%m/%Y %H:%M:%S',
+                '%Y-%m-%d %H:%M', '%d-%m-%Y %H:%M',
+                '%Y-%m-%d', '%d-%m-%Y', '%d/%m/%Y', '%Y/%m/%d', '%d.%m.%Y', '%Y%m%d'):
         try:
-            return datetime.strptime(s[:len(fmt) + 6], fmt).date()
+            return datetime.strptime(s_norm, fmt).date()
         except Exception:
             continue
+    if '.' in s_norm:
+        try:
+            return datetime.strptime(s_norm.split('.')[0], '%Y-%m-%d %H:%M:%S').date()
+        except Exception:
+            pass
     return None
 
 
@@ -275,7 +297,7 @@ def build_orders(headers, rows, mapping):
     """
     def cell(row, field):
         idx = mapping.get(field)
-        if idx is None or idx >= len(row):
+        if idx is None or idx < 0 or idx >= len(row):
             return None
         return row[idx]
 

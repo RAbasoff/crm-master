@@ -72,10 +72,10 @@ def cylinder_failures_list():
     if q:
         like = f'%{q}%'
         query = query.filter(db.or_(
-            CylinderFailure.cylinder_number.ilike(like),
-            CylinderFailure.fault_description.ilike(like),
-            CylinderFailure.remediation.ilike(like)))
-    failures = query.order_by(CylinderFailure.date_broken.desc()).all()
+            CylinderFailure.cylinder_number.ilike(like, escape='\\'),
+            CylinderFailure.fault_description.ilike(like, escape='\\'),
+            CylinderFailure.remediation.ilike(like, escape='\\')))
+    failures = query.order_by(CylinderFailure.date_broken.desc()).limit(300).all()
     return render_template('cylinder_failures.html', failures=failures,
                            status_filter=status, gas_filter=gas, q=q,
                            status_labels=STATUS_LABELS, status_colors=STATUS_COLORS,

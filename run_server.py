@@ -36,8 +36,8 @@ if __name__ == '__main__':
     os.environ.setdefault('FLASK_ENV', 'production')
     os.environ.setdefault('APP_TIMEZONE', 'Europe/Brussels')
     from app import app
-    app.config['TEMPLATES_AUTO_RELOAD'] = True
-    app.config['SEND_FILE_MAX_AGE_DEFAULT'] = 0
+    app.config['TEMPLATES_AUTO_RELOAD'] = (os.environ.get('FLASK_DEBUG') == '1')
+    app.config['SEND_FILE_MAX_AGE_DEFAULT'] = 31536000
 
     # Открыть браузер через 1 сек (необязательно)
     try:
@@ -48,4 +48,4 @@ if __name__ == '__main__':
 
     _print_urls()
     # 0.0.0.0 — слушать всю сеть, чтобы пользователи могли зайти
-    app.run(host='0.0.0.0', port=PORT, debug=False)
+    app.run(host='0.0.0.0', port=PORT, debug=False, threaded=True)

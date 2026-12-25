@@ -260,6 +260,7 @@ def invalidate_shift_cache():
     _SHIFT_DEFS_CACHE.pop('list_all', None)
     _BUILTIN_SHIFTS_ENSURED['ts'] = 0.0
     _SCHED_CACHE.clear()
+    _at_work_cache.clear()
 
 
 def _load_shift_defs_cached():
@@ -883,14 +884,16 @@ def acquire_lock(record_type, record_id, user_id, user_name):
         RecordLock.record_type == record_type,
         RecordLock.record_id == record_id,
         RecordLock.expires_at < now
-    ).delete()
+    ).delete(synchronize_session=False)
 
     existing = RecordLock.query.filter(
         RecordLock.record_type == record_type,
         RecordLock.record_id == record_id
     ).first()
 
-    is_admin = current_user.is_authenticated and getattr(current_user, 'role', '') == 'admin'
+    is_admin = current_user.is_authenticated and (
+        current_user.has_role('admin') if hasattr(current_user, 'has_role') else getattr(current_user, 'role', '') == 'admin'
+    )
 
     if existing:
         if existing.user_id == user_id:

@@ -1,4 +1,21 @@
 {
+  "2.20.12.01": {
+    "nl": [
+      "Applicatie aanzienlijk sneller gemaakt (database-indexen, caching, lichte interface en achtergrondtaken)",
+      "Module «Bellen (WebRTC)» volledig verwijderd — geen achtergrondpolling of belmeldingen meer",
+      "Fouten opgelost in machines, onderhoudskalender, planning, gasflessen, magazijn, storingen, TWO, gebruikers en berichten"
+    ],
+    "ru": [
+      "Значительно ускорена работа всей программы (индексы БД, кэширование, лёгкий интерфейс и фоновые задачи)",
+      "Модуль звонков (WebRTC) полностью удалён — убрана фоновая нагрузка на всех страницах",
+      "Исправлены ошибки во всех модулях: станки, календарь ТО, планирование, газ, склад, заявки, TWO, пользователи и чат"
+    ],
+    "en": [
+      "Major performance optimization across the app (DB indexes, caching, lighter UI and background jobs)",
+      "WebRTC Calls module completely removed — no background polling on any page",
+      "Bug fixes across all modules: machines, maintenance, planning, gas, warehouse, faults, TWO, users and chat"
+    ]
+  },
   "2.20.5.01": {
     "ru": [
       "Кнопка «Обновить» теперь ставит код и перезапускает программу",

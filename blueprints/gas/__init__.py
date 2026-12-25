@@ -6,7 +6,7 @@ import json
 from collections import OrderedDict
 from datetime import datetime, timedelta
 
-from flask import Blueprint, redirect, url_for, flash, render_template
+from flask import Blueprint, redirect, request, url_for, flash, render_template
 from flask_login import login_required, current_user
 from flask_babel import gettext as _
 
@@ -277,9 +277,12 @@ def _normalize_gas_pair(gas_type, keep_id=None, user_id=None):
 
 @bp.before_request
 def check_gas_access():
-    """Check gas section access."""
+    """Check gas section access (allow floor/responsible users onto /gas/quality!)."""
     if not current_user.is_authenticated:
         return redirect(url_for('login'))
+    ep = request.endpoint or ''
+    if ep in ('gas.gas_quality_list', 'gas.gas_quality_new'):
+        return None
     if not user_has_section_access('gas'):
         flash(_('Access denied. Insufficient rights.'), 'error')
         return redirect(url_for('index'))
@@ -387,9 +390,12 @@ def _side_pair(cylinders):
     когда порядок брался из статуса). Без назначенной стороны — свободные
     слоты заполняются по приоритету: в работе → полный на месте → полный.
     """
-    left = next((c for c in cylinders if (c.side or '') == 'left'), None)
-    right = next((c for c in cylinders if (c.side or '') == 'right'), None)
-    rest = [c for c in cylinders if c is not left and c is not right]
+def _side_pair(cylinders):
+    # Показываем на графике только активные/полные баллоны (не returned/empty/scanned!)
+    active = [c for c in cylinders if (c.status or '') in ('in_use', 'full')]
+    left = next((c for c in active if (c.side or '') == 'left'), None)
+    right = next((c for c in active if (c.side or '') == 'right'), None)
+    rest = [c for c in active if c is not left and c is not right]
 
     def _prio(c):
         if c.status == 'in_use':
@@ -410,26 +416,15 @@ def _side_pair(cylinders):
 @bp.route('/')
 @login_required
 def gas_dashboard():
-    """Main gas module view with interactive cylinder visualization"""
-    # Auto-archive previous month (empty cylinders + monthly counters)
+    """Main gas module view — batch-loaded without uncommitted GET write lock."""
     now = now_local()
     _auto_archive(now)
-
-    # Самоисцеление пары: 1 in_use + максимум 2 подключённых (left/right).
-    # Лечит исторические данные (когда in_use было >1).
-    try:
-        for _gt in GAS_TYPES:
-            _normalize_gas_pair(_gt)
-        db.session.flush()
-    except Exception:
-        db.session.rollback()
 
     cylinders = GasCylinder.query.order_by(GasCylinder.gas_type, GasCylinder.cylinder_number).all()
     components = GasSystemComponent.query.order_by(
         GasSystemComponent.gas_type, GasSystemComponent.component_type).all()
-    # All orders grouped by month (for collapsible Bestellingen)
     orders = CylinderOrder.query.order_by(CylinderOrder.ordered_at.desc()).limit(10).all()
-    orders_all = CylinderOrder.query.order_by(CylinderOrder.ordered_at.desc()).all()
+    orders_all = CylinderOrder.query.order_by(CylinderOrder.ordered_at.desc()).limit(200).all()
     orders_by_month = _orders_by_month(orders_all, now)
 
     n2_cylinders = [c for c in cylinders if c.gas_type == 'nitrogen']
@@ -487,11 +482,12 @@ def gas_dashboard():
     stats['mixed_received_month'] = mixed_received
     stats['total_received_month'] = n2_received + co2_received + mixed_received
 
-    # Заказано с начала месяца (все заказы)
+    # Заказано с начала месяца (включая mixed!)
     orders_month = CylinderOrder.query.filter(CylinderOrder.ordered_at >= month_start).all()
     stats['ordered_n2_month'] = sum(o.quantity or 0 for o in orders_month if o.gas_type == 'nitrogen')
     stats['ordered_co2_month'] = sum(o.quantity or 0 for o in orders_month if o.gas_type == 'co2')
-    stats['ordered_total_month'] = stats['ordered_n2_month'] + stats['ordered_co2_month']
+    stats['ordered_mixed_month'] = sum(o.quantity or 0 for o in orders_month if o.gas_type == 'mixed')
+    stats['ordered_total_month'] = stats['ordered_n2_month'] + stats['ordered_co2_month'] + stats['ordered_mixed_month']
 
     # Итого в наличии + неисправности + в работе (с указанием стороны)
     stats['total_on_hand'] = stats['n2_total'] + stats['co2_total'] + balance['mixed']['total']

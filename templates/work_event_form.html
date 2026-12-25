@@ -7,6 +7,7 @@
 </div>
 <div class="card" style="max-width:560px">
     <form method="POST">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <div class="form-group">
             <label>{{ _('Title') }} *</label>
             <input type="text" name="title" value="{{ event.title if event else '' }}" required>

@@ -1,7 +1,8 @@
 """Machine parts, documents, maintenance records, transfer acts."""
+import html as _html
 import json
 import os
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from flask import (Response, current_app, flash, jsonify, redirect,
                    render_template, request, send_file, send_from_directory,
@@ -11,23 +12,71 @@ from flask_login import current_user, login_required
 from sqlalchemy.exc import IntegrityError
 
 from models import (Machine, MachineDocument, MachinePart, MaintenancePhoto,
-                    MaintenanceRecord, SavedDocument, User, Verantwoordelijke,
+                    MaintenanceRecord, PartMaintenanceLog, SavedDocument, User, Verantwoordelijke,
                     db, now_local)
-from security import director_only
+from security import director_only, machine_visible_for_user
 from utils import (log_audit, next_document_number, resolve_user_id,
                    role_required, safe_commit, safe_date, safe_float,
                    safe_int, save_uploaded_file)
 from utils import next_document_number as _next_no
 
 from . import _build_act_pdf, bp
-from models import now_local
+
+
+def _recalc_part_dates(p):
+    base = p.installed_date.date() if hasattr(p.installed_date, 'date') else p.installed_date
+    if base:
+        if p.replacement_interval_days and p.replacement_interval_days > 0:
+            p.next_replacement = base + timedelta(days=int(p.replacement_interval_days))
+        if p.maintenance_interval_days and p.maintenance_interval_days > 0:
+            p.next_maintenance = base + timedelta(days=int(p.maintenance_interval_days))
+
 
 @bp.route('/<int:machine_id>/parts')
 @login_required
 def machine_parts(machine_id):
-    m = Machine.query.get_or_404(machine_id)
-    parts = MachinePart.query.filter_by(machine_id=m.id).all()
-    return render_template('machine_parts.html', machine=m, parts=parts)
+    from sqlalchemy.orm import joinedload, selectinload
+    m = db.get_or_404(Machine, machine_id)
+    if not machine_visible_for_user(m):
+        flash(_('Access denied. Insufficient rights.'), 'error')
+        return redirect(url_for('machines.machines_list'))
+    parts = (MachinePart.query
+             .options(joinedload(MachinePart.responsible_user), selectinload(MachinePart.logs))
+             .filter_by(machine_id=m.id).all())
+    users = User.query.filter(User.is_active_user == True).order_by(User.display_name).all()
+    return render_template('machine_parts.html', machine=m, parts=parts,
+                           today=now_local().date(), users=users)
+
+
+@bp.route('/<int:machine_id>/parts/<int:part_id>/log', methods=['POST'])
+@login_required
+@role_required('admin', 'technician')
+def machine_part_log_add(machine_id, part_id):
+    m = db.get_or_404(Machine, machine_id)
+    p = MachinePart.query.filter_by(id=part_id, machine_id=m.id).first_or_404()
+    action_type = (request.form.get('action_type') or 'maintenance').strip()
+    desc = (request.form.get('description') or '').strip()
+    d = safe_date(request.form.get('performed_date')) or now_local()
+    try:
+        db.session.add(PartMaintenanceLog(
+            part_id=p.id,
+            action_type=action_type,
+            description=desc,
+            performed_by=resolve_user_id(),
+            date_performed=d,
+        ))
+        if action_type == 'replacement':
+            p.installed_date = d.date() if hasattr(d, 'date') else d
+            p.last_replaced_date = p.installed_date
+            _recalc_part_dates(p)
+        if not safe_commit():
+            flash(_('Save failed. Please try again.'), 'error')
+        else:
+            flash(_('Log entry added'), 'success')
+    except Exception:
+        db.session.rollback()
+        flash(_('Save failed. Please try again.'), 'error')
+    return redirect(url_for('machines.machine_parts', machine_id=m.id))
 
 
 def _part_form_ctx(m, p=None):
@@ -39,7 +88,7 @@ def _part_form_ctx(m, p=None):
 @login_required
 @role_required('admin', 'technician')
 def machine_new_part(machine_id):
-    m = Machine.query.get_or_404(machine_id)
+    m = db.get_or_404(Machine, machine_id)
     if request.method == 'POST':
         p = MachinePart(
             machine_id=m.id,
@@ -54,6 +103,7 @@ def machine_new_part(machine_id):
             responsible_user_id=safe_int(request.form.get('responsible_user_id')) or None,
             notes=request.form.get('notes', ''),
         )
+        _recalc_part_dates(p)
         db.session.add(p)
         if not safe_commit():
             flash(_('Save failed. Please try again.'), 'error')
@@ -75,8 +125,8 @@ def machine_add_part(machine_id):
 @login_required
 @role_required('admin', 'technician')
 def machine_edit_part(machine_id, part_id):
-    m = Machine.query.get_or_404(machine_id)
-    p = MachinePart.query.get_or_404(part_id)
+    m = db.get_or_404(Machine, machine_id)
+    p = MachinePart.query.filter_by(id=part_id, machine_id=m.id).first_or_404()
     if request.method == 'POST':
         p.name = request.form.get('name', '').strip() or p.name
         p.part_number = request.form.get('part_number', '')
@@ -88,6 +138,7 @@ def machine_edit_part(machine_id, part_id):
         p.maintenance_interval_days = safe_int(request.form.get('maintenance_interval_days')) or None
         p.responsible_user_id = safe_int(request.form.get('responsible_user_id')) or None
         p.notes = request.form.get('notes', '')
+        _recalc_part_dates(p)
         if not safe_commit():
             flash(_('Save failed. Please try again.'), 'error')
         else:
@@ -100,8 +151,9 @@ def machine_edit_part(machine_id, part_id):
 @login_required
 @role_required('admin')
 def machine_delete_part(machine_id, part_id):
-    m = Machine.query.get_or_404(machine_id)
-    p = MachinePart.query.get_or_404(part_id)
+    m = db.get_or_404(Machine, machine_id)
+    p = MachinePart.query.filter_by(id=part_id, machine_id=m.id).first_or_404()
+    PartMaintenanceLog.query.filter_by(part_id=p.id).delete(synchronize_session=False)
     db.session.delete(p)
     if not safe_commit():
         flash(_('Delete failed. Please try again.'), 'error')
@@ -128,7 +180,7 @@ def machine_upload_document(machine_id):
         doc_type=request.form.get('doc_type', 'other'),
         title=request.form.get('title', file.filename),
         filename=filename,
-        uploaded_by=current_user.id
+        uploaded_by=resolve_user_id()
     )
     db.session.add(doc)
     if not safe_commit():
@@ -198,33 +250,37 @@ def machine_transfer_act(machine_id):
 @role_required('admin', 'director', 'technician')
 @director_only('tim', 'peter')
 def machine_transfer_act_save(machine_id):
-    """Сохранить заполненный акт передачи (form-data + CSRF)."""
-    m = Machine.query.get_or_404(machine_id)
-    if request.is_json:
-        data = request.get_json(silent=True) or {}
-        html = (data.get('html') or '').strip()
-        number = (data.get('number') or '').strip()
-        title = (data.get('title') or '').strip()
+    """Сохранить заполненный акт передачи (form-data + JSON + CSRF)."""
+    m = db.get_or_404(Machine, machine_id)
+    is_json = request.is_json
+    payload_json = (request.get_json(silent=True) or {}) if is_json else {}
+    if is_json:
+        html = (payload_json.get('html') or '').strip()
+        number = (payload_json.get('number') or payload_json.get('act_no') or '').strip()
+        title = (payload_json.get('title') or '').strip()
     else:
         html = (request.form.get('html') or '').strip()
-        number = (request.form.get('number') or '').strip()
+        number = (request.form.get('number') or request.form.get('act_no') or '').strip()
         title = (request.form.get('title') or '').strip()
-    if not html and not request.form.get('act_no') and not request.files.get('photo_0') and not request.form.get('items_json'):
+    if not html and not number and not request.files.get('photo_0') and not (payload_json.get('items') or request.form.get('items_json')):
         return jsonify({'ok': False, 'error': 'empty'}), 400
-    # Структурированные поля → PDF (маленький, открывается везде)
-    try:
-        items = json.loads(request.form.get('items_json') or '[]')
-    except Exception:
-        items = []
+    if is_json and isinstance(payload_json.get('items'), list):
+        items = payload_json['items']
+    else:
+        try:
+            items = json.loads(request.form.get('items_json') or '[]')
+        except Exception:
+            items = []
+    src = payload_json if is_json else request.form
     data = {
-        'date': request.form.get('act_date') or '',
-        'location': request.form.get('act_location') or '',
-        'giver': request.form.get('giver') or '',
-        'giver_pos': request.form.get('giver_pos') or '',
-        'receiver': request.form.get('receiver') or '',
-        'receiver_pos': request.form.get('receiver_pos') or '',
-        'reason': request.form.get('reason') or '',
-        'notes': request.form.get('notes') or '',
+        'date': src.get('act_date') or src.get('date') or '',
+        'location': src.get('act_location') or src.get('location') or '',
+        'giver': src.get('giver') or '',
+        'giver_pos': src.get('giver_pos') or '',
+        'receiver': src.get('receiver') or '',
+        'receiver_pos': src.get('receiver_pos') or '',
+        'reason': src.get('reason') or '',
+        'notes': src.get('notes') or '',
         'items': items,
     }
     photo_files = []
@@ -243,7 +299,7 @@ def machine_transfer_act_save(machine_id):
     abs_dir = os.path.join(current_app.config.get('UPLOAD_FOLDER', 'static/uploads'), 'docs', year)
     os.makedirs(abs_dir, exist_ok=True)
     pdf_name = f'{number}.pdf'
-    pdf_rel = os.path.join('uploads', 'docs', year, pdf_name)  # URL: /static/uploads/docs/...
+    pdf_rel = os.path.join('uploads', 'docs', year, pdf_name)
     pdf_path = os.path.join(abs_dir, pdf_name)
     pdf_bytes = None
     try:
@@ -251,15 +307,11 @@ def machine_transfer_act_save(machine_id):
         if pdf_bytes:
             with open(pdf_path, 'wb') as f:
                 f.write(pdf_bytes)
-            print(f'ACT PDF saved {pdf_path} size={len(pdf_bytes)}')
-        else:
-            print('ACT PDF EMPTY')
     except Exception as e:
         print('ACT PDF ERROR', e)
         pdf_bytes = None
-    # компактный HTML (без base64) как дубликат для просмотра
     if not html:
-        html = f"<html><body><h1>{number}</h1><p>{m.name}</p></body></html>"
+        html = f"<html><body><h1>{_html.escape(number)}</h1><p>{_html.escape(m.name)}</p></body></html>"
 
     # Гонка номеров: при дубле пересчитываем номер и переименовываем PDF
     doc = None
@@ -311,16 +363,19 @@ def machine_transfer_act_save(machine_id):
 
 @bp.route('/documents/act/<int:doc_id>/pdf')
 @login_required
+@role_required('admin', 'director', 'technician', 'architect')
 def saved_act_pdf(doc_id):
-    """Отдать PDF акта (надёжный роут)."""
-    d = SavedDocument.query.get_or_404(doc_id)
+    """Отдать PDF акта (с защитой от path traversal и проверкой существования)."""
+    d = db.get_or_404(SavedDocument, doc_id)
     if not d.pdf_file:
         return jsonify({'error': 'no pdf'}), 404
-    # pdf_file = uploads/docs/ГГГГ/файл.pdf
-    rel = d.pdf_file
+    rel = d.pdf_file.replace('\\', '/').lstrip('/')
     if rel.startswith('uploads/'):
         rel = rel[len('uploads/'):]
-    directory = os.path.join(current_app.config.get('UPLOAD_FOLDER', 'static/uploads'), rel)
+    upload_root = os.path.realpath(current_app.config.get('UPLOAD_FOLDER', 'static/uploads'))
+    directory = os.path.realpath(os.path.join(upload_root, rel))
+    if not directory.startswith(upload_root) or not os.path.isfile(directory):
+        return jsonify({'error': 'file not found'}), 404
     return send_file(directory, mimetype='application/pdf', download_name=f'{d.number}.pdf', as_attachment=False)
 
 
@@ -328,7 +383,10 @@ def saved_act_pdf(doc_id):
 @login_required
 def machine_saved_acts(machine_id):
     """Список сохранённых актов по станку."""
-    m = Machine.query.get_or_404(machine_id)
+    m = db.get_or_404(Machine, machine_id)
+    if not current_user.has_role('admin', 'director', 'technician', 'architect') and not machine_visible_for_user(m):
+        flash(_('Access denied. Insufficient rights.'), 'error')
+        return redirect(url_for('machines.machines_list'))
     acts = SavedDocument.query.filter_by(
         machine_id=m.id, doc_type='transfer_act'
     ).order_by(SavedDocument.created_at.desc()).all()
@@ -337,8 +395,11 @@ def machine_saved_acts(machine_id):
 
 @bp.route('/documents/act/<int:doc_id>')
 @login_required
+@role_required('admin', 'director', 'technician', 'architect')
 def saved_act_view(doc_id):
-    d = SavedDocument.query.get_or_404(doc_id)
-    html = d.content_html or '<html><body>empty</body></html>'
-    return Response(html, mimetype='text/html; charset=utf-8')
+    d = db.get_or_404(SavedDocument, doc_id)
+    # Защита от Stored XSS: sandbox CSP запрещает исполнение скриптов внутри HTML-акта
+    resp = Response(d.content_html or '<html><body>empty</body></html>', mimetype='text/html; charset=utf-8')
+    resp.headers['Content-Security-Policy'] = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; sandbox"
+    return resp
 

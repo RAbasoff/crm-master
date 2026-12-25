@@ -123,37 +123,36 @@ def two_list():
     mine = (request.args.get('mine') == '1')
     # joinedload — иначе каждая строка списка тянула machine/workers/fault
     # отдельным запросом (N+1) и страница тормозила с ростом истории
-    from sqlalchemy.orm import joinedload
+    from sqlalchemy.orm import joinedload, selectinload
     from sqlalchemy import case as _case
     q = TechnicalWorkOrder.query.options(
         joinedload(TechnicalWorkOrder.machine),
+        joinedload(TechnicalWorkOrder.section),
         joinedload(TechnicalWorkOrder.fault),
         joinedload(TechnicalWorkOrder.creator),
-        joinedload(TechnicalWorkOrder.workers),
-        joinedload(TechnicalWorkOrder.photos),
+        selectinload(TechnicalWorkOrder.workers),
+        selectinload(TechnicalWorkOrder.photos),
+        selectinload(TechnicalWorkOrder.assignments).joinedload(TWOAssignment.section),
+        selectinload(TechnicalWorkOrder.assignments).joinedload(TWOAssignment.machine),
     )
     if status_f:
         q = q.filter(TechnicalWorkOrder.status == status_f)
-    if mine and current_user.is_authenticated:
+    uid = resolve_user_id()
+    if mine and uid is not None:
         from models import Monteur, two_workers
-        monteur = Monteur.query.filter_by(user_id=resolve_user_id()).first()
+        monteur = Monteur.query.filter_by(user_id=uid).first()
         if monteur:
             q = q.join(two_workers, two_workers.c.two_id == TechnicalWorkOrder.id).filter(
                 two_workers.c.worker_id == monteur.id)
-    if not (current_user.has_role('admin', 'director', 'technician')
-            or getattr(current_user, 'role', '') in ('user', 'responsible')
-            or hasattr(current_user, '_person')):
-        try:
-            q = q.filter_by(created_by=resolve_user_id())
-        except Exception:
-            pass
-    # Сортировка на стороне SQL: сначала открытые, затем по номеру (убыв.).
-    # Раньше список грузился целиком и сортировался дважды в Python.
+    is_staff = current_user.has_role('admin', 'director', 'technician')
+    if not is_staff:
+        # Цеховые/обычные пользователи видят ТОЛЬКО созданные ими TWO (исправлен IDOR!)
+        q = q.filter_by(created_by=uid if uid is not None else -1)
     _OPEN_ST = ('completed', 'cancelled', 'done', 'closed', 'finished')
     orders = q.order_by(
         _case((TechnicalWorkOrder.status.in_(_OPEN_ST), 1), else_=0),
         TechnicalWorkOrder.number.desc(),
-    ).all()
+    ).limit(300).all()
 
     # Группировка: сначала блок «Открытые», затем по году → месяцу.
     from collections import OrderedDict
@@ -288,10 +287,7 @@ def two_new():
                         text=text.strip(), sort_order=j
                     ))
 
-        if not safe_commit():
-            flash(_('Save failed'), 'error')
-            return redirect(request.referrer or '/')
-        # Process equipment assignments (Other equipment)
+        # Process equipment assignments BEFORE single safe_commit (fixes lost equipment assignments when no photos!)
         equipment_ids = request.form.getlist('equipment_ids')
         equipment_descs = request.form.getlist('equipment_descriptions')
         for i, eid in enumerate(equipment_ids):
@@ -304,9 +300,12 @@ def two_new():
                             text=text.strip(), sort_order=j
                         ))
                 continue
+            eid_i = safe_int(eid)
+            if not eid_i:
+                continue
             assignment = TWOAssignment(
                 two_id=two.id,
-                equipment_id=int(eid),
+                equipment_id=eid_i,
                 description=equipment_descs[i] if i < len(equipment_descs) else '',
                 sort_order=i
             )
@@ -321,19 +320,16 @@ def two_new():
 
         # Handle photos
         if 'photos' in request.files:
-            saved = 0
             for photo in request.files.getlist('photos'):
                 if photo.filename:
                     fn = save_uploaded_file(photo, prefix=f"two_{two.id}_")
                     if fn:
                         db.session.add(TWOPhoto(two_id=two.id, filename=fn))
-                        saved += 1
                     else:
                         flash(_('File type not allowed') + f': {photo.filename}', 'error')
-            # фиксируем всё: оборудование, чек-листы, фото
-            if not safe_commit():
-                flash(_('Save failed'), 'error')
-                return redirect(url_for('two.two_detail', two_id=two.id))
+        if not safe_commit():
+            flash(_('Save failed'), 'error')
+            return redirect(url_for('two.two_list'))
         log_audit('create', 'two', two.id, two.number)
         # Механику в телефон сразу при назначении
         if two.workers:
@@ -561,7 +557,26 @@ def suggest_available_dates(worker_id, from_date, count=5):
 @login_required
 @role_required('admin', 'director', 'technician', 'user', 'responsible')
 def two_detail(two_id):
-    two = TechnicalWorkOrder.query.get_or_404(two_id)
+    from sqlalchemy.orm import joinedload, selectinload
+    two = (TechnicalWorkOrder.query
+           .options(joinedload(TechnicalWorkOrder.fault),
+                    joinedload(TechnicalWorkOrder.machine),
+                    joinedload(TechnicalWorkOrder.section),
+                    joinedload(TechnicalWorkOrder.approver),
+                    selectinload(TechnicalWorkOrder.workers),
+                    selectinload(TechnicalWorkOrder.photos),
+                    selectinload(TechnicalWorkOrder.signatures),
+                    selectinload(TechnicalWorkOrder.checklist_items).joinedload(TWOChecklistItem.done_user),
+                    selectinload(TechnicalWorkOrder.assignments).joinedload(TWOAssignment.section),
+                    selectinload(TechnicalWorkOrder.assignments).joinedload(TWOAssignment.machine),
+                    selectinload(TechnicalWorkOrder.assignments).joinedload(TWOAssignment.equipment),
+                    selectinload(TechnicalWorkOrder.assignments).selectinload(TWOAssignment.checklist_items).joinedload(TWOChecklistItem.done_user))
+           .get_or_404(two_id))
+    if not current_user.has_role('admin', 'director', 'technician'):
+        uid = resolve_user_id()
+        if two.created_by != uid:
+            flash(_('Access denied. Insufficient rights.'), 'error')
+            return redirect(url_for('two.two_list'))
     return render_template('two_detail.html', two=two)
 
 @bp.route('/two/<int:two_id>/checklist/add', methods=['POST'])
@@ -690,13 +705,14 @@ def two_add_signature(two_id):
         db.session.add(sig)
         two.status = 'completed'
         two.completed_at = now_local()
-        # Описание работ / детали — приходят с той же формы (Work report)
         two.result = request.form.get('result') or two.result
         two.notes = request.form.get('notes') or two.notes
         two.parts_used = request.form.get('parts_used') or two.parts_used
-        ts = safe_float(request.form.get('time_spent_hours'))
-        if ts is not None:
-            two.time_spent_hours = ts
+        ts_raw = (request.form.get('time_spent_hours') or '').strip()
+        if ts_raw != '':
+            ts = safe_float(ts_raw)
+            if ts is not None:
+                two.time_spent_hours = ts
         # фото из той же формы
         if 'photos' in request.files:
             for photo in request.files.getlist('photos'):

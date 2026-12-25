@@ -25,7 +25,8 @@
 
     <link rel="icon" href="/static/icon-192.png" type="image/png">
     <title>{% block title %}A.B.A.S.O.F.F. - ProMaster {{ _('Version') }} {{ APP_VERSION or '2.15.4' }}{% endblock %}</title>
-    <link rel="stylesheet" href="/static/css/app.css">
+    <script>try{if(localStorage.getItem('darkMode')==='true')document.documentElement.classList.add('dark-mode');}catch(e){}</script>
+    <link rel="stylesheet" href="/static/css/app.css?v={{ APP_VERSION }}">
 </head>
 <body>
     <!-- Toast Container -->
@@ -37,7 +38,7 @@
     <!-- SIDEBAR -->
     <aside class="sidebar" id="sidebar">
         <div class="sidebar-header" style="display:flex;align-items:center;gap:10px">
-            <img src="/static/logo.jpeg" alt="ProMaster" style="width:36px;height:36px;object-fit:contain;border-radius:8px">
+            <img src="/static/logo-sm.webp?v=1" alt="ProMaster" width="36" height="36" style="width:36px;height:36px;object-fit:contain;border-radius:8px">
             <div class="logo">A.B.A.S.O.F.F. <span>ProMaster</span> <span style="font-size:10px;opacity:0.75;font-weight:600;letter-spacing:0">{{ _('Version') }} {{ APP_VERSION or '2.15.4' }}</span></div>
         </div>
         <nav class="sidebar-nav">
@@ -47,7 +48,6 @@
             <a href="/moeskroen/map2d" class="sb-item {% if request.endpoint == 'moeskroen.factory_map_2d' %}active{% endif %}" style="padding-left:32px"><span class="sb-icon" style="font-size:14px">🗺️</span>Moeskroen 2D</a>
             <a href="/moeskroen" class="sb-item {% if request.endpoint == 'moeskroen.dashboard' %}active{% endif %}" style="padding-left:32px"><span class="sb-icon" style="font-size:14px">🏭</span>{{ _('Overview') }}</a>
             <a href="/machines" class="sb-item {% if request.endpoint == 'machines.machines_list' %}active{% endif %}"><span class="sb-icon">⚙️</span>{{ _('Machines') }}</a>
-            <a href="/calls" class="sb-item {% if 'calls' in (request.endpoint or '') %}active{% endif %}"><span class="sb-icon">📞</span>{{ _('Calls') }}</a>
             {% if impersonate_admin_id %}
             <a href="/switch-back" class="sb-item" style="color:#ffb74d;font-weight:700"><span class="sb-icon">↩</span>{{ _('Back to admin') }}</a>
             {% endif %}
@@ -57,7 +57,6 @@
             <a href="/faults" class="sb-item {% if 'fault' in (request.endpoint or '') %}active{% endif %}"><span class="sb-icon">⚠️</span>{{ _('Faults') }}</a>
             <a href="/two" class="sb-item {% if 'two' in (request.endpoint or '') %}active{% endif %}"><span class="sb-icon">📝</span>TWO</a>
             <a href="/chat/" class="sb-item {% if 'chat' in (request.endpoint or '') %}active{% endif %}"><span class="sb-icon">💬</span>{{ _('Chat') }}</a>
-            <a href="/calls" class="sb-item {% if 'calls' in (request.endpoint or '') %}active{% endif %}"><span class="sb-icon">📞</span>{{ _('Calls') }}</a>
             <a href="/messages" class="sb-item {% if 'message' in (request.endpoint or '') %}active{% endif %}"><span class="sb-icon">✉️</span>{{ _('Messages') }}</a>
             {% if impersonate_admin_id %}
             <a href="/switch-back" class="sb-item" style="color:#ffb74d;font-weight:700"><span class="sb-icon">↩</span>{{ _('Back to admin') }}</a>
@@ -170,11 +169,8 @@
             {% if has_access('messages') %}
             <a href="/messages" class="sb-item {% if 'message' in (request.endpoint or '') %}active{% endif %}"><span class="sb-icon">✉️</span>{{ _('Messages') }}</a>
             {% endif %}
-            <a href="/calls" class="sb-item {% if 'calls' in (request.endpoint or '') %}active{% endif %}"><span class="sb-icon">📞</span>{{ _('Calls') }}</a>
             <a href="/notifications" class="sb-item {% if request.endpoint == 'notifications.notifications_list' %}active{% endif %}"><span class="sb-icon">🔔</span>{{ _('Notifications') }}</a>
             </div>
-            {% else %}
-            <a href="/calls" class="sb-item {% if 'calls' in (request.endpoint or '') %}active{% endif %}"><span class="sb-icon">📞</span>{{ _('Calls') }}</a>
             {% endif %}
             
             <div class="sb-section" onclick="toggleSbGroup(this)">{{ _('Staff') }} <span class="sb-arrow">▼</span></div>
@@ -281,7 +277,7 @@
     <!-- TOPBAR -->
     <div class="topbar">
         <button class="sb-toggle" id="sbToggle" onclick="toggleSidebar()">☰</button>
-        <img src="/static/logo.jpeg" alt="ProMaster" style="width:28px;height:28px;object-fit:contain;border-radius:6px" class="topbar-logo">
+        <img src="/static/logo-sm.webp?v=1" alt="ProMaster" width="28" height="28" style="width:28px;height:28px;object-fit:contain;border-radius:6px" class="topbar-logo">
         <div class="search-wrap" id="searchBarWrap">
             <form action="/search" method="GET" style="position:relative">
                 <span class="search-icon">🔍</span>
@@ -316,7 +312,6 @@
             </div>
             {% endif %}
             <div class="tb-sep"></div>
-            <button class="tb-btn" id="installBtn" onclick="installPWA()" style="display:none;color:#27ae60" title="{{ _('Install App') }}">📲</button>
             <button class="tb-btn" id="offlineBtn" onclick="toggleOfflinePanel()" style="display:none" title="{{ _("Offline") }}">
                 📴<span id="offlineCount" style="display:none;position:absolute;top:2px;right:2px;background:#f39c12;color:white;font-size:10px;font-weight:700;min-width:16px;height:16px;line-height:16px;text-align:center;border-radius:8px;padding:0 4px;border:2px solid white">0</span>
             </button>
@@ -325,11 +320,6 @@
             <a href="/chat/" class="tb-btn" style="position:relative;text-decoration:none" title="{{ _('Chat') }}">
                 ✉️{% if chat_unread > 0 %}<span style="position:absolute;top:2px;right:2px;background:#25d366;color:white;font-size:10px;font-weight:700;min-width:16px;height:16px;line-height:16px;text-align:center;border-radius:8px;padding:0 4px;border:2px solid white">{{ chat_unread }}</span>{% endif %}
             </a>
-            {% if current_user.is_authenticated %}
-            <a href="/calls" id="callsBtn" class="tb-btn {% if request.endpoint and 'calls' in (request.endpoint or '') %}active{% endif %}" style="position:relative;text-decoration:none" title="{{ _('Calls') }}">
-                📞
-            </a>
-            {% endif %}
             <button class="tb-btn" id="notifBtn" onclick="toggleNotifications()" style="position:relative">
                 🔔<span id="notifCount" style="display:none;position:absolute;top:2px;right:2px;background:#e74c3c;color:white;font-size:10px;font-weight:700;min-width:16px;height:16px;line-height:16px;text-align:center;border-radius:8px;padding:0 4px;border:2px solid white"></span>
             </button>
@@ -399,6 +389,7 @@ window.__BOOT = {
         "Choose": {{ _("Choose")|tojson }},
         "Click to view changes": {{ _("Click to view changes")|tojson }},
         "Enable notifications": {{ _("Enable notifications")|tojson }},
+        "Open from the home screen icon to enable notifications": {{ _("Open from the home screen icon to enable notifications")|tojson }},
         "Install ProMaster": {{ _("Install ProMaster")|tojson }},
         "Install on iPhone": {{ _("Install on iPhone")|tojson }},
         "Later": {{ _("Later")|tojson }},
@@ -428,26 +419,14 @@ window.__BOOT = {
         "Ask the administrator to install the update": {{ _("Ask the administrator to install the update")|tojson }},
         "Updates take effect after restarting the app": {{ _("Updates take effect after restarting the app")|tojson }},
         "View all results": {{ _("View all results")|tojson }},
-        "View as this user?": {{ _("View as this user?")|tojson }},
-        "Calls": {{ _("Calls")|tojson }},
-        "Incoming call": {{ _("Incoming call")|tojson }},
-        "Incoming call…": {{ _("Incoming call…")|tojson }},
-        "Incoming video call…": {{ _("Incoming video call…")|tojson }},
-        "Answer": {{ _("Answer")|tojson }},
-        "Decline": {{ _("Decline")|tojson }},
-        "Hang up": {{ _("Hang up")|tojson }},
-        "Mute": {{ _("Mute")|tojson }},
-        "Unmute": {{ _("Unmute")|tojson }},
-        "In call": {{ _("In call")|tojson }},
-        "Connected": {{ _("Connected")|tojson }},
-        "Call error": {{ _("Call error")|tojson }}
+        "View as this user?": {{ _("View as this user?")|tojson }}
     }
 };
 </script>
-<script src="/static/js/base-app.js?v=19"></script>
-    <script src="/static/js/offline-queue.js"></script>
-    <script src="/static/js/photo-viewer.js"></script>
-    <script src="/static/js/image-compress.js"></script>
+<script src="/static/js/base-app.js?v={{ APP_VERSION }}"></script>
+    <script src="/static/js/offline-queue.js?v={{ APP_VERSION }}"></script>
+    <script src="/static/js/photo-viewer.js?v={{ APP_VERSION }}" defer></script>
+    <script src="/static/js/image-compress.js?v={{ APP_VERSION }}" defer></script>
     
     
     <!-- Translation strings for JS -->
@@ -462,7 +441,8 @@ window.__BOOT = {
         replace: '{{ _("REPLACE") }}',
         remaining: '{{ _("Remaining") }}',
         needOrder: '{{ _("NEED TO ORDER!") }}',
-        canReplace: {{ 'true' if current_user.has_role('admin', 'director') else 'false' }}
+        canReplace: {{ 'true' if current_user.has_role('admin', 'director') else 'false' }},
+        canMaint: {{ 'true' if has_access('maintenance') else 'false' }}
     };
     </script>
     
@@ -493,12 +473,13 @@ window.__BOOT = {
                 const el = document.createElement('div');
                 el.id = 'toolWearToast';
                 el.style.cssText = 'position:fixed;bottom:20px;left:20px;z-index:2000;max-width:360px;background:#1a1a2e;color:#eee;padding:12px 14px;border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.25);border-left:4px solid #f39c12;font-size:13px;cursor:pointer';
-                el.innerHTML = '<div style="font-weight:700;margin-bottom:4px">🔪 {{ _("Knife wear") }}</div>' +
-                    '<div style="opacity:.9">' + first.machine + ' — ' + first.wear + '%' +
-                    (n > 1 ? ' · ' + '{{ _("and") }}' + ' ' + (n - 1) : '') + '</div>' +
+                const _esc = window.esc || function(s){var d=document.createElement('div');d.textContent=s||'';return d.innerHTML;};
+                el.innerHTML = '<div style="font-weight:700;margin-bottom:4px">🔪 ' + {{ _("Knife wear")|tojson }} + '</div>' +
+                    '<div style="opacity:.9">' + _esc(first.machine) + ' — ' + _esc(first.wear) + '%' +
+                    (n > 1 ? ' · ' + {{ _("and")|tojson }} + ' ' + (n - 1) : '') + '</div>' +
                     '<div style="margin-top:8px;display:flex;gap:8px">' +
-                    '<a href="/tool-wear" style="color:#5b9cf6;font-weight:600;text-decoration:none">{{ _("Open") }}</a>' +
-                    '<span style="opacity:.5">{{ _("Close") }}</span></div>';
+                    '<a href="/tool-wear" style="color:#5b9cf6;font-weight:600;text-decoration:none">' + {{ _("Open")|tojson }} + '</a>' +
+                    '<span style="opacity:.5">' + {{ _("Close")|tojson }} + '</span></div>';
                 el.addEventListener('click', function(e) {
                     if (e.target.tagName !== 'A') el.remove();
                 });
@@ -557,25 +538,29 @@ window.__BOOT = {
                 overlay.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.85);z-index:9999;display:flex;justify-content:center;align-items:center;padding:12px';
 
                 let list = '';
+                const _escTO = window.esc || function(s){var d=document.createElement('div');d.textContent=s||'';return d.innerHTML;};
                 items.forEach(w => {
                     list += '<div style="padding:6px 10px;background:rgba(255,255,255,0.92);border-radius:6px;margin-bottom:4px;border:1px solid #000;text-align:left">' +
-                        '<div style="font-size:12px;font-weight:700;color:#000">🏭 ' + w.machine + '</div>' +
-                        '<div style="font-size:11px;color:#111">' + w.title + ' — ' + w.type + '</div>' +
-                        '<div style="font-size:10px;color:#333">' + w.window + '</div>' +
+                        '<div style="font-size:12px;font-weight:700;color:#000">🏭 ' + _escTO(w.machine) + '</div>' +
+                        '<div style="font-size:11px;color:#111">' + _escTO(w.title) + ' — ' + _escTO(w.type) + '</div>' +
+                        '<div style="font-size:10px;color:#333">' + _escTO(w.window) + '</div>' +
                         '</div>';
                 });
 
+                const _esc2 = window.esc || function(s){var d=document.createElement('div');d.textContent=s||'';return d.innerHTML;};
                 overlay.innerHTML = '<div id="toFlashBox" style="background:#5b9cf6;padding:14px 16px;border-radius:12px;text-align:center;width:100%;max-width:380px;max-height:min(86vh,560px);display:flex;flex-direction:column;box-shadow:0 0 30px rgba(91,156,246,0.55);color:#000;box-sizing:border-box">' +
                     '<div style="font-size:22px;line-height:1">🔧</div>' +
-                    '<div style="font-size:15px;font-weight:800;color:#fff;margin:4px 0 2px">{{ _("Maintenance today") }}</div>' +
-                    '<div style="font-size:10px;font-weight:600;color:#fff;opacity:.9;margin-bottom:8px">{{ _("Maintenance today") }} · OH</div>' +
+                    '<div style="font-size:15px;font-weight:800;color:#fff;margin:4px 0 2px">' + {{ _("Maintenance today")|tojson }} + '</div>' +
+                    '<div style="font-size:10px;font-weight:600;color:#fff;opacity:.9;margin-bottom:8px">' + {{ _("Maintenance today")|tojson }} + ' · OH</div>' +
                     '<div style="overflow-y:auto;flex:1 1 auto;min-height:0;max-height:42vh;padding-right:2px">' + list + '</div>' +
                     '<div style="display:flex;gap:8px;justify-content:center;margin-top:10px;flex:0 0 auto">' +
-                    '<button onclick="document.getElementById(\'todayTOWarning\').remove()" style="padding:8px 14px;font-size:12px;font-weight:700;border:2px solid #000;background:#fff;color:#000;border-radius:8px;cursor:pointer">{{ _("Understood") }}</button>' +
-                    '<button onclick="window.location.href=\'/maintenance-calendar\'" style="padding:8px 14px;font-size:12px;font-weight:700;border:2px solid #000;background:#5b9cf6;color:#fff;border-radius:8px;cursor:pointer">{{ _("Open calendar") }}</button>' +
+                    '<button id="toCloseBtn" style="padding:8px 14px;font-size:12px;font-weight:700;border:2px solid #000;background:#fff;color:#000;border-radius:8px;cursor:pointer">' + {{ _("Understood")|tojson }} + '</button>' +
+                    '<button id="toOpenBtn" style="padding:8px 14px;font-size:12px;font-weight:700;border:2px solid #000;background:#5b9cf6;color:#fff;border-radius:8px;cursor:pointer">' + {{ _("Open calendar")|tojson }} + '</button>' +
                     '</div></div>';
 
                 document.body.appendChild(overlay);
+                overlay.querySelector('#toCloseBtn').onclick = function(){ overlay.remove(); };
+                overlay.querySelector('#toOpenBtn').onclick = function(){ window.location.href='/maintenance-calendar'; };
                 overlay.addEventListener('click', function(e) {
                     if (e.target === overlay) overlay.remove();
                 });
@@ -590,7 +575,7 @@ window.__BOOT = {
 
     <!-- MULE TO — всплывающие напоминания ответственным за Mule (Safa / Hashem) -->
     {% set _mule_uname = ((current_user.display_name or '') ~ ' ' ~ (current_user.username or '')).lower() %}
-    {% if current_user.is_authenticated and ('safa' in _mule_uname or 'hashem' in _mule_uname or 'hashim' in _mule_uname) %}
+    {% if current_user.is_authenticated and not impersonate_admin_id and ('safa' in _mule_uname or 'hashem' in _mule_uname or 'hashim' in _mule_uname) %}
     <script>
     (function() {
         const MAX_SHOW = 4;
@@ -625,25 +610,28 @@ window.__BOOT = {
                 overlay.id = 'muleTOWarning';
                 overlay.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.85);z-index:9999;display:flex;justify-content:center;align-items:center;padding:12px';
                 let list = '';
+                const _escM = window.esc || function(s){var d=document.createElement('div');d.textContent=s||'';return d.innerHTML;};
                 items.forEach(w => {
                     const dot = w.overdue ? '🔴' : '🟡';
                     const when = w.overdue
-                        ? '{{ _("Overdue") }}'
-                        : '{{ _("Due in") }} ' + w.days_left + ' {{ _("days") }}';
+                        ? {{ _("Overdue")|tojson }}
+                        : {{ _("Due in")|tojson }} + ' ' + w.days_left + ' ' + {{ _("days")|tojson }};
                     list += '<div style="padding:6px 10px;background:rgba(255,255,255,0.92);border-radius:6px;margin-bottom:4px;border:1px solid #000;text-align:left">' +
-                        '<div style="font-size:12px;font-weight:700;color:#000">' + dot + ' ' + w.name + (w.machine ? ' — ' + w.machine : '') + '</div>' +
-                        '<div style="font-size:11px;color:#111">' + w.date + ' · ' + when + '</div>' +
+                        '<div style="font-size:12px;font-weight:700;color:#000">' + dot + ' ' + _escM(w.name) + (w.machine ? ' — ' + _escM(w.machine) : '') + '</div>' +
+                        '<div style="font-size:11px;color:#111">' + _escM(w.date) + ' · ' + _escM(when) + '</div>' +
                         '</div>';
                 });
                 overlay.innerHTML = '<div style="background:#8e24aa;padding:14px 16px;border-radius:12px;text-align:center;width:100%;max-width:380px;max-height:min(86vh,560px);display:flex;flex-direction:column;box-shadow:0 0 30px rgba(142,36,170,0.55);color:#000;box-sizing:border-box">' +
                     '<div style="font-size:22px;line-height:1">🧰</div>' +
-                    '<div style="font-size:15px;font-weight:800;color:#fff;margin:4px 0 8px">🔧 {{ _("Mule Maintenance") }}</div>' +
+                    '<div style="font-size:15px;font-weight:800;color:#fff;margin:4px 0 8px">🔧 ' + {{ _("Mule Maintenance")|tojson }} + '</div>' +
                     '<div style="overflow-y:auto;flex:1 1 auto;min-height:0;max-height:42vh;padding-right:2px">' + list + '</div>' +
                     '<div style="display:flex;gap:8px;justify-content:center;margin-top:10px;flex:0 0 auto">' +
-                    '<button onclick="document.getElementById(\'muleTOWarning\').remove()" style="padding:8px 14px;font-size:12px;font-weight:700;border:2px solid #000;background:#fff;color:#000;border-radius:8px;cursor:pointer">{{ _("Understood") }}</button>' +
-                    '<button onclick="window.location.href=\'/equipment\'" style="padding:8px 14px;font-size:12px;font-weight:700;border:2px solid #000;background:#8e24aa;color:#fff;border-radius:8px;cursor:pointer">{{ _("Open") }}</button>' +
+                    '<button id="muleCloseBtn" style="padding:8px 14px;font-size:12px;font-weight:700;border:2px solid #000;background:#fff;color:#000;border-radius:8px;cursor:pointer">' + {{ _("Understood")|tojson }} + '</button>' +
+                    '<button id="muleOpenBtn" style="padding:8px 14px;font-size:12px;font-weight:700;border:2px solid #000;background:#8e24aa;color:#fff;border-radius:8px;cursor:pointer">' + {{ _("Open")|tojson }} + '</button>' +
                     '</div></div>';
                 document.body.appendChild(overlay);
+                overlay.querySelector('#muleCloseBtn').onclick = function(){ overlay.remove(); };
+                overlay.querySelector('#muleOpenBtn').onclick = function(){ window.location.href='/equipment'; };
                 overlay.addEventListener('click', function(e) { if (e.target === overlay) overlay.remove(); });
             }).catch(() => {});
         }
@@ -653,8 +641,8 @@ window.__BOOT = {
     </script>
     {% endif %}
 
-    <!-- AUTO-LOGOUT: 30 min idle on PC for non-admin users -->
-    {% if current_user.is_authenticated and current_user.role != 'admin' %}
+    <!-- AUTO-LOGOUT: 30 min idle on PC for non-admin/director users -->
+    {% if current_user.is_authenticated and not impersonate_admin_id and current_user.role not in ('admin', 'director') %}
     <script>
     (function() {
         // Skip on mobile / tablet
@@ -726,8 +714,10 @@ window.__BOOT = {
         }
         function unfmt(txt) {
             if (!txt) return '';
-            var p = String(txt).split('-');
-            return p.length === 3 ? (p[2] + '-' + p[1] + '-' + p[0]) : String(txt);
+            var s = String(txt).trim();
+            if (s.length === 10 && s.charAt(4) === '-' && s.charAt(7) === '-') return s;
+            var p = s.split('-');
+            return p.length === 3 ? (p[2] + '-' + p[1] + '-' + p[0]) : s;
         }
         function convert(el) {
             if (el.getAttribute('data-nl-date')) return;
@@ -771,11 +761,6 @@ window.__BOOT = {
         }, true);
     })();
     </script>
-
-    {% if current_user.is_authenticated and not (request.endpoint and 'calls' in (request.endpoint or '')) %}
-    <script src="/static/js/call-ringtone.js?v=2"></script>
-    <script src="/static/js/call-notify.js?v=4"></script>
-    {% endif %}
 
 </body>
 </html>

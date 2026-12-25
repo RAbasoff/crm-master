@@ -1,7 +1,7 @@
 from flask_sqlalchemy import SQLAlchemy
 from flask_login import UserMixin
 from werkzeug.security import generate_password_hash, check_password_hash
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from sqlalchemy import Numeric
 import os as _os
 
@@ -41,24 +41,24 @@ def time_needs_sync():
     return False
 
 
-def sync_app_time():
+def sync_app_time(log_to_db=True):
     """Синхронизация/проверка времени: Europe/Brussels ↔ UTC-сервер."""
     _os.environ['APP_TIMEZONE'] = APP_TZ
-    utc = datetime.utcnow()
+    utc = datetime.now(timezone.utc).replace(tzinfo=None)
     try:
         from zoneinfo import ZoneInfo
         loc = datetime.now(ZoneInfo(APP_TZ)).replace(tzinfo=None)
     except Exception:
         loc = datetime.now()
-    # фактический сдвиг (CET +1 / CEST +2)
     offset = round((loc - utc).total_seconds() / 3600.0, 2)
     msg = f'TIME SYNC: tz={APP_TZ} utc={utc:%Y-%m-%d %H:%M:%S} local={loc:%Y-%m-%d %H:%M:%S} offset_h={offset}'
     print(msg)
-    try:
-        from utils import log_system
-        log_system('INFO', 'time', msg, source='sync_app_time')
-    except Exception:
-        pass
+    if log_to_db:
+        try:
+            from utils import log_system
+            log_system('INFO', 'time', msg, source='sync_app_time')
+        except Exception:
+            pass
     _TIME_SYNC['at'] = loc
     return {'tz': APP_TZ, 'utc': utc, 'local': loc, 'offset_hours': offset}
 
@@ -151,25 +151,22 @@ class User(UserMixin, db.Model):
     def check_password(self, password):
         return check_password_hash(self.password_hash, password)
 
+    @property
+    def is_active(self):
+        return bool(self.is_active_user)
+
     def has_role(self, *roles):
         if self.role in roles:
             return True
-        # Начальник ТС (Руслан, аккаунт director) — полный доступ везде:
-        # проходит любые проверки роли admin. Механик-аккаунт не затрагивается.
+        # Начальник ТС (Ruslan, аккаунт director) — полный доступ везде:
+        # проверка ТОЛЬКО по username (display_name пользователь может менять в /profile)
         if 'admin' in roles and self.role == 'director':
-            nm = ((self.display_name or '') + ' ' + (self.username or '')).lower()
-            if ('ruslan' in nm or 'abasoff' in nm or 'абасов' in nm or 'руслан' in nm
-                    or (self.username or '').lower() == 'director'):
+            if (self.username or '').lower() in ('director', 'ruslan.abasoff'):
                 return True
         return False
 
     def _perm_snapshot(self):
-        """Снимок всех прав одним разом (2-3 запроса вместо 4-6 на каждую секцию).
-
-        Раньше has_section_access() дёргал SQL на каждый вызов: страница /settings
-        зывала его 4104 раза = 5604 запроса = 17-40 секунд. Кэш живёт на инстансе
-        (сессия пересоздаётся каждый запрос — устаревание не страшно).
-        """
+        """Снимок всех прав одним разом (кэш на инстанте на время запроса)."""
         snap = getattr(self, '_perm_snap', None)
         if snap is not None:
             return snap
@@ -177,7 +174,7 @@ class User(UserMixin, db.Model):
         has_group = False
         if self.person_id:
             try:
-                person = Verantwoordelijke.query.get(self.person_id)
+                person = db.session.get(Verantwoordelijke, self.person_id)
             except Exception:
                 person = None
             if person and person.group_id:
@@ -208,16 +205,22 @@ class User(UserMixin, db.Model):
     def invalidate_perm_cache(self):
         self._perm_snap = None
 
-    def has_section_access(self, section_key):
+    def has_section_access(self, section_key, action='view'):
         """Check if user has access to a specific section."""
-        if self.role == 'admin':
+        if self.has_role('admin'):
             return True
         snap = self._perm_snapshot()
         perm = snap['group'].get(section_key)
         if perm is not None:
+            if action == 'view': return bool(perm.can_view)
+            if action == 'create': return bool(perm.can_create)
+            if action == 'edit': return bool(perm.can_edit)
+            if action == 'delete': return bool(perm.can_delete)
             return bool(perm.can_view)
         if section_key in snap['individual']:
-            return True
+            if action in ('view', 'create', 'edit'):
+                return True
+            return False
         if snap['has_group']:
             return False
         al = snap['access_level']
@@ -431,6 +434,7 @@ class MaintenancePlan(db.Model):
     recurrence = db.Column(db.String(20))  # none/weekly/biweekly/monthly/quarterly/yearly
     notes = db.Column(db.Text)
     created_by = db.Column(db.Integer, db.ForeignKey('user.id'))
+    responsible_user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=True)
     created_at = db.Column(db.DateTime, default=now_local)
     machine = db.relationship('Machine', backref='maintenance_plans')
     worker = db.relationship('Monteur', foreign_keys=[worker_id], backref='maintenance_plans')
@@ -685,6 +689,10 @@ class ResponsibleAuth(UserMixin):
     def person_id(self):
         return self._person.id
 
+    @property
+    def is_active(self):
+        return bool(self.is_active_user)
+
     def has_role(self, *roles):
         # Check 'responsible' (legacy) AND the group-derived role
         if 'responsible' in roles:
@@ -845,7 +853,7 @@ class VoorraadMutatie(db.Model):
     item_id = db.Column(db.Integer, db.ForeignKey('warehouse_item.id'), nullable=False, index=True)
     type = db.Column(db.String(10), nullable=False)
     hoeveelheid = db.Column(db.Float, nullable=False)
-    opdracht_id = db.Column(db.Integer, db.ForeignKey('opdracht.id'))
+    opdracht_id = db.Column(db.Integer, db.ForeignKey('opdracht.id', ondelete='SET NULL'))
     opmerking = db.Column(db.Text)
     user_id = db.Column(db.Integer, db.ForeignKey('user.id'))  # кто совершил
     aangemaakt = db.Column(db.DateTime, default=now_local)
@@ -1066,7 +1074,7 @@ class GasQualityCheck(db.Model):
     """Контроль качества газа: замер O₂ / CO₂ + фото прибора."""
     __tablename__ = 'gas_quality_check'
     id = db.Column(db.Integer, primary_key=True)
-    check_date = db.Column(db.Date, nullable=False, default=now_local)
+    check_date = db.Column(db.Date, nullable=False, default=lambda: now_local().date())
     check_time = db.Column(db.DateTime, nullable=False, default=now_local)
     sampled_by_id = db.Column(db.Integer, db.ForeignKey('user.id'))
     o2_percent = db.Column(db.Numeric(5, 2))
@@ -2611,43 +2619,3 @@ class MoeskroenLineVertex(db.Model):
     seq = db.Column(db.Integer, nullable=False, default=0)
     map_x = db.Column(db.Float, nullable=False)
     map_y = db.Column(db.Float, nullable=False)
-
-
-class UserCallPresence(db.Model):
-    """Онлайн-статус для WebRTC-звонков."""
-    __tablename__ = 'user_call_presence'
-    id = db.Column(db.Integer, primary_key=True)
-    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False, unique=True, index=True)
-    last_seen = db.Column(db.DateTime, default=now_local, index=True)
-    in_call = db.Column(db.Boolean, default=False)
-    call_with = db.Column(db.Integer, nullable=True)
-    client = db.Column(db.String(20), default='web')  # web | mobile
-    user = db.relationship('User', backref=db.backref('call_presence', uselist=False))
-
-
-class CallSignal(db.Model):
-    """Сигналинг WebRTC (offer/answer/ICE/hangup) — в БД, т.к. воркеров несколько."""
-    __tablename__ = 'call_signal'
-    id = db.Column(db.Integer, primary_key=True)
-    call_id = db.Column(db.String(40), nullable=False, index=True)
-    from_user = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False, index=True)
-    to_user = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False, index=True)
-    kind = db.Column(db.String(20), nullable=False)  # offer|answer|ice|ring|accept|reject|hangup|busy
-    payload = db.Column(db.Text)  # JSON
-    created_at = db.Column(db.DateTime, default=now_local, index=True)
-    delivered_at = db.Column(db.DateTime, nullable=True)
-
-
-class CallLog(db.Model):
-    """История звонков."""
-    __tablename__ = 'call_log'
-    id = db.Column(db.Integer, primary_key=True)
-    call_id = db.Column(db.String(40), nullable=False, index=True)
-    from_user = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False, index=True)
-    to_user = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False, index=True)
-    kind = db.Column(db.String(20), default='audio')  # audio|video
-    status = db.Column(db.String(20), default='completed')  # completed|missed|rejected|failed|busy
-    started_at = db.Column(db.DateTime, default=now_local)
-    ended_at = db.Column(db.DateTime, nullable=True)
-    duration_sec = db.Column(db.Integer, default=0)
-    note = db.Column(db.Text)

@@ -284,10 +284,10 @@ def fault_new():
                 notify_ids = set()
                 for tech in User.query.filter(User.is_active_user == True, User.role.in_(('technician', 'admin'))).all():
                     notify_ids.add(tech.id)
-            # Peter/Ruslan по имени — один SQL вместо загрузки всех пользователей
+            # Уведомляем ТОЛЬКО по username (не display_name — иначе любой user мог подделать имя в /profile!)
             for u in User.query.filter(User.is_active_user == True, User.role != 'director').all():
-                n = ((u.display_name or '') + ' ' + (u.username or '')).lower()
-                if 'peter' in n or 'petr' in n or 'ruslan' in n or 'abasoff' in n:
+                un = (u.username or '').lower()
+                if un in ('peter', 'ruslan.abasoff'):
                     notify_ids.add(u.id)
             for tid in notify_ids:
                 if tid == f.reporter_id:
@@ -467,8 +467,30 @@ def fault_edit_info(fault_id):
 @login_required
 @role_required('admin')
 def fault_delete(fault_id):
-    f = FaultReport.query.get_or_404(fault_id)
+    from models import PurchaseRequest, Message, FaultPhoto, FaultVideo
+    f = db.get_or_404(FaultReport, fault_id)
     title = f.title
+    # Очищаем/обнуляем FK-зависимые записи (иначе IntegrityError при PRAGMA foreign_keys=ON!)
+    TechnicalWorkOrder.query.filter_by(fault_id=f.id).update({'fault_id': None}, synchronize_session=False)
+    PurchaseRequest.query.filter_by(fault_id=f.id).update({'fault_id': None}, synchronize_session=False)
+    Message.query.filter_by(fault_id=f.id).update({'fault_id': None}, synchronize_session=False)
+    # Удаляем файлы фото/видео с диска (безопасно, в пределах upload_dir)
+    import os as _os
+    up_dir = _os.path.realpath(current_app.config.get('UPLOAD_FOLDER', 'static/uploads'))
+    for ph in list(f.photos or []):
+        if ph.filename:
+            fp = _os.path.realpath(_os.path.join(up_dir, _os.path.basename(ph.filename)))
+            if fp.startswith(up_dir) and _os.path.isfile(fp):
+                try: _os.remove(fp)
+                except OSError: pass
+    for vd in list(f.videos or []):
+        if vd.filename:
+            fp = _os.path.realpath(_os.path.join(up_dir, _os.path.basename(vd.filename)))
+            if fp.startswith(up_dir) and _os.path.isfile(fp):
+                try: _os.remove(fp)
+                except OSError: pass
+    FaultPhoto.query.filter_by(fault_id=f.id).delete(synchronize_session=False)
+    FaultVideo.query.filter_by(fault_id=f.id).delete(synchronize_session=False)
     db.session.delete(f)
     if not safe_commit():
         if request.is_json:

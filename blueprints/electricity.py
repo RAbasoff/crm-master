@@ -245,10 +245,14 @@ def electricity_floorplan():
 def cabinet_position(cabinet_id):
     """Save cabinet position on floor plan (drag & drop)"""
     from flask import request, jsonify
-    data = request.get_json()
-    c = ElectricalCabinet.query.get_or_404(cabinet_id)
-    c.schematic_x = int(data.get('x', 0))
-    c.schematic_y = int(data.get('y', 0))
+    data = request.get_json(silent=True) or {}
+    c = db.get_or_404(ElectricalCabinet, cabinet_id)
+    x = safe_float(data.get('x'))
+    y = safe_float(data.get('y'))
+    if x is not None:
+        c.schematic_x = int(round(x))
+    if y is not None:
+        c.schematic_y = int(round(y))
     if not safe_commit():
         return jsonify({'error': 'Save failed'}), 500
     return jsonify({'ok': True})
@@ -259,9 +263,18 @@ def cabinet_position(cabinet_id):
 @bp.route('/cabinet/<int:cabinet_id>/switch-log')
 @login_required
 def switch_log(cabinet_id):
-    c = ElectricalCabinet.query.get_or_404(cabinet_id)
-    logs = ElectricalSwitchLog.query.filter_by(cabinet_id=c.id).order_by(ElectricalSwitchLog.created_at.desc()).all()
-    all_breakers = CircuitBreaker.query.join(ElectricalCabinet).filter(ElectricalCabinet.is_active == True).order_by(ElectricalCabinet.name, CircuitBreaker.label).all()
+    from sqlalchemy.orm import joinedload
+    c = db.get_or_404(ElectricalCabinet, cabinet_id)
+    logs = (ElectricalSwitchLog.query
+            .options(joinedload(ElectricalSwitchLog.from_breaker),
+                     joinedload(ElectricalSwitchLog.to_breaker),
+                     joinedload(ElectricalSwitchLog.performer))
+            .filter_by(cabinet_id=c.id)
+            .order_by(ElectricalSwitchLog.created_at.desc()).limit(200).all())
+    all_breakers = (CircuitBreaker.query
+                    .options(joinedload(CircuitBreaker.cabinet))
+                    .join(ElectricalCabinet).filter(ElectricalCabinet.is_active == True)
+                    .order_by(ElectricalCabinet.name, CircuitBreaker.label).all())
     return render_template('switch_log.html', cabinet=c, logs=logs, all_breakers=all_breakers)
 
 
@@ -436,6 +449,7 @@ def outlets_list():
     """Summary of 220V/380V outlets per factory section + full list."""
     sections = FactorySection.query.order_by(FactorySection.name).all()
     outlets = PowerOutlet.query.options(
+        joinedload(PowerOutlet.section),
         joinedload(PowerOutlet.photos),
         joinedload(PowerOutlet.breaker).joinedload(CircuitBreaker.cabinet),
     ).order_by(PowerOutlet.section_id, PowerOutlet.voltage, PowerOutlet.location).all()
@@ -445,29 +459,28 @@ def outlets_list():
         items = [o for o in outlets if o.section_id == s.id]
         q220 = sum(o.quantity or 0 for o in items if o.voltage == '220')
         q380 = sum(o.quantity or 0 for o in items if o.voltage == '380')
-        broken = sum(o.quantity or 0 for o in items if o.status == 'broken')
+        broken = sum(o.quantity or 0 for o in items if o.voltage in ('220', '380') and o.status == 'broken')
         summary.append({
             'section': s,
             'count_220': q220,
             'count_380': q380,
             'count_total': q220 + q380,
             'count_broken': broken,
-            'count_ok': q220 + q380 - broken,
+            'count_ok': max(0, q220 + q380 - broken),
             'entries': len(items),
         })
-    # outlets without section
     no_sec = [o for o in outlets if not o.section_id]
     if no_sec:
         q220 = sum(o.quantity or 0 for o in no_sec if o.voltage == '220')
         q380 = sum(o.quantity or 0 for o in no_sec if o.voltage == '380')
-        broken = sum(o.quantity or 0 for o in no_sec if o.status == 'broken')
+        broken = sum(o.quantity or 0 for o in no_sec if o.voltage in ('220', '380') and o.status == 'broken')
         summary.append({
             'section': None,
             'count_220': q220,
             'count_380': q380,
             'count_total': q220 + q380,
             'count_broken': broken,
-            'count_ok': q220 + q380 - broken,
+            'count_ok': max(0, q220 + q380 - broken),
             'entries': len(no_sec),
         })
 

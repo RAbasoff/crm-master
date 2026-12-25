@@ -15,6 +15,7 @@ from utils import role_required, sanitize_like, translate_text
 from sqlalchemy import func, case
 
 bp = Blueprint('api', __name__)
+_WHATS_NEW_CACHE = {'mtime': 0.0, 'data': {}}
 
 
 @bp.route('/api/version')
@@ -44,14 +45,20 @@ def api_version():
     import json as _json
     path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'static', 'whats_new.json')
     try:
-        data = _json.load(open(path, encoding='utf-8'))
+        mt = os.path.getmtime(path)
+        if mt != _WHATS_NEW_CACHE['mtime']:
+            with open(path, encoding='utf-8') as f:
+                _WHATS_NEW_CACHE['data'] = _json.load(f)
+            _WHATS_NEW_CACHE['mtime'] = mt
+        data = _WHATS_NEW_CACHE['data']
     except Exception:
         data = {}
     updates = []
     cur = vkey(APP_VERSION)
+    since_k = vkey(since) if since else ()
     for ver, notes in (data or {}).items():
-        # показываем только то, что НОВЕЕ и версии клиента, и текущей версии сервера
-        if vkey(ver) > vkey(since) and vkey(ver) > cur:
+        vk = vkey(ver)
+        if vk > since_k and vk <= cur:
             _nn = notes.get(lang) if lang == 'ru' else notes.get('nl')
             if not _nn and lang != 'ru':
                 _nn = notes.get('nl') or []
@@ -87,15 +94,17 @@ def machines_qr_batch():
 @bp.route('/api/machines/search')
 @login_required
 def api_machines_search():
-    """Search machines by name, serial number, or barcode"""
+    """Search machines by name, serial number, or barcode (filtered by user visibility)"""
+    from security import filter_machines_for_user
     q = request.args.get('q', '').strip()
     if not q:
         return jsonify([])
-    machines = Machine.query.filter(
+    like = f'%{sanitize_like(q)}%'
+    machines = filter_machines_for_user(Machine.query).filter(
         db.or_(
-            Machine.name.ilike(f'%{sanitize_like(q)}%'),
-            Machine.serial_number.ilike(f'%{sanitize_like(q)}%'),
-            Machine.machine_type.ilike(f'%{sanitize_like(q)}%')
+            Machine.name.ilike(like, escape='\\'),
+            Machine.serial_number.ilike(like, escape='\\'),
+            Machine.machine_type.ilike(like, escape='\\')
         )
     ).limit(10).all()
     return jsonify([{
@@ -152,7 +161,7 @@ def api_machine_faults(machine_id):
         'title': f.title or '',
         'status': f.status or '',
         'priority': f.priority or '',
-        'date': f.created_at.strftime('%d-%m-%Y'),
+        'date': f.created_at.strftime('%d-%m-%Y') if f.created_at else '',
     } for f in faults]
 
     return jsonify({
@@ -174,7 +183,7 @@ def api_machines_faults_batch():
         func.sum(case((FaultReport.status.in_(['open', 'accepted', 'in_progress']), 1), else_=0)).label('open'),
         func.sum(case((FaultReport.status == 'resolved', 1), else_=0)).label('resolved'),
         func.sum(case((FaultReport.priority == 'critical', 1), else_=0)).label('critical'),
-    ).group_by(FaultReport.machine_id).all()
+    ).filter(FaultReport.machine_id.isnot(None)).group_by(FaultReport.machine_id).all()
     result = {}
     for row in stats:
         result[str(row.machine_id)] = {
@@ -361,7 +370,7 @@ def warehouse_barcode(item_id):
         code128.write(buf, options={'module_width': 0.3, 'module_height': 8, 'font_size': 8, 'text_distance': 2, 'quiet_zone': 2})
         buf.seek(0)
         return send_file(buf, mimetype='image/png', download_name=f'BAR_{item.naam}.png')
-    except ImportError:
+    except Exception:
         # Fallback: generate barcode with Pillow using Code128B encoding
         pass
     
@@ -451,12 +460,16 @@ def warehouse_barcode(item_id):
 @bp.route('/api/warehouse/scan', methods=['POST'])
 @login_required
 def warehouse_scan():
-    data = request.get_json()
+    data = request.get_json(silent=True) or {}
     code = data.get('code', '')
+    if not isinstance(code, str) or not code.strip():
+        return jsonify({'found': False, 'code': ''}), 400
+    code = code.strip()
     try:
         parsed = json.loads(code)
-        if parsed.get('type') == 'warehouse_item':
-            item = VoorraadItem.query.get(parsed.get('id'))
+        if isinstance(parsed, dict) and parsed.get('type') == 'warehouse_item':
+            iid = safe_int(parsed.get('id'))
+            item = db.session.get(VoorraadItem, iid) if iid else None
             if item:
                 return jsonify({
                     'found': True, 'id': item.id, 'name': item.naam,
@@ -470,7 +483,7 @@ def warehouse_scan():
     item = VoorraadItem.query.filter(
         db.or_(
             VoorraadItem.supplier_part_number == code,
-            VoorraadItem.naam.ilike(f'%{sanitize_like(code)}%')
+            VoorraadItem.naam.ilike(f'%{sanitize_like(code)}%', escape='\\')
         )
     ).first()
     if item:
@@ -498,155 +511,138 @@ def api_translate():
 @bp.route('/api/search')
 @login_required
 def api_search():
+    from sqlalchemy.orm import joinedload
+    from security import filter_machines_for_user, is_floor_user, is_mechanic, is_architect_user
+    from utils import user_has_section_access, resolve_user_id
     q = request.args.get('q', '').strip()
     if not q or len(q) < 2:
         return jsonify({'results': []})
-    
+    like = f'%{sanitize_like(q)}%'
+    is_priv = current_user.has_role('admin', 'director')
+    is_mech = is_mechanic()
+    is_fl = is_floor_user()
+    is_arch = is_architect_user()
     results = []
     limit = 20
-    
-    # Search machines
-    machines = Machine.query.filter(
-        (Machine.name.ilike(f'%{sanitize_like(q)}%')) | 
-        (Machine.serial_number.ilike(f'%{sanitize_like(q)}%')) |
-        (Machine.description.ilike(f'%{sanitize_like(q)}%'))
-    ).limit(5).all()
-    for m in machines:
-        results.append({
-            'type': 'machine',
-            'icon': '⚙️',
-            'title': m.name,
-            'subtitle': f'{m.machine_type or ""} {m.serial_number or ""}'.strip(),
-            'url': f'/machines/{m.id}',
-            'status': m.status
-        })
-    
-    # Search faults
-    faults = FaultReport.query.filter(
-        (FaultReport.title.ilike(f'%{sanitize_like(q)}%')) | 
-        (FaultReport.description.ilike(f'%{sanitize_like(q)}%'))
-    ).limit(5).all()
-    for f in faults:
-        results.append({
-            'type': 'fault',
-            'icon': '⚠️',
-            'title': f.title,
-            'subtitle': f'{getattr(f, "target_name", None) or (f.machine.name if f.machine else "")} - {f.priority}',
-            'url': f'/faults/{f.id}',
-            'status': f.status
-        })
-    
-    # Search work orders
-    orders = Opdracht.query.filter(
-        (Opdracht.nummer.ilike(f'%{sanitize_like(q)}%')) | 
-        (Opdracht.apparaat.ilike(f'%{sanitize_like(q)}%')) |
-        (Opdracht.model.ilike(f'%{sanitize_like(q)}%')) |
-        (Opdracht.serienummer.ilike(f'%{sanitize_like(q)}%'))
-    ).limit(5).all()
-    for o in orders:
-        results.append({
-            'type': 'order',
-            'icon': '📋',
-            'title': f'{o.nummer} - {o.apparaat}',
-            'subtitle': f'{o.model or ""} | {o.verantwoordelijke.naam if o.verantwoordelijke else ""}',
-            'url': f'/orders/{o.id}',
-            'status': o.status
-        })
-    
-    # Search warehouse
-    items = VoorraadItem.query.filter(
-        (VoorraadItem.naam.ilike(f'%{sanitize_like(q)}%')) | 
-        (VoorraadItem.categorie.ilike(f'%{sanitize_like(q)}%')) |
-        (VoorraadItem.locatie.ilike(f'%{sanitize_like(q)}%'))
-    ).limit(5).all()
-    for i in items:
-        results.append({
-            'type': 'warehouse',
-            'icon': '📦',
-            'title': i.naam,
-            'subtitle': f'{i.categorie or ""} | {i.hoeveelheid} {i.eenheid}',
-            'url': f'/warehouse/{i.id}/edit',
-            'status': 'low' if i.hoeveelheid <= i.minimum else 'ok'
-        })
-    
-    # Search clients/responsible
-    clients = Verantwoordelijke.query.filter(
-        (Verantwoordelijke.naam.ilike(f'%{sanitize_like(q)}%')) | 
-        (Verantwoordelijke.company.ilike(f'%{sanitize_like(q)}%')) |
-        (Verantwoordelijke.telefoon.ilike(f'%{sanitize_like(q)}%')) |
-        (Verantwoordelijke.email.ilike(f'%{sanitize_like(q)}%'))
-    ).limit(5).all()
-    for c in clients:
-        results.append({
-            'type': 'client',
-            'icon': '👤',
-            'title': c.naam,
-            'subtitle': f'{c.company or ""} {c.telefoon or ""}'.strip(),
-            'url': f'/responsible/{c.id}',
-            'status': 'active'
-        })
-    
-    # Search workers
-    workers = Monteur.query.filter(
-        (Monteur.naam.ilike(f'%{sanitize_like(q)}%')) | 
-        (Monteur.specialisatie.ilike(f'%{sanitize_like(q)}%'))
-    ).limit(3).all()
-    for w in workers:
-        results.append({
-            'type': 'worker',
-            'icon': '🔧',
-            'title': w.naam,
-            'subtitle': w.specialisatie or '',
-            'url': f'/workers/{w.id}/edit',
-            'status': 'active' if w.actief else 'inactive'
-        })
-    
-    # Search contractors
-    contractors = Contractor.query.filter(
-        (Contractor.company_name.ilike(f'%{sanitize_like(q)}%')) | 
-        (Contractor.service_type.ilike(f'%{sanitize_like(q)}%'))
-    ).limit(3).all()
-    for c in contractors:
-        results.append({
-            'type': 'contractor',
-            'icon': '🏢',
-            'title': c.company_name,
-            'subtitle': c.service_type or '',
-            'url': f'/contractors/{c.id}',
-            'status': 'active' if c.is_active else 'inactive'
-        })
-    
-    # Search TWO
-    twos = TechnicalWorkOrder.query.filter(
-        (TechnicalWorkOrder.number.ilike(f'%{sanitize_like(q)}%')) | 
-        (TechnicalWorkOrder.description.ilike(f'%{sanitize_like(q)}%'))
-    ).limit(3).all()
-    for t in twos:
-        results.append({
-            'type': 'two',
-            'icon': '🔧',
-            'title': t.number,
-            'subtitle': t.description[:50] if t.description else '',
-            'url': f'/two/{t.id}',
-            'status': t.status
-        })
-    
-    # Search users (admin only)
+
+    if not is_fl and user_has_section_access('machines'):
+        machines = filter_machines_for_user(Machine.query).filter(
+            (Machine.name.ilike(like, escape='\\')) |
+            (Machine.serial_number.ilike(like, escape='\\')) |
+            (Machine.description.ilike(like, escape='\\'))
+        ).limit(5).all()
+        for m in machines:
+            results.append({
+                'type': 'machine', 'icon': '⚙️', 'title': m.name,
+                'subtitle': f'{m.machine_type or ""} {m.serial_number or ""}'.strip(),
+                'url': f'/machines/{m.id}', 'status': m.status
+            })
+
+    if is_priv or is_mech or current_user.has_role('planner') or user_has_section_access('faults'):
+        fq = FaultReport.query.options(joinedload(FaultReport.machine), joinedload(FaultReport.equipment)).filter(
+            (FaultReport.title.ilike(like, escape='\\')) |
+            (FaultReport.description.ilike(like, escape='\\'))
+        )
+        if is_fl:
+            fq = fq.filter(FaultReport.reporter_id == (resolve_user_id() or -1))
+        for f in fq.limit(5).all():
+            results.append({
+                'type': 'fault', 'icon': '⚠️', 'title': f.title,
+                'subtitle': f'{getattr(f, "target_name", None) or (f.machine.name if f.machine else "")} - {f.priority}',
+                'url': f'/faults/{f.id}', 'status': f.status
+            })
+
+    if not is_fl and not is_arch and not is_mech and user_has_section_access('orders'):
+        orders = Opdracht.query.options(joinedload(Opdracht.verantwoordelijke)).filter(
+            (Opdracht.nummer.ilike(like, escape='\\')) |
+            (Opdracht.apparaat.ilike(like, escape='\\')) |
+            (Opdracht.model.ilike(like, escape='\\')) |
+            (Opdracht.serienummer.ilike(like, escape='\\'))
+        ).limit(5).all()
+        for o in orders:
+            results.append({
+                'type': 'order', 'icon': '📋', 'title': f'{o.nummer} - {o.apparaat}',
+                'subtitle': f'{o.model or ""} | {o.verantwoordelijke.naam if o.verantwoordelijke else ""}',
+                'url': f'/orders/{o.id}', 'status': o.status
+            })
+
+    if not is_fl and not is_arch and not current_user.has_role('planner') and (is_priv or is_mech or user_has_section_access('warehouse')):
+        items = VoorraadItem.query.filter(
+            (VoorraadItem.naam.ilike(like, escape='\\')) |
+            (VoorraadItem.categorie.ilike(like, escape='\\')) |
+            (VoorraadItem.locatie.ilike(like, escape='\\'))
+        ).limit(5).all()
+        for i in items:
+            results.append({
+                'type': 'warehouse', 'icon': '📦', 'title': i.naam,
+                'subtitle': f'{i.categorie or ""} | {i.hoeveelheid} {i.eenheid}',
+                'url': f'/warehouse/{i.id}/edit',
+                'status': 'low' if (i.minimum or 0) and i.hoeveelheid <= i.minimum else 'ok'
+            })
+
+    if not is_fl and not is_arch and not current_user.has_role('planner') and user_has_section_access('clients'):
+        clients = Verantwoordelijke.query.filter(
+            (Verantwoordelijke.naam.ilike(like, escape='\\')) |
+            (Verantwoordelijke.company.ilike(like, escape='\\')) |
+            (Verantwoordelijke.telefoon.ilike(like, escape='\\')) |
+            (Verantwoordelijke.email.ilike(like, escape='\\'))
+        ).limit(5).all()
+        for c in clients:
+            results.append({
+                'type': 'client', 'icon': '👤', 'title': c.naam,
+                'subtitle': f'{c.company or ""} {c.telefoon or ""}'.strip(),
+                'url': f'/responsible/{c.id}', 'status': 'active'
+            })
+
+    if is_priv:
+        workers = Monteur.query.filter(
+            (Monteur.naam.ilike(like, escape='\\')) |
+            (Monteur.specialisatie.ilike(like, escape='\\'))
+        ).limit(3).all()
+        for w in workers:
+            results.append({
+                'type': 'worker', 'icon': '🔧', 'title': w.naam,
+                'subtitle': w.specialisatie or '',
+                'url': f'/workers/{w.id}/edit',
+                'status': 'active' if w.actief else 'inactive'
+            })
+        contractors = Contractor.query.filter(
+            (Contractor.company_name.ilike(like, escape='\\')) |
+            (Contractor.service_type.ilike(like, escape='\\'))
+        ).limit(3).all()
+        for c in contractors:
+            results.append({
+                'type': 'contractor', 'icon': '🏢', 'title': c.company_name,
+                'subtitle': c.service_type or '', 'url': f'/contractors/{c.id}',
+                'status': 'active' if c.is_active else 'inactive'
+            })
+
+    if is_priv or is_mech or user_has_section_access('two'):
+        tq = TechnicalWorkOrder.query.filter(
+            (TechnicalWorkOrder.number.ilike(like, escape='\\')) |
+            (TechnicalWorkOrder.description.ilike(like, escape='\\'))
+        )
+        if is_fl:
+            tq = tq.filter(TechnicalWorkOrder.created_by == (resolve_user_id() or -1))
+        for t in tq.limit(3).all():
+            results.append({
+                'type': 'two', 'icon': '🔧', 'title': t.number,
+                'subtitle': t.description[:50] if t.description else '',
+                'url': f'/two/{t.id}', 'status': t.status
+            })
+
     if current_user.has_role('admin'):
         users = User.query.filter(
-            (User.username.ilike(f'%{sanitize_like(q)}%')) | 
-            (User.display_name.ilike(f'%{sanitize_like(q)}%')) |
-            (User.first_name.ilike(f'%{sanitize_like(q)}%')) |
-            (User.last_name.ilike(f'%{sanitize_like(q)}%'))
+            (User.username.ilike(like, escape='\\')) |
+            (User.display_name.ilike(like, escape='\\')) |
+            (User.first_name.ilike(like, escape='\\')) |
+            (User.last_name.ilike(like, escape='\\'))
         ).limit(3).all()
         for u in users:
             results.append({
-                'type': 'user',
-                'icon': '👥',
-                'title': u.display_name or u.username,
-                'subtitle': f'{u.role} | {u.username}',
-                'url': f'/users/{u.id}',
+                'type': 'user', 'icon': '👥', 'title': u.display_name or u.username,
+                'subtitle': f'{u.role} | {u.username}', 'url': f'/users/{u.id}',
                 'status': 'active' if u.is_active_user else 'inactive'
             })
-    
+
     return jsonify({'results': results[:limit], 'total': len(results)})

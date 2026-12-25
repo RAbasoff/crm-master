@@ -40,7 +40,11 @@ def _ensure_default_schedule(worker):
 @login_required
 @role_required('admin', 'director')
 def workers_list():
-    return render_template('workers.html', workers=Monteur.query.order_by(Monteur.naam).all())
+    from sqlalchemy.orm import joinedload
+    workers = (Monteur.query
+               .options(joinedload(Monteur.user), joinedload(Monteur.resp_group))
+               .order_by(Monteur.naam).all())
+    return render_template('workers.html', workers=workers)
 
 
 @bp.route('/workers/new', methods=['GET', 'POST'])
@@ -48,7 +52,11 @@ def workers_list():
 @role_required('admin')
 def worker_new():
     if request.method == 'POST':
-        w = Monteur(naam=request.form['naam'], telefoon=request.form.get('telefoon',''),
+        naam = (request.form.get('naam') or '').strip()
+        if not naam:
+            flash(_('Name is required'), 'error')
+            return redirect(url_for('workers.worker_new'))
+        w = Monteur(naam=naam, telefoon=request.form.get('telefoon',''),
                     specialisatie=request.form.get('specialisatie',''),
                     tarief_per_uur=safe_float(request.form.get('tarief_per_uur'), 0),
                     hire_date=(d := safe_date(request.form.get('hire_date'))) and d.date() or None,
@@ -78,7 +86,7 @@ def worker_edit(worker_id):
         w.naam = request.form['naam']; w.telefoon = request.form.get('telefoon','')
         w.specialisatie = request.form.get('specialisatie','')
         w.tarief_per_uur = safe_float(request.form.get('tarief_per_uur'), 0)
-        w.hire_date = (d := safe_date(request.form.get('hire_date'))) and d.date() or w.hire_date
+        w.hire_date = (d.date() if hasattr(d, 'date') else d) if request.form.get('hire_date') and (d := safe_date(request.form.get('hire_date'))) else None
         w.fire_date = (d := safe_date(request.form.get('fire_date'))) and d.date() or None
         w.actief = 'actief' in request.form
         if 'sick_paid_present' in request.form:
@@ -111,14 +119,14 @@ def worker_delete(worker_id):
     name = w.naam
     # Unlink and clean FKs so delete does not fail
     try:
-        from models import TechnicalWorkOrder, two_workers
+        from models import TechnicalWorkOrder, two_workers, Verantwoordelijke, plan_workers
         db.session.execute(two_workers.delete().where(two_workers.c.worker_id == w.id))
+        db.session.execute(plan_workers.delete().where(plan_workers.c.worker_id == w.id))
+        Verantwoordelijke.query.filter_by(monteur_id=w.id).update({'monteur_id': None}, synchronize_session=False)
+        if w.user_id:
+            TechnicalWorkOrder.query.filter_by(created_by=w.user_id).update({'created_by': None}, synchronize_session=False)
     except Exception:
-        pass
-    try:
-        TechnicalWorkOrder.query.filter_by(created_by=w.user_id).update({'created_by': None})
-    except Exception:
-        pass
+        db.session.rollback()
     if w.user_id:
         # Keep the login account but detach; admin can delete user separately
         w.user_id = None

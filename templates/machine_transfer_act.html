@@ -167,7 +167,7 @@ table.items input.qty { width: 52px; text-align: center; border: none; border-bo
         </div>
         <div class="row">
             <span class="label">{{ _('Full name') }}</span>
-            <span class="blank-line" id="giverName"></span>
+            <input type="text" id="giverName" placeholder="{{ _('Full name') }}">
         </div>
         <div class="row">
             <span class="label">{{ _('Job title') }}</span>
@@ -178,15 +178,23 @@ table.items input.qty { width: 52px; text-align: center; border: none; border-bo
         <h3>{{ _('Receiver') }}</h3>
         <div class="row">
             <span class="label">{{ _('Name') }}</span>
-            <span class="blank-line" id="receiverSelect"></span>
+            <select id="receiverSelect">
+                <option value="">—</option>
+                {% for u in users %}
+                <option value="{{ u.display_name or u.username }}">{{ u.display_name or u.username }}</option>
+                {% endfor %}
+                {% for p in persons %}
+                <option value="{{ p.naam }}">{{ p.naam }}</option>
+                {% endfor %}
+            </select>
         </div>
         <div class="row">
             <span class="label">{{ _('Full name') }}</span>
-            <span class="blank-line" id="receiverName"></span>
+            <input type="text" id="receiverName" placeholder="{{ _('Full name') }}">
         </div>
         <div class="row">
             <span class="label">{{ _('Job title') }}</span>
-            <span class="blank-line" id="receiverPos"></span>
+            <input type="text" id="receiverPos" placeholder="{{ _('Job title') }}">
         </div>
     </div>
 </div>

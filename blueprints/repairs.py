@@ -10,7 +10,7 @@ from werkzeug.utils import secure_filename
 import os, io, json
 
 from models import (db, EquipmentRepair, GasSystemComponent, now_local)
-from utils import role_required, safe_commit, safe_date, safe_int, ensure_fpdf, find_pdf_font
+from utils import role_required, safe_commit, safe_date, safe_int, safe_float, resolve_user_id, ensure_fpdf, find_pdf_font
 
 bp = Blueprint('repairs', __name__)
 
@@ -18,14 +18,15 @@ bp = Blueprint('repairs', __name__)
 @login_required
 @role_required('admin', 'director', 'technician')
 def repairs_list():
+    from sqlalchemy.orm import joinedload
     gas_type = request.args.get('gas', '')
     status = request.args.get('status', '')
-    q = EquipmentRepair.query
+    q = EquipmentRepair.query.options(joinedload(EquipmentRepair.component))
     if status:
         q = q.filter_by(status=status)
     if gas_type:
         q = q.join(GasSystemComponent).filter(GasSystemComponent.gas_type == gas_type)
-    repairs = q.order_by(EquipmentRepair.date_broken.desc()).all()
+    repairs = q.order_by(EquipmentRepair.date_broken.desc()).limit(300).all()
     components = GasSystemComponent.query.order_by(GasSystemComponent.gas_type, GasSystemComponent.component_type).all()
     return render_template('repairs.html', repairs=repairs, components=components, gas_filter=gas_type, status_filter=status)
 
@@ -35,31 +36,29 @@ def repairs_list():
 @role_required('admin', 'technician')
 def repair_new():
     if request.method == 'POST':
-        comp_id = request.form.get('component_id')
+        comp_id = safe_int(request.form.get('component_id'))
         if not comp_id:
             flash(_('Select component'), 'error')
             return redirect(url_for('repairs.repair_new'))
-        comp_id = int(comp_id)
-        comp = GasSystemComponent.query.get(comp_id)
-        cost_str = request.form.get('repair_cost', '').strip()
+        comp = db.session.get(GasSystemComponent, comp_id)
         try:
-            date_broken = datetime.strptime(request.form['date_broken'], '%Y-%m-%dT%H:%M')
+            date_broken = datetime.strptime(request.form.get('date_broken', ''), '%Y-%m-%dT%H:%M')
         except (ValueError, KeyError):
             flash(_('Invalid date format'), 'error')
             return redirect(url_for('repairs.repair_new'))
         r = EquipmentRepair(
             component_id=comp_id,
-            fault_description=request.form['fault_description'],
+            fault_description=(request.form.get('fault_description') or '').strip() or '—',
             date_broken=date_broken,
             repair_company=request.form.get('repair_company', ''),
             repair_description=request.form.get('repair_description', ''),
-            repair_cost=float(cost_str) if cost_str else 0,
+            repair_cost=safe_float(request.form.get('repair_cost'), 0) or 0,
             date_sent=safe_date(request.form.get('date_sent'), '%Y-%m-%dT%H:%M'),
             date_repaired=safe_date(request.form.get('date_repaired'), '%Y-%m-%dT%H:%M'),
             date_installed=safe_date(request.form.get('date_installed'), '%Y-%m-%dT%H:%M'),
             status=request.form.get('status', 'broken'),
             notes=request.form.get('notes', ''),
-            created_by=current_user.id
+            created_by=resolve_user_id()
         )
         # Update component status
         if comp:
@@ -91,11 +90,10 @@ def repair_edit(repair_id):
         except (ValueError, KeyError):
             flash(_('Invalid date format'), 'error')
             return redirect(url_for('repairs.repair_edit', repair_id=r.id))
-        r.fault_description = request.form['fault_description']
+        r.fault_description = (request.form.get('fault_description') or r.fault_description or '—').strip()
         r.repair_company = request.form.get('repair_company', '')
         r.repair_description = request.form.get('repair_description', '')
-        cost_str = request.form.get('repair_cost', '').strip()
-        r.repair_cost = float(cost_str) if cost_str else 0
+        r.repair_cost = safe_float(request.form.get('repair_cost'), 0) or 0
         r.date_sent = safe_date(request.form.get('date_sent'), '%Y-%m-%dT%H:%M')
         r.date_repaired = safe_date(request.form.get('date_repaired'), '%Y-%m-%dT%H:%M')
         r.date_installed = safe_date(request.form.get('date_installed'), '%Y-%m-%dT%H:%M')
@@ -127,7 +125,9 @@ def repair_status(repair_id):
     if new_status in ('broken', 'in_repair', 'repaired', 'installed'):
         r.status = new_status
         comp = r.component
-        if new_status == 'in_repair':
+        if new_status == 'broken' and comp:
+            comp.status = 'faulty'
+        elif new_status == 'in_repair':
             r.date_sent = now_local()
             if comp: comp.status = 'replaced'
         elif new_status == 'repaired':
@@ -149,34 +149,34 @@ def repair_status(repair_id):
 @login_required
 @role_required('admin', 'director', 'technician')
 def repairs_stats():
-    all_repairs = EquipmentRepair.query.order_by(EquipmentRepair.date_broken.desc()).all()
-    # Stats
+    from sqlalchemy.orm import joinedload
+    all_repairs = (EquipmentRepair.query
+                   .options(joinedload(EquipmentRepair.component))
+                   .order_by(EquipmentRepair.date_broken.desc()).all())
     total = len(all_repairs)
     by_component = {}
     by_company = {}
-    total_cost = 0
+    total_cost = 0.0
     total_days = 0
     days_count = 0
     for r in all_repairs:
-        # By component type
+        rc = float(r.repair_cost or 0)
         ctype = r.component.component_type if r.component else 'unknown'
         if ctype not in by_component:
-            by_component[ctype] = {'count': 0, 'cost': 0, 'days': []}
+            by_component[ctype] = {'count': 0, 'cost': 0.0, 'days': []}
         by_component[ctype]['count'] += 1
-        by_component[ctype]['cost'] += r.repair_cost or 0
-        # Days in repair
+        by_component[ctype]['cost'] += rc
         if r.date_broken and r.date_installed:
             days = (r.date_installed - r.date_broken).days
             by_component[ctype]['days'].append(days)
             total_days += days
             days_count += 1
-        # By company
         if r.repair_company:
             if r.repair_company not in by_company:
-                by_company[r.repair_company] = {'count': 0, 'cost': 0}
+                by_company[r.repair_company] = {'count': 0, 'cost': 0.0}
             by_company[r.repair_company]['count'] += 1
-            by_company[r.repair_company]['cost'] += r.repair_cost or 0
-        total_cost += r.repair_cost or 0
+            by_company[r.repair_company]['cost'] += rc
+        total_cost += rc
     # Average days
     avg_days = round(total_days / days_count, 1) if days_count else 0
     # Add averages to by_component

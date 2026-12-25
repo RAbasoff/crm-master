@@ -14,7 +14,7 @@ from models import (db, GasCylinder, CylinderLog, CylinderOrder, MonthlyArchive,
 from utils import (resolve_user_id, role_required, log_audit, safe_commit,
                    safe_int, ensure_fpdf, find_pdf_font)
 
-from . import bp, _inventory_balance, GAS_TYPES, GAS_LABELS
+from . import bp, _inventory_balance, _normalize_gas_pair, GAS_TYPES, GAS_LABELS
 from models import now_local
 
 
@@ -233,18 +233,25 @@ def gas_returns():
             for c in rest:
                 old = c.status
                 c.status = 'returned'
+                c.side = None
+                c.installed_at = None
                 db.session.add(CylinderLog(
                     cylinder_id=c.id, action='return_full', performed_by=resolve_user_id(),
                     notes=f'Returned ({old}) {ret_date}: {reason}'
                 ))
                 n += 1
+        if n > 0:
+            _normalize_gas_pair(gas_type, user_id=resolve_user_id())
         if not safe_commit():
             flash(_('Save failed'), 'error')
         else:
             flash(_('Cylinders returned') + f': {n} ({GAS_LABELS.get(gas_type, gas_type)}), {ret_date}', 'success')
         log_audit('return', 'gas_cylinder', 0, f'{gas_type} x{qty} {ret_date} {reason}')
         return redirect(url_for('gas.gas_returns'))
-    returns = (CylinderLog.query.filter(CylinderLog.action.in_(('return_full', 'return_empty')))
+    from sqlalchemy.orm import joinedload
+    returns = (CylinderLog.query
+               .options(joinedload(CylinderLog.cylinder), joinedload(CylinderLog.performer))
+               .filter(CylinderLog.action.in_(('return_full', 'return_empty')))
                .order_by(CylinderLog.date.desc()).limit(50).all())
     return render_template('gas/returns.html', returns=returns, gas_labels=GAS_LABELS, gas_types=GAS_TYPES)
 
@@ -253,7 +260,7 @@ def gas_returns():
 @login_required
 @role_required('admin', 'director')
 def gas_report_pdf():
-    """PDF: сколько заказано / израсходовано / неисправных — по месяцам за период."""
+    """PDF: сколько заказано / израсходовано / неисправных — по месяцам за период (макс. 36 мес)."""
     date_from = request.args.get('from') or request.args.get('date_from') or ''
     date_to = request.args.get('to') or request.args.get('date_to') or ''
     try:
@@ -262,6 +269,12 @@ def gas_report_pdf():
     except ValueError:
         d_from = now_local().replace(day=1) - timedelta(days=180)
         d_to = now_local() + timedelta(days=1)
+    if d_to < d_from:
+        d_from, d_to = d_to, d_from
+    # Защита от DoS (0001-01-01..9999-12-31): ограничиваем диапазон 36 месяцами
+    max_span = timedelta(days=366 * 3)
+    if d_to - d_from > max_span:
+        d_from = d_to - max_span
 
     # Собираем месяцы
     months = []

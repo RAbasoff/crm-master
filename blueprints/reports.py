@@ -33,71 +33,99 @@ def reports_advanced():
     user_id = request.args.get('user_id', '')
     section_id = request.args.get('section_id', '')
     
-    d_from = safe_date(date_from) or (now_local() - timedelta(days=30))
-    d_to = (safe_date(date_to) or now_local()) + timedelta(days=1)
-    
+    d_from = (safe_date(date_from) or (now_local() - timedelta(days=30))).replace(hour=0, minute=0, second=0, microsecond=0)
+    d_to = (safe_date(date_to) or now_local()).replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
+
+    from sqlalchemy.orm import joinedload
     users = User.query.filter(User.is_active_user == True).order_by(User.display_name).all()
     sections = FactorySection.query.order_by(FactorySection.name).all()
-    
+
     data = []
     stats = {}
-    
+
     if report_type == 'activity':
-        q = UserActivityLog.query.filter(UserActivityLog.created_at >= d_from, UserActivityLog.created_at < d_to)
-        if user_id:
+        q = UserActivityLog.query.options(joinedload(UserActivityLog.user)).filter(UserActivityLog.created_at >= d_from, UserActivityLog.created_at < d_to)
+        if user_id and safe_int(user_id):
             q = q.filter_by(user_id=safe_int(user_id))
         data = q.order_by(UserActivityLog.created_at.desc()).limit(500).all()
         stats['total_actions'] = q.count()
         stats['unique_users'] = db.session.query(db.func.count(db.distinct(UserActivityLog.user_id))).filter(UserActivityLog.created_at >= d_from, UserActivityLog.created_at < d_to).scalar()
-        
+
     elif report_type == 'faults':
-        q = FaultReport.query.filter(FaultReport.created_at >= d_from, FaultReport.created_at < d_to)
-        if user_id:
+        q = FaultReport.query.options(joinedload(FaultReport.machine), joinedload(FaultReport.reporter)).filter(FaultReport.created_at >= d_from, FaultReport.created_at < d_to)
+        if user_id and safe_int(user_id):
             q = q.filter_by(reporter_id=safe_int(user_id))
-        if section_id:
+        if section_id and safe_int(section_id):
             q = q.filter(FaultReport.machine.has(Machine.section_id == safe_int(section_id)))
-        data = q.order_by(FaultReport.created_at.desc()).all()
-        stats['total'] = q.count()
-        stats['open'] = q.filter(FaultReport.status.in_(['open', 'accepted', 'in_progress'])).count()
-        stats['resolved'] = q.filter_by(status='resolved').count()
-        stats['critical'] = q.filter_by(priority='critical').count()
-        
+        data = q.order_by(FaultReport.created_at.desc()).limit(500).all()
+        f_tot, f_open, f_res, f_crit = db.session.query(
+            db.func.count(FaultReport.id),
+            db.func.coalesce(db.func.sum(db.case((FaultReport.status.in_(['open', 'accepted', 'in_progress']), 1), else_=0)), 0),
+            db.func.coalesce(db.func.sum(db.case((FaultReport.status == 'resolved', 1), else_=0)), 0),
+            db.func.coalesce(db.func.sum(db.case((FaultReport.priority == 'critical', 1), else_=0)), 0),
+        ).filter(FaultReport.created_at >= d_from, FaultReport.created_at < d_to).one()
+        stats['total'] = int(f_tot or 0)
+        stats['open'] = int(f_open or 0)
+        stats['resolved'] = int(f_res or 0)
+        stats['critical'] = int(f_crit or 0)
+
     elif report_type == 'warehouse':
-        q = VoorraadMutatie.query.filter(VoorraadMutatie.aangemaakt >= d_from, VoorraadMutatie.aangemaakt < d_to)
+        q = VoorraadMutatie.query.options(joinedload(VoorraadMutatie.item)).filter(VoorraadMutatie.aangemaakt >= d_from, VoorraadMutatie.aangemaakt < d_to)
         data = q.order_by(VoorraadMutatie.aangemaakt.desc()).limit(500).all()
-        stats['total_movements'] = q.count()
-        stats['incoming'] = q.filter_by(type='inkomend').count()
-        stats['outgoing'] = q.filter_by(type='uitgaand').count()
-        
+        w_tot, w_in, w_out = db.session.query(
+            db.func.count(VoorraadMutatie.id),
+            db.func.coalesce(db.func.sum(db.case((VoorraadMutatie.type == 'inkomend', 1), else_=0)), 0),
+            db.func.coalesce(db.func.sum(db.case((VoorraadMutatie.type == 'uitgaand', 1), else_=0)), 0),
+        ).filter(VoorraadMutatie.aangemaakt >= d_from, VoorraadMutatie.aangemaakt < d_to).one()
+        stats['total_movements'] = int(w_tot or 0)
+        stats['incoming'] = int(w_in or 0)
+        stats['outgoing'] = int(w_out or 0)
+
     elif report_type == 'errors':
-        q = SystemLog.query.filter(SystemLog.created_at >= d_from, SystemLog.created_at < d_to)
-        if user_id:
+        q = SystemLog.query.options(joinedload(SystemLog.user)).filter(SystemLog.created_at >= d_from, SystemLog.created_at < d_to)
+        if user_id and safe_int(user_id):
             q = q.filter_by(user_id=safe_int(user_id))
         data = q.order_by(SystemLog.created_at.desc()).limit(500).all()
-        stats['total'] = q.count()
-        stats['errors'] = q.filter_by(level='ERROR').count()
-        stats['warnings'] = q.filter_by(level='WARNING').count()
-        
+        e_tot, e_err, e_warn = db.session.query(
+            db.func.count(SystemLog.id),
+            db.func.coalesce(db.func.sum(db.case((SystemLog.level == 'ERROR', 1), else_=0)), 0),
+            db.func.coalesce(db.func.sum(db.case((SystemLog.level == 'WARNING', 1), else_=0)), 0),
+        ).filter(SystemLog.created_at >= d_from, SystemLog.created_at < d_to).one()
+        stats['total'] = int(e_tot or 0)
+        stats['errors'] = int(e_err or 0)
+        stats['warnings'] = int(e_warn or 0)
+
     elif report_type == 'users':
-        q = AuditLog.query.filter(AuditLog.created_at >= d_from, AuditLog.created_at < d_to)
-        if user_id:
+        q = AuditLog.query.options(joinedload(AuditLog.user)).filter(AuditLog.created_at >= d_from, AuditLog.created_at < d_to)
+        if user_id and safe_int(user_id):
             q = q.filter_by(user_id=safe_int(user_id))
         data = q.order_by(AuditLog.created_at.desc()).limit(500).all()
         stats['total'] = q.count()
-        
+
     elif report_type == 'responsible':
-        # Report on responsible persons - who submitted what and when
-        persons = Verantwoordelijke.query.filter(Verantwoordelijke.is_active == True).order_by(Verantwoordelijke.naam).all()
+        uid_f = safe_int(user_id)
+        persons_q = Verantwoordelijke.query.filter(Verantwoordelijke.is_active == True).order_by(Verantwoordelijke.naam)
+        if uid_f:
+            persons_q = persons_q.filter(Verantwoordelijke.id == uid_f)
+        persons = persons_q.all()
+        p_ids = [p.id for p in persons]
+        # Один batch-запрос FaultReport вместо N+1
+        u_to_p = dict(db.session.query(User.id, User.person_id).filter(User.person_id.in_(p_ids)).all()) if p_ids else {}
+        f_by_p = {}
+        if u_to_p:
+            for f in (FaultReport.query
+                      .options(joinedload(FaultReport.machine))
+                      .filter(FaultReport.reporter_id.in_(list(u_to_p.keys())),
+                              FaultReport.created_at >= d_from,
+                              FaultReport.created_at < d_to)
+                      .order_by(FaultReport.created_at.desc()).all()):
+                pid = u_to_p.get(f.reporter_id)
+                if pid:
+                    f_by_p.setdefault(pid, []).append(f)
         responsible_data = []
         for p in persons:
-            faults = FaultReport.query.filter(
-                FaultReport.reporter_id.in_(
-                    db.session.query(User.id).filter(User.person_id == p.id)
-                ),
-                FaultReport.created_at >= d_from,
-                FaultReport.created_at < d_to
-            ).order_by(FaultReport.created_at.desc()).all()
-            if faults or not user_id:
+            faults = f_by_p.get(p.id, [])
+            if faults or not uid_f:
                 responsible_data.append({
                     'person': p,
                     'faults': faults,
@@ -108,26 +136,35 @@ def reports_advanced():
         data = responsible_data
         stats['total_persons'] = len(responsible_data)
         stats['total_faults'] = sum(r['total'] for r in responsible_data)
-        
+
     elif report_type == 'machines':
-        # Report by machines - faults, maintenance, status
-        machines_q = Machine.query.order_by(Machine.name)
-        if section_id:
+        machines_q = Machine.query.options(joinedload(Machine.section)).order_by(Machine.name)
+        if section_id and safe_int(section_id):
             machines_q = machines_q.filter_by(section_id=safe_int(section_id))
         machines_list = machines_q.all()
+        m_ids = [m.id for m in machines_list]
+        # 2 batch-запроса вместо 3*N+1!
+        tot_by_m = dict(
+            db.session.query(FaultReport.machine_id, db.func.count(FaultReport.id))
+            .filter(FaultReport.machine_id.in_(m_ids) if m_ids else False)
+            .group_by(FaultReport.machine_id).all()
+        ) if m_ids else {}
+        per_by_m = {}
+        if m_ids:
+            for f in (FaultReport.query
+                      .filter(FaultReport.machine_id.in_(m_ids),
+                              FaultReport.created_at >= d_from,
+                              FaultReport.created_at < d_to)
+                      .order_by(FaultReport.created_at.desc()).all()):
+                per_by_m.setdefault(f.machine_id, []).append(f)
         machine_data = []
         for m in machines_list:
-            faults = FaultReport.query.filter(
-                FaultReport.machine_id == m.id,
-                FaultReport.created_at >= d_from,
-                FaultReport.created_at < d_to
-            ).order_by(FaultReport.created_at.desc()).all()
-            total_faults = FaultReport.query.filter(FaultReport.machine_id == m.id).count()
+            faults = per_by_m.get(m.id, [])
             machine_data.append({
                 'machine': m,
                 'faults': faults,
                 'period_count': len(faults),
-                'total_count': total_faults,
+                'total_count': int(tot_by_m.get(m.id, 0)),
                 'open': len([f for f in faults if f.status in ['open', 'accepted', 'in_progress']]),
                 'critical': len([f for f in faults if f.priority == 'critical']),
             })
@@ -138,7 +175,6 @@ def reports_advanced():
 
     elif report_type == 'gas':
         from models import GasCylinder, CylinderLog, CylinderOrder
-        # Приход = доставлено за период (по delivered_at — как в дашборде)
         _delivered_when = db.func.coalesce(CylinderOrder.delivered_at, CylinderOrder.ordered_at)
         delivered = CylinderOrder.query.filter(
             CylinderOrder.status == 'delivered',
@@ -147,7 +183,6 @@ def reports_advanced():
         n2_received = sum(int(o.quantity or 0) for o in delivered if o.gas_type == 'nitrogen')
         co2_received = sum(int(o.quantity or 0) for o in delivered if o.gas_type == 'co2')
 
-        # Расход: уникальные баллоны, опустевшие за период
         consumed_logs = CylinderLog.query.filter(
             CylinderLog.action.like('%_to_empty%'),
             CylinderLog.date >= d_from, CylinderLog.date < d_to
@@ -157,32 +192,43 @@ def reports_advanced():
         n2_consumed = sum(1 for cid in consumed_ids if gas_by_id.get(cid) == 'nitrogen')
         co2_consumed = sum(1 for cid in consumed_ids if gas_by_id.get(cid) == 'co2')
 
-        # Monthly breakdown (last 6 months)
+        # Monthly breakdown (6 точных календарных месяцев без дрейфа и 12 SQL!)
         chart_data = []
-        for i in range(5, -1, -1):
-            m_start = (now_local().replace(day=1) - timedelta(days=i*30)).replace(day=1)
-            m_end = (m_start + timedelta(days=32)).replace(day=1)
-            m_key = m_start.strftime('%Y-%m')
-            r_qty = db.session.query(db.func.coalesce(db.func.sum(CylinderOrder.quantity), 0)).filter(
-                CylinderOrder.status == 'delivered',
-                db.func.coalesce(CylinderOrder.delivered_at, CylinderOrder.ordered_at) >= m_start,
-                db.func.coalesce(CylinderOrder.delivered_at, CylinderOrder.ordered_at) < m_end
-            ).scalar() or 0
-            c_logs = CylinderLog.query.filter(CylinderLog.action.like('%_to_empty%'), CylinderLog.date >= m_start, CylinderLog.date < m_end).all()
-            c_ids = set(l.cylinder_id for l in c_logs if l.cylinder_id)
-            chart_data.append({
-                'month': m_key,
-                'received': int(r_qty),
-                'consumed': len(c_ids)
-            })
+        today_first = now_local().replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        m_bounds = []
+        y, mo = today_first.year, today_first.month
+        months_rev = []
+        for _ in range(6):
+            months_rev.append((y, mo))
+            mo -= 1
+            if mo == 0:
+                mo = 12
+                y -= 1
+        months_rev.reverse()
+        y0, m0 = months_rev[0]
+        six_start = datetime(y0, m0, 1)
+        deliv_all = db.session.query(
+            CylinderOrder.delivered_at, CylinderOrder.ordered_at, CylinderOrder.quantity
+        ).filter(
+            CylinderOrder.status == 'delivered',
+            _delivered_when >= six_start, _delivered_when < d_to
+        ).all()
+        clogs_all = db.session.query(CylinderLog.cylinder_id, CylinderLog.date).filter(
+            CylinderLog.action.like('%_to_empty%'),
+            CylinderLog.date >= six_start, CylinderLog.date < d_to
+        ).all()
+        for my, mmo in months_rev:
+            ms = datetime(my, mmo, 1)
+            me = datetime(my + 1, 1, 1) if mmo == 12 else datetime(my, mmo + 1, 1)
+            m_key = ms.strftime('%Y-%m')
+            r_qty = sum(int(qty or 0) for d_at, o_at, qty in deliv_all if (d_at or o_at) and ms <= (d_at or o_at) < me)
+            c_ids = {cid for cid, dt in clogs_all if cid and dt and ms <= dt < me}
+            chart_data.append({'month': m_key, 'received': int(r_qty), 'consumed': len(c_ids)})
 
-        # Orders in period
         orders = CylinderOrder.query.filter(
             CylinderOrder.ordered_at >= d_from, CylinderOrder.ordered_at < d_to
         ).order_by(CylinderOrder.ordered_at.desc()).all()
-
-        # All logs in period
-        all_logs = CylinderLog.query.filter(
+        all_logs = CylinderLog.query.options(joinedload(CylinderLog.cylinder), joinedload(CylinderLog.performer)).filter(
             CylinderLog.date >= d_from, CylinderLog.date < d_to
         ).order_by(CylinderLog.date.desc()).limit(200).all()
 
@@ -492,6 +538,7 @@ def reports_export():
 @login_required
 @role_required('admin', 'director', 'technician')
 def report_period():
+    from sqlalchemy.orm import joinedload
     if request.method == 'POST':
         try:
             d_from = datetime.strptime(request.form['date_from'], '%Y-%m-%d')
@@ -500,13 +547,15 @@ def report_period():
             flash(_('Invalid date format'), 'error')
             return redirect(url_for('reports.report_period'))
     else:
-        d_to = now_local()
+        d_to = now_local().replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
         d_from = d_to - timedelta(days=30)
-    orders = Opdracht.query.filter(Opdracht.aangemaakt >= d_from, Opdracht.aangemaakt < d_to).order_by(Opdracht.aangemaakt.desc()).all()
-    omzet = sum(o.totaal for o in orders if o.status == 'afgeleverd')
+    orders = (Opdracht.query
+              .options(joinedload(Opdracht.verantwoordelijke))
+              .filter(Opdracht.aangemaakt >= d_from, Opdracht.aangemaakt < d_to)
+              .order_by(Opdracht.aangemaakt.desc()).all())
+    omzet = sum(float(o.totaal or 0) for o in orders if o.status == 'afgeleverd')
     voltooid = len([o for o in orders if o.status == 'afgeleverd'])
     geannuleerd = len([o for o in orders if o.status == 'geannuleerd'])
-    # Pre-fetch all monteurs in one query
     monteur_ids = list(set(o.monteur_id for o in orders if o.monteur_id))
     monteurs_map = {m.id: m.naam for m in Monteur.query.filter(Monteur.id.in_(monteur_ids)).all()} if monteur_ids else {}
     ws = {}
@@ -516,7 +565,7 @@ def report_period():
                 ws[o.monteur_id] = {'naam': monteurs_map.get(o.monteur_id, 'Onbekend'), 'orders': 0, 'omzet': 0, 'voltooid': 0}
             ws[o.monteur_id]['orders'] += 1
             if o.status == 'afgeleverd':
-                ws[o.monteur_id]['omzet'] += o.totaal
+                ws[o.monteur_id]['omzet'] += float(o.totaal or 0)
                 ws[o.monteur_id]['voltooid'] += 1
     return render_template('report_period.html', orders=orders,
                          date_from=d_from.strftime('%Y-%m-%d'),
@@ -529,14 +578,20 @@ def report_period():
 @login_required
 @role_required('admin', 'director', 'technician')
 def report_worker(worker_id):
-    w = Monteur.query.get_or_404(worker_id)
+    from sqlalchemy.orm import joinedload
+    w = db.get_or_404(Monteur, worker_id)
     df = request.args.get('date_from', (now_local() - timedelta(days=30)).strftime('%Y-%m-%d'))
     dt = request.args.get('date_to', now_local().strftime('%Y-%m-%d'))
-    orders = Opdracht.query.filter(Opdracht.monteur_id == worker_id,
-        Opdracht.aangemaakt >= datetime.strptime(df, '%Y-%m-%d'),
-        Opdracht.aangemaakt < datetime.strptime(dt, '%Y-%m-%d') + timedelta(days=1)
-    ).order_by(Opdracht.aangemaakt.desc()).all()
-    omzet = sum(o.totaal for o in orders if o.status == 'afgeleverd')
+    d_from = (safe_date(df) or (now_local() - timedelta(days=30))).replace(hour=0, minute=0, second=0, microsecond=0)
+    d_to = (safe_date(dt) or now_local()).replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
+    df, dt = d_from.strftime('%Y-%m-%d'), (d_to - timedelta(days=1)).strftime('%Y-%m-%d')
+    orders = (Opdracht.query
+              .options(joinedload(Opdracht.verantwoordelijke))
+              .filter(Opdracht.monteur_id == worker_id,
+                      Opdracht.aangemaakt >= d_from,
+                      Opdracht.aangemaakt < d_to)
+              .order_by(Opdracht.aangemaakt.desc()).all())
+    omzet = sum(float(o.totaal or 0) for o in orders if o.status == 'afgeleverd')
     voltooid = len([o for o in orders if o.status == 'afgeleverd'])
     avg = 0
     gereed = [o for o in orders if o.gereed and o.gestart]

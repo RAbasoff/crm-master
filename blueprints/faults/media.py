@@ -141,22 +141,38 @@ def work_report_new(fault_id):
 @role_required('technician', 'admin', 'director')
 @director_only()
 def work_report_edit(fault_id, report_id):
-    f = FaultReport.query.get_or_404(fault_id)
-    wr = WorkReport.query.get_or_404(report_id)
+    f = db.get_or_404(FaultReport, fault_id)
+    wr = WorkReport.query.filter_by(id=report_id, fault_id=f.id).first_or_404()
+    uid = resolve_user_id()
+    if not (current_user.has_role('admin') or is_head_of_ts(current_user) or wr.technician_id == uid):
+        flash(_('Access denied'), 'error')
+        return redirect(url_for('faults.fault_detail', fault_id=f.id))
     if request.method == 'POST':
-        # Откат старой комплектации + новая + фото — одним commit (как в create).
+        # Валидируем new_parts ДО отката старых (защита от «накрутки» остатков при кривом JSON!)
+        raw_parts = request.form.get('parts_used', '[]')
+        try:
+            new_parts = json.loads(raw_parts or '[]')
+            if not isinstance(new_parts, list):
+                new_parts = []
+        except (ValueError, TypeError):
+            new_parts = []
+            raw_parts = '[]'
+
         stock_ok = True
         try:
             old_parts = json.loads(wr.parts_used) if wr.parts_used else []
             for part in old_parts:
-                adjust_stock(part['part_id'], part['quantity'], mt='inkomend',
-                             opmerking=f"Reversed: work report #{wr.id} edit")
+                pid = safe_int(part.get('part_id'))
+                qty = safe_float(part.get('quantity'), 0)
+                if pid and qty > 0:
+                    adjust_stock(pid, qty, mt='inkomend', user_id=uid,
+                                 opmerking=f"Reversed: work report #{wr.id} edit")
         except (ValueError, KeyError, TypeError):
             stock_ok = False
 
-        wr.work_description = request.form['work_description']
-        wr.parts_used = request.form.get('parts_used', '[]')
-        wr.time_spent_hours = safe_float(request.form.get('time_spent_hours'), 0)
+        wr.work_description = (request.form.get('work_description') or '').strip()
+        wr.parts_used = raw_parts
+        wr.time_spent_hours = max(0.0, safe_float(request.form.get('time_spent_hours'), 0))
 
         if 'photos' in request.files:
             for photo in request.files.getlist('photos'):
@@ -167,12 +183,12 @@ def work_report_edit(fault_id, report_id):
                         db.session.add(wp)
 
         try:
-            new_parts = json.loads(wr.parts_used or '[]')
-            if not isinstance(new_parts, list):
-                new_parts = []
             for part in new_parts:
-                adjust_stock(part['part_id'], -part['quantity'], mt='uitgaand',
-                             opmerking=f"Work report #{wr.id} (edited) for fault #{f.id}")
+                pid = safe_int(part.get('part_id'))
+                qty = safe_float(part.get('quantity'), 0)
+                if pid and qty > 0:
+                    adjust_stock(pid, -qty, mt='uitgaand', user_id=uid,
+                                 opmerking=f"Work report #{wr.id} (edited) for fault #{f.id}")
         except (ValueError, KeyError, TypeError):
             stock_ok = False
 

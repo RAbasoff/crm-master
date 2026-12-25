@@ -115,7 +115,8 @@ def machine_consumables_unlink(machine_id, mc_id):
 @login_required
 @role_required('admin', 'technician', 'director')
 def passwords_list():
-    q = MachinePassword.query.order_by(MachinePassword.title)
+    from sqlalchemy.orm import joinedload
+    q = MachinePassword.query.options(joinedload(MachinePassword.machine)).order_by(MachinePassword.title)
     mid = safe_int(request.args.get('machine_id'))
     if mid:
         q = q.filter_by(machine_id=mid)

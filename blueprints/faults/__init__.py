@@ -360,9 +360,9 @@ def _notify_i18n(user_id, title_msgid, build_msg, link, ntype='fault'):
     create_notifications([_notify_i18n_row(user_id, title_msgid, build_msg, link, ntype)])
 
 
-def fault_work_hours(f):
+def fault_work_hours(f, hist=None, now=None):
     """Чистое время ремонта (часы): подтверждённое (work_hours) или авто-расчёт
-    «от принятия до решения минус паузы» (правило владельца 2026-11-21)."""
+    «от принятия до решения минус паузы». hist — опциональный предзагруженный список."""
     if f is None:
         return None
     if f.work_hours:
@@ -371,7 +371,7 @@ def fault_work_hours(f):
         except (TypeError, ValueError):
             pass
     start = f.accepted_at or f.created_at
-    end = f.resolved_at or now_local()
+    end = f.resolved_at or now or now_local()
     if not start or not end:
         return None
     total = (end - start).total_seconds() / 3600.0
@@ -379,8 +379,11 @@ def fault_work_hours(f):
     try:
         pauses = 0.0
         t_pause = None
-        hist = (FaultStatusHistory.query.filter_by(fault_id=f.id)
-                .order_by(FaultStatusHistory.changed_at).all())
+        if hist is None:
+            hist = (FaultStatusHistory.query.filter_by(fault_id=f.id)
+                    .order_by(FaultStatusHistory.changed_at).all())
+        else:
+            hist = sorted(hist, key=lambda h: h.changed_at or start)
         for h in hist:
             st = (h.new_status or '')
             if st in pause_st and t_pause is None:
@@ -389,8 +392,8 @@ def fault_work_hours(f):
                 if h.changed_at:
                     pauses += (h.changed_at - t_pause).total_seconds() / 3600.0
                 t_pause = None
-        if t_pause is not None:
-            pauses += (now_local() - t_pause).total_seconds() / 3600.0
+        if t_pause is not None and end > t_pause:
+            pauses += (end - t_pause).total_seconds() / 3600.0
         total -= pauses
     except Exception:
         pass

@@ -133,7 +133,9 @@ def user_has_section_access(section_key, action='view'):
     # Admin always has full access
     if current_user.role == 'admin':
         return True
-    # Check group permissions first
+    # Check group permissions first (for ResponsibleAuth delegate directly to its own method)
+    if hasattr(current_user, '_person'):
+        return current_user.has_section_access(section_key, action)
     group_perms = get_user_group_permissions(current_user)
     if section_key in group_perms:
         v, c, e, d = group_perms[section_key]
@@ -142,9 +144,18 @@ def user_has_section_access(section_key, action='view'):
         if action == 'edit': return e
         if action == 'delete': return d
         return v
-    # Section not in group permissions — check individual allowed_sections
-    # (allowed_sections grant full view+create+edit on top of group permissions)
-    if any(s.section_key == section_key for s in current_user.allowed_sections):
+    # Section not in group permissions — check cached individual allowed_sections set
+    allowed_set = getattr(current_user, '_allowed_sec_set', None)
+    if allowed_set is None:
+        try:
+            allowed_set = {s.section_key for s in (getattr(current_user, 'allowed_sections', None) or [])}
+        except Exception:
+            allowed_set = set()
+        try:
+            current_user._allowed_sec_set = allowed_set
+        except Exception:
+            pass
+    if section_key in allowed_set:
         if action in ('view', 'create', 'edit'):
             return True
         return False
@@ -156,7 +167,7 @@ def user_has_section_access(section_key, action='view'):
         return True
     if current_user.access_level == 'limited':
         return False
-    return any(s.section_key == section_key for s in current_user.allowed_sections)
+    return section_key in allowed_set
 
 def section_access_required(section_key, action='view'):
     def decorator(f):
@@ -205,9 +216,10 @@ def is_floor_user(user=None):
         return False
     if getattr(u, 'role', '') in ('admin', 'director', 'technician'):
         return False
-    # ResponsibleAuth (person login) — всегда узкое меню
+    # ResponsibleAuth (person login) — узкое меню ТОЛЬКО если access_level=floor/limited/partial
+    # (директора и механики в группе Director/Technician не должны блокироваться)
     if hasattr(u, '_person'):
-        return True
+        return getattr(u, 'role', '') == 'responsible' and getattr(u, 'access_level', '') in ('floor', 'limited', 'partial')
     # User с ролью user / responsible и доступом floor
     if getattr(u, 'role', '') in ('user', 'responsible') and getattr(u, 'access_level', '') in ('floor', 'limited', 'partial'):
         return True
@@ -360,14 +372,14 @@ FLOOR_ALLOWED_PREFIXES = (
     'faults.', 'two.', 'messages.', 'chat.', 'floor_plan',
     'index', 'change_password', 'logout', 'set_language',
     'static', 'profile', 'notifications.', 'mobile.',
-    'switch_back', 'switch_user', 'gas.gas_quality', 'calls.',
+    'switch_back', 'switch_user', 'gas.gas_quality_list', 'gas.gas_quality_new',
 )
 
 FLOOR_ALLOWED_PATHS = (
     '/faults', '/two', '/messages', '/chat', '/floor',
     '/profile', '/change-password', '/logout', '/notifications',
-    '/set-language', '/mobile', '/switch-back', '/switch-user',
-    '/gas/quality', '/calls',
+    '/set-language', '/set_language', '/mobile', '/switch-back', '/switch-user',
+    '/gas/quality',
 )
 
 
@@ -405,7 +417,7 @@ def enforce_floor_access():
 PLANNER_ALLOWED_ENDPOINTS = {
     # каркас приложения
     'index', 'profile', 'change_password', 'logout', 'set_language',
-    'work_hours_block', 'license_page', 'favicon', 'automation_check',
+    'work_hours_block', 'license_page', 'favicon',
     # Станки — только просмотр
     'machines.machines_list', 'machines.machine_detail', 'machines.machine_timeline',
     'machines.machine_scan_page', 'machines.machine_qr', 'machines.machines_map_3d',
@@ -418,7 +430,7 @@ PLANNER_ALLOWED_ENDPOINTS = {
     'maintenance.maintenance_calendar', 'maintenance.maintenance_calendar_export',
     'maintenance.maintenance_yearly_plan',
     # собственные уведомления (счётчик в шапке), без модуля Communicatie
-    'notifications.notifications_unread', 'notifications.notification_read',
+    'notifications.notifications_unread', 'notifications.notification_read', 'notifications.notifications_recent',
     # служебные API, которые зовут страницы выше
     'api.api_version', 'api.api_translate', 'api.api_machines_search',
     'api.api_machines_catalog', 'api.api_machine_faults', 'api.api_machines_faults_batch',
@@ -429,18 +441,17 @@ PLANNER_ALLOWED_PREFIXES = (
     'planning.', 'planning_orders.',   # модуль Planning — полный доступ
     'push_api.',                        # кнопка подписки на уведомления
     'offline.',                         # офлайн-CSRF/статус
-    'calls.',                           # WebRTC-звонки доступны всем
 )
 
 PLANNER_ALLOWED_PATHS = (
-    '/profile', '/change-password', '/logout', '/set-language',
-    '/work-hours-block', '/license', '/favicon.ico', '/calls',
+    '/profile', '/change-password', '/logout', '/set-language', '/set_language',
+    '/work-hours-block', '/license', '/favicon.ico',
 )
 
 # ── Архитектор (просмотр 3D-карты Moeskroen + все станки) ─────────
 ARCHITECT_ALLOWED_ENDPOINTS = {
     'index', 'profile', 'change_password', 'logout', 'set_language',
-    'work_hours_block', 'license_page', 'favicon', 'automation_check',
+    'work_hours_block', 'license_page', 'favicon',
     # Станки — полный просмотр (список + карточка со всеми характеристиками)
     'machines.machines_list', 'machines.machine_detail', 'machines.machine_timeline',
     'machines.machines_map_3d', 'machines.machine_qr', 'machines.machine_scan_page',
@@ -451,19 +462,19 @@ ARCHITECT_ALLOWED_ENDPOINTS = {
     'moeskroen.factory_map_2d', 'moeskroen.map3d',
     'moeskroen.api_map_all', 'moeskroen.api_3d_design', 'moeskroen.api_map_data',
     # уведомления / служебные API страниц выше
-    'notifications.notifications_unread', 'notifications.notification_read',
+    'notifications.notifications_unread', 'notifications.notification_read', 'notifications.notifications_recent',
     'api.api_version', 'api.api_machines_search', 'api.api_machines_catalog',
     'api.api_machine_faults', 'api.api_machines_faults_batch',
     'api.machine_qr', 'api.machine_barcode',
 }
 
 ARCHITECT_ALLOWED_PREFIXES = (
-    'push_api.', 'offline.', 'calls.',
+    'push_api.', 'offline.',
 )
 
 ARCHITECT_ALLOWED_PATHS = (
-    '/profile', '/change-password', '/logout', '/set-language',
-    '/work-hours-block', '/license', '/favicon.ico', '/calls',
+    '/profile', '/change-password', '/logout', '/set-language', '/set_language',
+    '/work-hours-block', '/license', '/favicon.ico',
 )
 
 

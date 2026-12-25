@@ -112,17 +112,17 @@ def fault_work_end(fault_id):
 @role_required('technician', 'admin', 'director')
 @director_only()
 def fault_accept(fault_id):
-    f = FaultReport.query.get_or_404(fault_id)
+    f = db.get_or_404(FaultReport, fault_id)
+    _uid = resolve_user_id()
     _prev_tech = f.technician_id
     ok, err = _set_fault_status(f, 'accepted', current_user, reason='accepted')
     if not ok:
         flash(err, 'error')
         return redirect(url_for('faults.fault_detail', fault_id=f.id))
-    f.technician_id = current_user.id
+    f.technician_id = _uid
     f.accepted_at = f.accepted_at or now_local()
     f.first_response_at = f.first_response_at or now_local()
-    # Смена механика (заявка перехвачена) — заявителю: НАЗНАЧЕН МЕХАНИК
-    if _prev_tech and _prev_tech != current_user.id:
+    if _prev_tech and _uid and _prev_tech != _uid:
         try:
             _an = _reporter_row(f, 'assigned',
                                 detail=current_user.display_name or current_user.username)
@@ -152,24 +152,35 @@ def fault_assign(fault_id):
     f.assigned_technicians = []
     names = []
     if tech_ids:
+        assigned_techs = []
         for tid in tech_ids:
-            tech = User.query.get(int(tid))
+            tid_i = safe_int(tid)
+            if not tid_i:
+                continue
+            tech = db.session.get(User, tid_i)
             if tech and tech.role == 'technician':
-                f.assigned_technicians.append(tech)
+                assigned_techs.append(tech)
                 names.append(tech.display_name or tech.username)
-        f.technician_id = int(tech_ids[0])
-        lead_id = safe_int(request.form.get('lead_technician_id') or request.values.get('lead_technician_id'))
-        if lead_id and any(t.id == lead_id for t in f.assigned_technicians):
-            f.lead_technician_id = lead_id
-        else:
-            f.lead_technician_id = int(tech_ids[0])
-    if contractor_id:
-        f.contractor_id = int(contractor_id)
-        c = Contractor.query.get(int(contractor_id))
+        if assigned_techs:
+            for tech in assigned_techs:
+                f.assigned_technicians.append(tech)
+            f.technician_id = assigned_techs[0].id
+            lead_id = safe_int(request.form.get('lead_technician_id') or request.values.get('lead_technician_id'))
+            if lead_id and any(t.id == lead_id for t in assigned_techs):
+                f.lead_technician_id = lead_id
+            else:
+                f.lead_technician_id = assigned_techs[0].id
+    cid_i = safe_int(contractor_id)
+    if cid_i:
+        f.contractor_id = cid_i
+        c = db.session.get(Contractor, cid_i)
         if c:
             names.append(f"🏢 {c.company_name}")
     _was_accepted = (f.status == 'accepted')
-    f.status = 'accepted'
+    if f.status in ('open', 'new'):
+        _set_fault_status(f, 'accepted', current_user, reason='assigned')
+    elif f.status not in ('closed', 'rejected'):
+        f.status = 'accepted'
     f.accepted_at = f.accepted_at or now_local()
     if not safe_commit():
         flash(_('Save failed. Please try again.'), 'error')
@@ -228,8 +239,10 @@ def fault_resolve(fault_id):
 @role_required('technician', 'admin', 'director')
 @director_only()
 def fault_status_change(fault_id):
-    f = FaultReport.query.get_or_404(fault_id)
-    data = request.get_json() or {}
+    f = db.get_or_404(FaultReport, fault_id)
+    data = request.get_json(silent=True) or {}
+    if not isinstance(data, dict):
+        return jsonify({'error': 'Invalid JSON'}), 400
     new_status = data.get('status')
     reason = data.get('reason', '')
     pause_reason = data.get('pause_reason', '')
@@ -249,11 +262,14 @@ def fault_status_change(fault_id):
     )
     if not ok:
         return jsonify({'error': err}), 400
-    # Подтверждённое время ремонта (с вопроса при «Opgelost»)
+    # Подтверждённое время ремонта (с валидацией >= 0 и конечности)
     wh_raw = data.get('work_hours')
     if wh_raw not in (None, ''):
         try:
-            f.work_hours = float(str(wh_raw).replace(',', '.'))
+            import math
+            wh_v = float(str(wh_raw).replace(',', '.'))
+            if math.isfinite(wh_v) and wh_v >= 0:
+                f.work_hours = wh_v
         except ValueError:
             pass
     if not safe_commit():
@@ -268,16 +284,21 @@ def fault_status_change(fault_id):
 @role_required('admin', 'director')
 def fault_close(fault_id):
     """Закрыть заявку — только админ / начальник ТС / главный механик."""
-    f = FaultReport.query.get_or_404(fault_id)
-    data = request.get_json() if request.is_json else request.form
+    f = db.get_or_404(FaultReport, fault_id)
+    data = (request.get_json(silent=True) or {}) if request.is_json else request.form
     has_report = data.get('has_report', '')
     has_parts = data.get('has_parts', '')
     close_notes = data.get('close_notes', '')
     if has_report == 'no':
-        return jsonify({'error': _('Work report is required to close this fault')}), 400
-    # closed → уже закрыта
+        if request.is_json:
+            return jsonify({'error': _('Work report is required to close this fault')}), 400
+        flash(_('Work report is required to close this fault'), 'error')
+        return redirect(url_for('faults.fault_detail', fault_id=f.id))
     if f.status == 'closed':
-        return jsonify({'error': _('Fault is closed')}), 400
+        if request.is_json:
+            return jsonify({'error': _('Fault is closed')}), 400
+        flash(_('Fault is closed'), 'info')
+        return redirect(url_for('faults.fault_detail', fault_id=f.id))
     ok, err = _set_fault_status(f, 'closed', current_user,
                                 reason=close_notes or 'closed by head')
     if not ok:

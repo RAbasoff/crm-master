@@ -34,8 +34,10 @@ def work_report_add():
 @login_required
 def work_report_delete(entry_id):
     from models import db, WorkReportEntry
-    from utils import safe_commit
-    entry = WorkReportEntry.query.get_or_404(entry_id)
+    from utils import safe_commit, resolve_user_id
+    entry = db.get_or_404(WorkReportEntry, entry_id)
+    if not (current_user.has_role('admin', 'director') or entry.user_id == resolve_user_id()):
+        return redirect(url_for('faults.faults_list'))
     db.session.delete(entry)
     safe_commit()
     return redirect(url_for('faults.faults_list'))
