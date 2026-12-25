@@ -762,3 +762,14 @@ Goede Vrijdag из праздников BE, ротация без выходны
 Станки: убран блок Gas cylinders из Onderhoudschecklists, переведены 8 строк
 machine_detail на нидерландский (messages.mo), у ProSeal на PA сброшены
 gas_nitrogen/gas_co2=0. См. СЕССИЯ_2026-12-23.txt
+
+2026-12-25 — WebRTC fixes + all-roles Calls + global incoming call notifications + melodic ringtone & Web Push (PA deployed)
+02467aa 1277f0d 256e8cf
+WebRTC: исправлены me/video/ICE-сигналинг в calls.html и webrtc-call.js; /calls открыт
+для всех ролей (включая planner/architect и 24/7 для механиков), иконка 📞 рядом с 🔔
+и ссылки Calls во всех меню. Глобальное уведомление о входящем звонке на всех страницах
+(call-notify.js) с ответом прямо на странице и фиксами доставки (часовой пояс, мгновенный
+heartbeat, ring до getUserMedia, no-store /calls/api/*). Звук и вибрация: call-ringtone.js,
+громкий мелодичный WAV-рингтон (ringtone.wav v2), разблокировка autoplay (в т.ч. iOS Safari),
+кнопки проверки на /mobile и /calls, Web Push с вибрацией и renotify на входящий звонок.
+См. СЕССИЯ_2026-12-25.txt
