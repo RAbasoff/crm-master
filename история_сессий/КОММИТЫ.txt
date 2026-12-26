@@ -773,3 +773,22 @@ heartbeat, ring до getUserMedia, no-store /calls/api/*). Звук и вибр�
 громкий мелодичный WAV-рингтон (ringtone.wav v2), разблокировка autoplay (в т.ч. iOS Safari),
 кнопки проверки на /mobile и /calls, Web Push с вибрацией и renotify на входящий звонок.
 См. СЕССИЯ_2026-12-25.txt
+
+2026-12-26 — 2.20.12.01: Remove WebRTC calls, major speed optimization, and bug fixes across all modules (PA deployed)
+252a505
+Полностью удалён модуль звонков (blueprints/calls.py, calls.html, webrtc-call/call-notify/call-ringtone.js,
+ringtone.wav, ссылки в шаблонах/SW и таблицы call_signal/user_call_presence/call_log в БД).
+Полный аудит и ускорение всех модулей (101 файл): logo-sm.webp, max-age=31536000, _schema_boot_ver,
+143 индекса SQLite, пакетные запросы вместо N+1, async activity log, JSON /notifications/recent,
+исправлены ошибки импортов и баги во всех модулях. См. СЕССИЯ_2026-12-26.txt
+
+2026-12-26 — 2.20.13.01: Machine reliability, fault reasons & repeat detector, auto parts deduction & reorder, morning briefing, QR fault, Plan vs Actual, iPhone Push guide, admin trash, mobile TO, director report & .ics (PA deployed)
+268231f
+Реализованы раздел «Надёжность станков» (/reliability: индекс здоровья, MTBF/MTTR, Топ-10, причины, ущерб €, ТО/ножи, Excel/PDF),
+справочник причин поломок (FaultReason, /faults/reasons) и детектор повторных поломок (<14 дней), сквозное списание
+запчастей при закрытии TWO/заявок и авто-создание PurchaseRequest при низком остатке, быстрая поломка по QR с телефона
+(/mobile/scan-machine), утренняя сводка 07:30 + карточка «Vandaag в цехе», «План vs Факт» для планировщика Lukas
+(/planning/plan-vs-fact + Excel/PDF), инструкция Push на iPhone + контроль подписок на /profile, корзина админа (/trash)
+с мягким удалением, мобильный чек-лист ТО (/mobile/maintenance), месячный отчёт директоров (/reports/monthly-director
++ Excel/PDF), экспорт графика смен в календарь (.ics). Применено новое правило версий (3-я группа 2.20.13.01).
+См. СЕССИЯ_2026-12-26.txt
