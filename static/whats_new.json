@@ -1,4 +1,21 @@
 {
+  "2.20.13.01": {
+    "nl": [
+      "Nieuw: Machinebetrouwbaarheid (MTBF, gezondheidsscore, top-10 probleemmachines, storingsoorzaken en herhaalde storingen <14 dagen)",
+      "Automatische magazijnafschrijving bij afronden van TWO/storingen en automatische bestelaanvraag bij lage voorraad",
+      "Snel storing melden via QR-scan op telefoon, ochtendoverzicht (07:30), Plan vs Werkelijk, iPhone push-gids, prullenbak, mobiel TO, maandrapport directie (PDF/Excel) en .ics-agenda-export"
+    ],
+    "ru": [
+      "Новое: раздел «Надёжность станков» (MTBF, индекс здоровья, Топ-10 проблемных, экономический ущерб, ТО/ножи) и справочник причин поломок с детектором повторных поломок (<14 дней)",
+      "Сквозное списание запчастей при закрытии TWO/заявок и автоматическое создание заявок поставщику при снижении остатка ниже минимума",
+      "Быстрая поломка по QR с телефона, утренняя сводка 07:30, отчёт «План vs Факт», инструкция Push на iPhone, корзина админа, мобильный чек-лист ТО, месячный отчёт директоров (PDF/Excel) и экспорт смен (.ics)"
+    ],
+    "en": [
+      "New: Machine Reliability (MTBF, health score, top-10 problem machines, fault reasons catalog & repeat-fault detector <14 days)",
+      "Automatic warehouse parts deduction on closing TWO/faults with automatic supplier purchase requests on low stock",
+      "Quick QR fault report from mobile, 07:30 morning briefing, Plan vs Actual, iPhone Push guide, admin trash bin, mobile TO checklist, monthly director report (PDF/Excel) and .ics calendar export"
+    ]
+  },
   "2.20.12.01": {
     "nl": [
       "Applicatie aanzienlijk sneller gemaakt (database-indexen, caching, lichte interface en achtergrondtaken)",

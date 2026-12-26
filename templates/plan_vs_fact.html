@@ -1,0 +1,133 @@
+{% extends "base.html" %}
+{% block title %}Plan vs Werkelijk — ProMaster{% endblock %}
+{% block content %}
+<div class="page-header">
+    <h1>⚖️ Plan vs Werkelijk <small style="font-size:13px;color:#888">Productie, branche &amp; machinebelasting</small></h1>
+    <div style="display:flex;gap:8px;flex-wrap:wrap" class="no-print">
+        {% include '_planning_nav.html' %}
+    </div>
+</div>
+
+<div class="card no-print" style="margin-bottom:14px;padding:10px 14px">
+    <form method="GET" action="/planning/plan-vs-fact" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <div style="display:flex;gap:4px;align-items:center">
+            {% for p, lbl in [('7d', '7 dagen'), ('30d', '30 dagen'), ('month', 'Deze maand'), ('90d', '90 dagen')] %}
+            <a href="/planning/plan-vs-fact?preset={{ p }}{% if machine_id %}&machine_id={{ machine_id }}{% endif %}"
+               class="btn btn-sm" style="background:{{ '#1a1a2e' if preset == p else '#eee' }};color:{{ '#fff' if preset == p else '#333' }}">{{ lbl }}</a>
+            {% endfor %}
+        </div>
+        <label style="font-size:12px;color:#666">Van:</label>
+        <input type="date" name="date_from" value="{{ date_from.strftime('%Y-%m-%d') }}" style="padding:5px 8px;border:1px solid #ddd;border-radius:6px;font-size:12px">
+        <label style="font-size:12px;color:#666">Tot:</label>
+        <input type="date" name="date_to" value="{{ date_to.strftime('%Y-%m-%d') }}" style="padding:5px 8px;border:1px solid #ddd;border-radius:6px;font-size:12px">
+        <select name="machine_id" style="padding:5px 8px;border:1px solid #ddd;border-radius:6px;font-size:12px">
+            <option value="">Alle machines</option>
+            {% for m in machines %}
+            <option value="{{ m.id }}" {% if machine_id == m.id %}selected{% endif %}>{{ m.name }}</option>
+            {% endfor %}
+        </select>
+        <button type="submit" class="btn btn-sm btn-primary">Toon</button>
+        <div style="margin-left:auto;display:flex;gap:6px">
+            <a href="/planning/plan-vs-fact/export.xlsx?date_from={{ date_from.strftime('%Y-%m-%d') }}&date_to={{ date_to.strftime('%Y-%m-%d') }}{% if machine_id %}&machine_id={{ machine_id }}{% endif %}" class="btn btn-sm" style="background:#27ae60;color:#fff">📗 Excel</a>
+            <a href="/planning/plan-vs-fact/export.pdf?date_from={{ date_from.strftime('%Y-%m-%d') }}&date_to={{ date_to.strftime('%Y-%m-%d') }}{% if machine_id %}&machine_id={{ machine_id }}{% endif %}" target="_blank" class="btn btn-sm" style="background:#e74c3c;color:#fff">📄 PDF</a>
+        </div>
+    </form>
+</div>
+
+<!-- KPI'S -->
+<div class="stats" style="margin-bottom:16px">
+    <div class="stat-card" style="border-left:4px solid #3498db">
+        <div class="number">{{ totals.plan_qty }} <small style="font-size:13px;color:#888">kg</small></div>
+        <div class="label">Gepland ({{ totals.stages_total }} taken)</div>
+    </div>
+    <div class="stat-card" style="border-left:4px solid #27ae60">
+        <div class="number">{{ totals.actual_qty }} <small style="font-size:13px;color:#888">kg</small></div>
+        <div class="label">Werkelijk geproduceerd</div>
+    </div>
+    <div class="stat-card" style="border-left:4px solid {% if totals.exec_pct >= 90 %}#27ae60{% elif totals.exec_pct >= 70 %}#f39c12{% else %}#e74c3c{% endif %}">
+        <div class="number">{{ totals.exec_pct }}%</div>
+        <div class="label">Uitvoeringsgraad</div>
+        <div style="font-size:11px;color:#666;margin-top:4px">{{ totals.done_cnt }} klaar · {{ totals.overdue_cnt }} over tijd</div>
+    </div>
+    <div class="stat-card" style="border-left:4px solid #e74c3c">
+        <div class="number">{{ totals.defect_qty }} <small style="font-size:13px;color:#888">kg ({{ totals.defect_pct }}%)</small></div>
+        <div class="label">Branche / uitval</div>
+        <div style="font-size:11px;color:#666;margin-top:4px">Afgeschreven: {{ totals.writeoff_qty }} kg</div>
+    </div>
+    <div class="stat-card" style="border-left:4px solid #8e44ad">
+        <div class="number">{{ totals.hours }} <small style="font-size:13px;color:#888">u</small></div>
+        <div class="label">Geplande machine-uren</div>
+        <div style="font-size:11px;color:#666;margin-top:4px">{{ workdays }} werkdagen (16u/dag)</div>
+    </div>
+    <div class="stat-card" style="border-left:4px solid #16a085">
+        <div class="number">{{ lisa.orders_count }} <small style="font-size:13px;color:#888">orders</small></div>
+        <div class="label">Klantorders (LISA)</div>
+        <div style="font-size:11px;color:#666;margin-top:4px">{{ lisa.lines_count }} regels · {{ lisa.overdue_lines }} over tijd</div>
+    </div>
+</div>
+
+<!-- PER MACHINE -->
+<div class="card" style="padding:0;margin-bottom:16px">
+    <div style="padding:12px 16px;background:#f8f9fa;border-bottom:1px solid #eee;font-weight:700">🏭 Plan vs Werkelijk per machine</div>
+    <div class="table-wrap"><table>
+        <tr><th>Machine</th><th>Taken</th><th>Gereed</th><th>Plan</th><th>Werkelijk</th><th>Verschil</th><th>Uitv. %</th><th>Branche</th><th>Afgeschr.</th><th>Uren</th><th>Belasting %</th></tr>
+        {% for r in machine_rows %}
+        <tr>
+            <td><strong>{{ r.name }}</strong></td>
+            <td>{{ r.stages }}</td>
+            <td>{{ r.done }}</td>
+            <td>{{ r.plan_qty }} {{ r.unit }}</td>
+            <td><strong>{{ r.actual_qty }} {{ r.unit }}</strong></td>
+            <td style="color:{{ '#27ae60' if r.diff_qty >= 0 else '#e74c3c' }};font-weight:700">{{ '+' if r.diff_qty > 0 else '' }}{{ r.diff_qty }}</td>
+            <td><span class="badge" style="background:{{ '#eafaf1' if r.exec_pct >= 90 else ('#fef9e7' if r.exec_pct >= 70 else '#fdecea') }};color:{{ '#1e8449' if r.exec_pct >= 90 else ('#b7791f' if r.exec_pct >= 70 else '#c0392b') }}">{{ r.exec_pct }}%</span></td>
+            <td>{% if r.defect_qty %}<span style="color:#c0392b;font-weight:700">{{ r.defect_qty }} ({{ r.defect_pct }}%)</span>{% else %}0{% endif %}</td>
+            <td>{{ r.writeoff_qty }}</td>
+            <td>{{ r.hours }}u</td>
+            <td>
+                {% if r.load_pct is not none %}
+                <span style="font-weight:700;color:{{ '#e74c3c' if r.load_pct > 100 else ('#27ae60' if r.load_pct >= 40 else '#666') }}">{{ r.load_pct }}%</span>
+                {% else %}—{% endif %}
+            </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="11" style="text-align:center;padding:20px;color:#888">Geen productiestadia gevonden in deze periode.</td></tr>
+        {% endfor %}
+    </table></div>
+</div>
+
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:16px">
+    <div class="card" style="padding:0">
+        <div style="padding:12px 16px;background:#f8f9fa;border-bottom:1px solid #eee;font-weight:700">⚙️ Per bewerkingsstadium</div>
+        <div class="table-wrap"><table>
+            <tr><th>Stadium</th><th>Totaal</th><th>Gereed</th><th>Plan</th><th>Werkelijk</th><th>Branche</th></tr>
+            {% for s in stage_rows %}
+            <tr>
+                <td><strong>{{ s.label }}</strong></td>
+                <td>{{ s.count }}</td>
+                <td>{{ s.done }}</td>
+                <td>{{ s.plan_qty }}</td>
+                <td>{{ s.actual_qty }}</td>
+                <td style="color:{{ '#c0392b' if s.defect_qty > 0 else '#666' }}">{{ s.defect_qty }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="6" style="text-align:center;padding:16px;color:#888">Geen gegevens</td></tr>
+            {% endfor %}
+        </table></div>
+    </div>
+
+    <div class="card" style="padding:0">
+        <div style="padding:12px 16px;background:#f8f9fa;border-bottom:1px solid #eee;font-weight:700">📑 LISA / Klantorders samenvatting</div>
+        <div style="padding:14px 16px;font-size:13px;display:flex;flex-direction:column;gap:8px">
+            <div><strong>Orders in periode:</strong> {{ lisa.orders_count }} ({{ lisa.lines_count }} orderregels)</div>
+            <div><strong>Totale geplande orderhoeveelheid:</strong> {{ lisa.total_qty }} kg</div>
+            <div><strong>Als voorraad (uit magazijn):</strong> {{ lisa.stock_lines }} regels · <strong>Te produceren:</strong> {{ lisa.produce_lines }} regels</div>
+            <div><strong>Als verzonden geregistreerd:</strong> {{ lisa.shipped_qty }} kg</div>
+            <div><strong>Over tijd (niet volledig verzonden):</strong> <span style="color:{{ '#c0392b' if lisa.overdue_lines > 0 else '#27ae60' }};font-weight:700">{{ lisa.overdue_lines }} regels</span></div>
+            <div style="margin-top:8px">
+                <a href="/planning/orders" class="btn btn-sm btn-primary">📋 Naar Klantorders</a>
+                <a href="/planning/orders/import" class="btn btn-sm" style="background:#27ae60;color:#fff;margin-left:6px">📥 Importeer LISA Excel</a>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

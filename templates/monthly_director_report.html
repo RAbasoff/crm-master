@@ -1,0 +1,145 @@
+{% extends "base.html" %}
+{% block title %}Maandrapport Directie ({{ month_label }}) — ProMaster{% endblock %}
+{% block content %}
+<div class="page-header">
+    <h1>📑 Maandrapport Directie <small style="font-size:14px;color:#888">{{ month_label }}</small></h1>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <a href="/reports/monthly-director/export.xlsx?year={{ year }}&month={{ month }}" class="btn btn-sm" style="background:#27ae60;color:#fff">📗 Download Excel</a>
+        <a href="/reports/monthly-director/export.pdf?year={{ year }}&month={{ month }}" target="_blank" class="btn btn-sm" style="background:#e74c3c;color:#fff">📄 Download PDF</a>
+        <a href="/damage" class="btn btn-sm" style="background:#8e44ad;color:#fff">💶 Economische schade</a>
+        <a href="/reliability" class="btn btn-sm" style="background:#3498db;color:#fff">📊 Betrouwbaarheid</a>
+    </div>
+</div>
+
+<div class="card no-print" style="margin-bottom:16px;padding:10px 16px">
+    <form method="GET" action="/reports/monthly-director" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <label style="font-size:13px;font-weight:700">Maand:</label>
+        <select name="month" style="padding:6px 10px;border:1px solid #ddd;border-radius:8px">
+            {% for m in range(1, 13) %}
+            <option value="{{ m }}" {% if month == m %}selected{% endif %}>{{ '%02d'|format(m) }}</option>
+            {% endfor %}
+        </select>
+        <select name="year" style="padding:6px 10px;border:1px solid #ddd;border-radius:8px">
+            {% for y in range(today.year - 2, today.year + 2) %}
+            <option value="{{ y }}" {% if year == y %}selected{% endif %}>{{ y }}</option>
+            {% endfor %}
+        </select>
+        <button type="submit" class="btn btn-sm btn-primary">Toon maand</button>
+        <button type="button" onclick="window.print()" class="btn btn-sm" style="background:#2c3e50;color:#fff;margin-left:auto">🖨 Afdrukken</button>
+    </form>
+</div>
+
+<!-- KPI CARDS -->
+<div class="stats" style="margin-bottom:16px">
+    <div class="stat-card" style="border-left:4px solid #e74c3c">
+        <div class="number">€ {{ '%.2f'|format(kpis.total_damage_eur) }}</div>
+        <div class="label">Totale economische schade</div>
+        <div style="font-size:11px;color:#666;margin-top:4px">Stilstand €{{ '%.0f'|format(kpis.downtime_cost) }} · Arbeid €{{ '%.0f'|format(kpis.labor_cost) }} · Onderd. €{{ '%.0f'|format(kpis.parts_fault_cost) }}</div>
+    </div>
+    <div class="stat-card" style="border-left:4px solid #3498db">
+        <div class="number">{{ kpis.faults_total }}</div>
+        <div class="label">Storingen ({{ kpis.faults_closed }} afgerond)</div>
+        <div style="font-size:11px;color:#666;margin-top:4px">Kritiek: {{ kpis.faults_crit }} · Herhaald: {{ kpis.faults_repeat }}</div>
+    </div>
+    <div class="stat-card" style="border-left:4px solid #e67e22">
+        <div class="number">{{ kpis.downtime_h }}u</div>
+        <div class="label">Totale stilstand</div>
+        <div style="font-size:11px;color:#666;margin-top:4px">8 werkuren per dag omgerekend</div>
+    </div>
+    <div class="stat-card" style="border-left:4px solid #27ae60">
+        <div class="number">{{ kpis.labor_h }}u</div>
+        <div class="label">Arbeidsuren monteurs</div>
+        <div style="font-size:11px;color:#666;margin-top:4px">Tarief: €{{ kpis.labor_rate }}/u</div>
+    </div>
+    <div class="stat-card" style="border-left:4px solid #8e44ad">
+        <div class="number">€ {{ '%.2f'|format(kpis.wh_parts_eur) }}</div>
+        <div class="label">Verbruik magazijn</div>
+        <div style="font-size:11px;color:#666;margin-top:4px">{{ parts_rows|length }} artikelen verbruikt</div>
+    </div>
+    <div class="stat-card" style="border-left:4px solid #16a085">
+        <div class="number">{{ kpis.two_done }}/{{ kpis.two_total }}</div>
+        <div class="label">TWO afgerond / totaal</div>
+        <div style="font-size:11px;color:#666;margin-top:4px">Onderhoud (TO): {{ kpis.to_done }} uitgevoerd</div>
+    </div>
+</div>
+
+<!-- MACHINES & DAMAGE -->
+<div class="card" style="padding:0;margin-bottom:16px">
+    <div style="padding:12px 16px;background:#f8f9fa;border-bottom:1px solid #eee;font-weight:700">🏭 Stilstand &amp; economische schade per machine</div>
+    <div class="table-wrap"><table>
+        <tr><th>Machine</th><th>Storingen</th><th>Herhaald &lt;14d</th><th>Stilstand</th><th>Stilstand €</th><th>Arbeid u</th><th>Onderd. €</th><th>Totaal €</th></tr>
+        {% for r in machine_rows %}
+        <tr>
+            <td><strong>{{ r.name }}</strong></td>
+            <td>{{ r.faults }}</td>
+            <td>{% if r.repeat %}<span style="color:#c0392b;font-weight:700">🔁 {{ r.repeat }}</span>{% else %}0{% endif %}</td>
+            <td>{{ r.downtime_h }}u</td>
+            <td>€{{ '%.2f'|format(r.downtime_cost) }}</td>
+            <td>{{ r.labor_h }}u</td>
+            <td>€{{ '%.2f'|format(r.parts_cost) }}</td>
+            <td style="font-weight:800;color:#c0392b">€{{ '%.2f'|format(r.total_cost) }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="8" style="text-align:center;padding:18px;color:#888">Geen storingen in deze maand.</td></tr>
+        {% endfor %}
+    </table></div>
+</div>
+
+<!-- MECHANIC HOURS + FAULT REASONS -->
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:16px;margin-bottom:16px">
+    <div class="card" style="padding:0">
+        <div style="padding:12px 16px;background:#f8f9fa;border-bottom:1px solid #eee;font-weight:700">🔧 Uren monteurs ({{ month_label }})</div>
+        <div class="table-wrap"><table>
+            <tr><th>Monteur</th><th>Rapporten</th><th>Uren</th><th>Tarief</th><th>Kosten €</th></tr>
+            {% for r in mechanic_rows %}
+            <tr>
+                <td><strong>{{ r.name }}</strong></td>
+                <td>{{ r.reports }}</td>
+                <td><strong>{{ r.hours }}u</strong></td>
+                <td>€{{ r.rate }}/u</td>
+                <td style="font-weight:700">€{{ '%.2f'|format(r.cost) }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="5" style="text-align:center;padding:16px;color:#888">Geen uren geregistreerd</td></tr>
+            {% endfor %}
+        </table></div>
+    </div>
+
+    <div class="card" style="padding:0">
+        <div style="padding:12px 16px;background:#f8f9fa;border-bottom:1px solid #eee;font-weight:700">📋 Storingsoorzaken ({{ month_label }})</div>
+        <div class="table-wrap"><table>
+            <tr><th>Oorzaak</th><th>Aantal</th><th>Herhaald</th><th>Stilstand</th><th>Machines</th></tr>
+            {% for r in reason_rows %}
+            <tr>
+                <td><strong>{{ r.name }}</strong></td>
+                <td>{{ r.count }}×</td>
+                <td>{{ r.repeat }}</td>
+                <td>{{ r.downtime_h }}u</td>
+                <td>{{ r.machines_count }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="5" style="text-align:center;padding:16px;color:#888">Geen gegevens</td></tr>
+            {% endfor %}
+        </table></div>
+    </div>
+</div>
+
+<!-- CONSUMED PARTS -->
+<div class="card" style="padding:0">
+    <div style="padding:12px 16px;background:#f8f9fa;border-bottom:1px solid #eee;font-weight:700">📦 Verbruikte onderdelen uit magazijn ({{ month_label }})</div>
+    <div class="table-wrap"><table>
+        <tr><th>Onderdeel</th><th>Hoeveelheid</th><th>Stukprijs</th><th>Totaal €</th><th>Mutaties</th></tr>
+        {% for r in parts_rows %}
+        <tr>
+            <td><strong>{{ r.name }}</strong></td>
+            <td>{{ r.qty }} {{ r.unit }}</td>
+            <td>€{{ '%.2f'|format(r.unit_price) }}</td>
+            <td style="font-weight:700">€{{ '%.2f'|format(r.total_eur) }}</td>
+            <td>{{ r.moves }}×</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="5" style="text-align:center;padding:16px;color:#888">Geen uitgaande magazijnbewegingen in deze maand</td></tr>
+        {% endfor %}
+    </table></div>
+</div>
+{% endblock %}

@@ -1,0 +1,114 @@
+{% extends "base.html" %}
+{% block title %}Storingsoorzaken — ProMaster{% endblock %}
+{% block content %}
+<div class="page-header">
+    <h1>📋 Storingsoorzaken</h1>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <a href="/faults?repeat=1" class="btn btn-sm" style="background:#e74c3c;color:#fff">🔁 Herhaalde storingen ({{ repeat_total }})</a>
+        <a href="/reliability" class="btn btn-sm" style="background:#3498db;color:#fff">📊 Machinebetrouwbaarheid</a>
+        <a href="/faults" class="btn btn-sm" style="background:#eee">← Storingen</a>
+    </div>
+</div>
+
+<div class="stats" style="margin-bottom:16px">
+    <div class="stat-card" style="border-left:4px solid #3498db">
+        <div class="number">{{ reasons|selectattr('is_active')|list|length }}</div>
+        <div class="label">Actieve oorzaken</div>
+    </div>
+    <div class="stat-card" style="border-left:4px solid #e74c3c">
+        <div class="number">{{ repeat_total }}</div>
+        <div class="label">Herhaalde storingen (&lt;14 dagen)</div>
+    </div>
+    <div class="stat-card" style="border-left:4px solid #f39c12">
+        <div class="number">{{ unclassified }}</div>
+        <div class="label">Zonder oorzaak</div>
+    </div>
+</div>
+
+{% if current_user.has_role('admin', 'director', 'technician') %}
+<div class="card" style="margin-bottom:16px">
+    <h2 style="margin:0 0 12px">➕ Nieuwe oorzaak toevoegen</h2>
+    <form method="POST" action="/faults/reasons/new" style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="form-group" style="flex:2;min-width:220px;margin:0">
+            <label>Omschrijving (NL) *</label>
+            <input type="text" name="name_nl" required placeholder="Bijv. Kettingspanner defect" maxlength="120">
+        </div>
+        <div class="form-group" style="flex:1;min-width:150px;margin:0">
+            <label>Categorie</label>
+            <select name="category">
+                {% for code, label in categories %}
+                <option value="{{ code }}">{{ label }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="form-group" style="flex:1;min-width:130px;margin:0">
+            <label>Code (optioneel)</label>
+            <input type="text" name="code" placeholder="bv. sensor_temp" maxlength="40">
+        </div>
+        <div class="form-group" style="width:90px;margin:0">
+            <label>Volgorde</label>
+            <input type="number" name="sort_order" value="150" min="1" max="999">
+        </div>
+        <button type="submit" class="btn btn-primary" style="height:40px">+ Toevoegen</button>
+    </form>
+</div>
+{% endif %}
+
+<div class="card" style="padding:0">
+    <div class="table-wrap">
+        <table>
+            <tr>
+                <th>#</th>
+                <th>Oorzaak (NL)</th>
+                <th>Code</th>
+                <th>Categorie</th>
+                <th>Storingen</th>
+                <th>Status</th>
+                <th>Acties</th>
+            </tr>
+            {% for r in reasons %}
+            <tr style="{% if not r.is_active %}opacity:.55;background:#f8f9fa{% endif %}">
+                <td style="color:#888">{{ r.sort_order }}</td>
+                <td><strong>{{ r.name_nl }}</strong></td>
+                <td><code>{{ r.code }}</code></td>
+                <td><span class="badge">{{ category_labels.get(r.category, r.category) }}</span></td>
+                <td>
+                    {% set cnt = counts.get(r.id, 0) %}
+                    {% if cnt > 0 %}
+                    <a href="/faults?reason={{ r.id }}" style="font-weight:700;color:#3498db">{{ cnt }}×</a>
+                    {% else %}
+                    <span style="color:#aaa">0</span>
+                    {% endif %}
+                </td>
+                <td>
+                    {% if r.is_active %}
+                    <span class="badge badge-active">Actief</span>
+                    {% else %}
+                    <span class="badge" style="background:#eee;color:#666">Inactief</span>
+                    {% endif %}
+                </td>
+                <td style="white-space:nowrap">
+                    {% if current_user.has_role('admin', 'director') %}
+                    <form method="POST" action="/faults/reasons/{{ r.id }}/toggle" style="display:inline">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button type="submit" class="btn btn-sm" style="background:{{ '#eee' if r.is_active else '#27ae60' }};color:{{ '#333' if r.is_active else '#fff' }}">
+                            {{ 'Uitschakelen' if r.is_active else 'Inschakelen' }}
+                        </button>
+                    </form>
+                    {% endif %}
+                    {% if current_user.has_role('admin') %}
+                    <form method="POST" action="/faults/reasons/{{ r.id }}/delete" style="display:inline" onsubmit="return confirm('Oorzaak verwijderen?')">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button type="submit" class="btn btn-sm btn-danger">🗑</button>
+                    </form>
+                    {% endif %}
+                </td>
+            </tr>
+            {% else %}
+            <tr><td colspan="7" style="text-align:center;padding:24px;color:#888">Nog geen oorzaken gedefinieerd.</td></tr>
+            {% endfor %}
+        </table>
+    </div>
+</div>
+{% endblock %}

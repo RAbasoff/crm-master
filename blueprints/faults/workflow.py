@@ -5,8 +5,8 @@ from flask_babel import gettext as _
 
 from models import (db, FaultReport, FaultStatusHistory,
                     User, Contractor, FaultWorkSession, now_local)
-from utils import resolve_user_id
-from utils import role_required, log_audit, add_work_report, safe_commit, safe_int
+from utils import (resolve_user_id, role_required, log_audit, add_work_report,
+                   safe_commit, safe_int, safe_float, auto_deduct_parts_and_reorder)
 from logs import create_notifications, mechanic_team_ids
 from security import director_only
 
@@ -262,6 +262,30 @@ def fault_status_change(fault_id):
     )
     if not ok:
         return jsonify({'error': err}), 400
+    if new_status == 'closed':
+        try:
+            for wr in (f.work_report or []):
+                if not wr.parts_deducted and wr.parts_used and wr.parts_used.strip() not in ('', '[]'):
+                    res = auto_deduct_parts_and_reorder(
+                        wr.parts_used, machine_id=f.machine_id, fault_id=f.id,
+                        requester_id=resolve_user_id(), source='from_fault',
+                        ref_label=f'Storing #{f.serial_no or f.id} / Rapport #{wr.id}',
+                        auto_reorder=True, commit=False,
+                    )
+                    if res['deducted']:
+                        wr.parts_deducted = True
+            for two in (f.work_orders or []):
+                if not two.parts_deducted and two.parts_used and two.parts_used.strip().startswith('['):
+                    res = auto_deduct_parts_and_reorder(
+                        two.parts_used, machine_id=f.machine_id, fault_id=f.id,
+                        requester_id=resolve_user_id(), source='from_two',
+                        ref_label=f'Storing #{f.serial_no or f.id} / {two.number}',
+                        auto_reorder=True, commit=False,
+                    )
+                    if res['deducted']:
+                        two.parts_deducted = True
+        except Exception:
+            pass
     # Подтверждённое время ремонта (с валидацией >= 0 и конечности)
     wh_raw = data.get('work_hours')
     if wh_raw not in (None, ''):
@@ -299,6 +323,49 @@ def fault_close(fault_id):
             return jsonify({'error': _('Fault is closed')}), 400
         flash(_('Fault is closed'), 'info')
         return redirect(url_for('faults.fault_detail', fault_id=f.id))
+    # Причина поломки при закрытии заявки (справочник FaultReason)
+    from models import FaultReason, VoorraadItem
+    _rid = safe_int(data.get('reason_id'))
+    if _rid and db.session.get(FaultReason, _rid):
+        f.reason_id = _rid
+    _rnote = (data.get('reason_note') or '').strip()[:200]
+    if _rnote:
+        f.reason_note = _rnote
+    # Сквозное списание неиспользованных запчастей со склада при закрытии заявки
+    auto_req_names = []
+    parts_deducted_cnt = 0
+    try:
+        close_parts_raw = (data.get('parts_used') or '').strip()
+        sources_to_deduct = []
+        if close_parts_raw and close_parts_raw != '[]':
+            sources_to_deduct.append(('from_fault', f'Storing #{f.serial_no or f.id} (sluiten)', close_parts_raw))
+        for wr in (f.work_report or []):
+            if not wr.parts_deducted and wr.parts_used and wr.parts_used.strip() not in ('', '[]'):
+                sources_to_deduct.append(('from_fault', f'Storing #{f.serial_no or f.id} / Rapport #{wr.id}', wr.parts_used))
+                wr.parts_deducted = True
+        for two in (f.work_orders or []):
+            if not two.parts_deducted and two.parts_used and two.parts_used.strip().startswith('['):
+                sources_to_deduct.append(('from_two', f'Storing #{f.serial_no or f.id} / {two.number}', two.parts_used))
+                two.parts_deducted = True
+        for src, lbl, praw in sources_to_deduct:
+            res = auto_deduct_parts_and_reorder(
+                praw,
+                machine_id=f.machine_id,
+                fault_id=f.id,
+                requester_id=resolve_user_id(),
+                source=src,
+                ref_label=lbl,
+                auto_reorder=True,
+                commit=False,
+            )
+            parts_deducted_cnt += len(res['deducted'])
+            auto_req_names.extend(a['part_name'] for a in res['auto_requests'])
+            for d in res['deducted']:
+                wi = db.session.get(VoorraadItem, d['part_id'])
+                if wi and wi.prijs:
+                    f.parts_cost = float(f.parts_cost or 0) + float(wi.prijs) * float(d['qty'] or 0)
+    except Exception as _de:
+        print('fault_close parts deduct:', _de)
     ok, err = _set_fault_status(f, 'closed', current_user,
                                 reason=close_notes or 'closed by head')
     if not ok:
@@ -321,9 +388,85 @@ def fault_close(fault_id):
         print('two close on fault-close', _te)
     log_audit('close', 'fault', f.id, close_notes)
     add_work_report(f"#{f.serial_no or f.id} {f.title} — {_('Closed')}. {close_notes}")
+    if auto_req_names:
+        flash(f"🛒 Automatische bestelaanvraag aangemaakt (lage voorraad): {', '.join(auto_req_names)}", 'warning')
+    elif parts_deducted_cnt:
+        flash(f"📦 {parts_deducted_cnt} onderdeel(en) afgeschreven van magazijn.", 'info')
     flash(_('Fault report closed'), 'success')
     if request.is_json:
-        return jsonify({'ok': True})
+        return jsonify({'ok': True, 'auto_requests': auto_req_names})
+    return redirect(url_for('faults.fault_detail', fault_id=f.id))
+
+
+@bp.route('/<int:fault_id>/request-part', methods=['POST'])
+@login_required
+@role_required('admin', 'director', 'technician')
+def fault_request_part(fault_id):
+    """Создать заявку поставщику (PurchaseRequest) прямо из карточки поломки."""
+    from models import PurchaseRequest, VoorraadItem
+    f = db.get_or_404(FaultReport, fault_id)
+    data = request.get_json(silent=True) if request.is_json else request.form
+    item_id = safe_int((data or {}).get('warehouse_item_id'))
+    part_name = ((data or {}).get('part_name') or '').strip()
+    part_catalog = ((data or {}).get('part_catalog') or '').strip()
+    unit = ((data or {}).get('unit') or 'st').strip()[:20]
+    qty = safe_float((data or {}).get('quantity'), 1) or 1
+    urgency = ((data or {}).get('urgency') or ('critical' if f.priority == 'critical' else 'normal')).strip()
+    reason = ((data or {}).get('reason') or '').strip()
+
+    wi = db.session.get(VoorraadItem, item_id) if item_id else None
+    if wi:
+        part_name = part_name or wi.naam
+        part_catalog = part_catalog or (wi.supplier_part_number or '')
+        unit = wi.eenheid or unit
+    if not part_name:
+        if request.is_json:
+            return jsonify({'error': 'Part name required'}), 400
+        flash(_('Part name is required'), 'error')
+        return redirect(url_for('faults.fault_detail', fault_id=f.id))
+    uid = resolve_user_id()
+    if uid is None:
+        adm = User.query.filter_by(role='admin', is_active_user=True).first()
+        uid = adm.id if adm else 1
+    pr = PurchaseRequest(
+        fault_id=f.id,
+        machine_id=f.machine_id,
+        warehouse_item_id=wi.id if wi else None,
+        requester_id=uid,
+        machine_serial=(f.machine.serial_number or '') if f.machine else '',
+        fault_number=f'#{f.serial_no or f.id}',
+        fault_description=f.title or '',
+        part_name=part_name[:200],
+        part_catalog=part_catalog[:100],
+        quantity=max(0.1, float(qty)),
+        unit=unit,
+        urgency=urgency if urgency in ('low', 'normal', 'high', 'critical') else 'normal',
+        reason=reason or f'Aangevraagd bij storing #{f.serial_no or f.id}: {f.title}',
+        source='from_fault',
+        status='pending',
+    )
+    db.session.add(pr)
+    if not safe_commit():
+        if request.is_json:
+            return jsonify({'error': 'Save failed'}), 500
+        flash(_('Save failed'), 'error')
+        return redirect(url_for('faults.fault_detail', fault_id=f.id))
+    log_audit('create', 'purchase_request', pr.id, f'{pr.part_name} x{pr.quantity} vanuit storing #{f.serial_no or f.id}')
+    # Уведомляем админов и директоров
+    try:
+        admins = User.query.filter(User.role.in_(('admin', 'director')), User.is_active_user == True).all()
+        create_notifications([{
+            'user_id': a.id,
+            'title': 'Nieuwe bestelaanvraag vanuit storing',
+            'message': f'#{f.serial_no or f.id} ({f.target_name}): {pr.part_name} x{pr.quantity} {pr.unit}',
+            'type': 'warning',
+            'link': url_for('purchase.purchase_request_detail', request_id=pr.id),
+        } for a in admins])
+    except Exception:
+        pass
+    if request.is_json:
+        return jsonify({'ok': True, 'id': pr.id})
+    flash(_('Purchase request created'), 'success')
     return redirect(url_for('faults.fault_detail', fault_id=f.id))
 
 

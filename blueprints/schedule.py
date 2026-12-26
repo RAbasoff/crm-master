@@ -1,7 +1,7 @@
 """
 schedule blueprint
 """
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from flask import (Blueprint, render_template, request, redirect, url_for, flash,
                    jsonify, send_file, session, g)
 from flask_login import login_required, current_user
@@ -1790,3 +1790,184 @@ def schedule_monthly_pdf():
     buf.seek(0)
     fname = f"maandplanning_{year}_{month:02d}.pdf"
     return send_file(buf, mimetype='application/pdf', as_attachment=True, download_name=fname)
+
+
+# ── EXPORT GRADIEN / SHIFTS NAAR AGENDA (.ics) ──────────────────────────────
+
+def _ics_esc(text):
+    s = '' if text is None else str(text)
+    return s.replace('\\', '\\\\').replace(';', '\\;').replace(',', '\\,').replace('\n', '\\n')
+
+
+def _build_shifts_ics(events, cal_name='ProMaster Werkplanning'):
+    """Собрать валидный RFC 5545 iCalendar (.ics) для iPhone / Android календаря."""
+    lines = [
+        'BEGIN:VCALENDAR',
+        'VERSION:2.0',
+        'PRODID:-//ProMaster CRM//Werkplanning//NL',
+        'CALSCALE:GREGORIAN',
+        'METHOD:PUBLISH',
+        f'X-WR-CALNAME:{_ics_esc(cal_name)}',
+    ]
+    stamp = now_local().strftime('%Y%m%dT%H%M%S')
+    for ev in events:
+        uid = ev['uid']
+        d = ev['date']  # date
+        summary = ev['summary']
+        desc = ev.get('description') or ''
+        t_start = ev.get('start')  # 'HH:MM' or None (all-day)
+        t_end = ev.get('end')      # 'HH:MM' or None
+        lines.append('BEGIN:VEVENT')
+        lines.append(f'UID:{uid}@promaster.crm')
+        lines.append(f'DTSTAMP:{stamp}')
+        if t_start and t_end:
+            try:
+                sh, sm = [int(x) for x in t_start.split(':')[:2]]
+                eh, em = [int(x) for x in t_end.split(':')[:2]]
+                dt_s = datetime(d.year, d.month, d.day, sh, sm)
+                dt_e = datetime(d.year, d.month, d.day, eh, em)
+                if dt_e <= dt_s:
+                    dt_e += timedelta(days=1)
+                lines.append(f'DTSTART:{dt_s.strftime("%Y%m%dT%H%M%S")}')
+                lines.append(f'DTEND:{dt_e.strftime("%Y%m%dT%H%M%S")}')
+            except Exception:
+                lines.append(f'DTSTART;VALUE=DATE:{d.strftime("%Y%m%d")}')
+                lines.append(f'DTEND;VALUE=DATE:{(d + timedelta(days=1)).strftime("%Y%m%d")}')
+        else:
+            lines.append(f'DTSTART;VALUE=DATE:{d.strftime("%Y%m%d")}')
+            lines.append(f'DTEND;VALUE=DATE:{(d + timedelta(days=1)).strftime("%Y%m%d")}')
+        lines.append(f'SUMMARY:{_ics_esc(summary)}')
+        if desc:
+            lines.append(f'DESCRIPTION:{_ics_esc(desc)}')
+        lines.append('END:VEVENT')
+    lines.append('END:VCALENDAR')
+    return '\r\n'.join(lines) + '\r\n'
+
+
+@bp.route('/schedule/my.ics')
+@login_required
+def schedule_my_ics():
+    """Экспорт личного графика смен текущего сотрудника в календарь телефона (.ics)."""
+    uid = resolve_user_id()
+    if uid is None:
+        flash(_('Geen gekoppeld gebruikersprofiel'), 'error')
+        return redirect(url_for('profile'))
+    today = now_local().date()
+    d_from = today - timedelta(days=30)
+    d_to = today + timedelta(days=120)
+    defs = {s['code']: s for s in _shifts_for_tpl()}
+    u = db.session.get(User, uid)
+    uname = (u.display_name or u.username) if u else 'Dienst'
+
+    # Дневные смены из WeekendShift
+    ws_rows = (WeekendShift.query
+               .filter(WeekendShift.user_id == uid, WeekendShift.date >= d_from, WeekendShift.date <= d_to)
+               .order_by(WeekendShift.date.asc()).all())
+    vac_rows = (Vacation.query
+                .filter(Vacation.user_id == uid, Vacation.status == 'approved',
+                        Vacation.date_to >= d_from, Vacation.date_from <= d_to)
+                .order_by(Vacation.date_from.asc()).all())
+
+    ABS_NL = {'off': 'Vrij', 'sick': 'Ziek', 'dayoff': 'Vrije dag', 'vacation': 'Vakantie'}
+    events = []
+    seen_dates = set()
+    for s in ws_rows:
+        st = (s.shift_type or '').lower()
+        sd = defs.get(st)
+        if sd:
+            t_start, t_end = sd['start'], sd['end']
+            title = f"Dienst: {sd['name']} ({sd['start']}-{sd['end']})"
+        elif st in ABS_NL:
+            t_start, t_end = None, None
+            title = ABS_NL[st]
+        else:
+            t_start, t_end = None, None
+            title = f"Dienst: {st}"
+        events.append({
+            'uid': f'shift-{uid}-{s.date.strftime("%Y%m%d")}-{s.id}',
+            'date': s.date,
+            'start': t_start,
+            'end': t_end,
+            'summary': f'{title} · ProMaster',
+            'description': s.notes or f'{uname} — ProMaster Werkplaats',
+        })
+        seen_dates.add(s.date)
+
+    for v in vac_rows:
+        cur = max(v.date_from, d_from)
+        end = min(v.date_to, d_to)
+        while cur <= end:
+            if cur not in seen_dates:
+                vlbl = 'Ziekteverlof' if v.vacation_type == 'sick' else 'Vakantie / Verlof'
+                events.append({
+                    'uid': f'vac-{uid}-{cur.strftime("%Y%m%d")}-{v.id}',
+                    'date': cur,
+                    'start': None,
+                    'end': None,
+                    'summary': f'{vlbl} · ProMaster',
+                    'description': v.reason or vlbl,
+                })
+            cur += timedelta(days=1)
+
+    ics = _build_shifts_ics(events, cal_name=f'ProMaster Diensten — {uname}')
+    return send_file(
+        io.BytesIO(ics.encode('utf-8')),
+        mimetype='text/calendar; charset=utf-8',
+        as_attachment=True,
+        download_name=f'promaster_diensten_{u.username if u else uid}.ics',
+    )
+
+
+@bp.route('/schedule/export.ics')
+@login_required
+@role_required('admin', 'director', 'planner', 'technician')
+def schedule_export_ics():
+    """Экспорт графика смен всех механиков за выбранный месяц в .ics."""
+    today = now_local().date()
+    year = safe_int(request.args.get('year'), today.year) or today.year
+    month = safe_int(request.args.get('month'), today.month) or today.month
+    if month < 1 or month > 12:
+        month = today.month
+    first_day = date(year, month, 1)
+    next_month = date(year + (1 if month == 12 else 0), 1 if month == 12 else month + 1, 1)
+    last_day = next_month - timedelta(days=1)
+
+    monteurs = _tech_monteurs()
+    uids = [m.user_id for m in monteurs if m.user_id]
+    umap = {m.user_id: m.naam for m in monteurs if m.user_id}
+    defs = {s['code']: s for s in _shifts_for_tpl()}
+    ws_rows = (WeekendShift.query
+               .filter(WeekendShift.user_id.in_(uids or [-1]),
+                       WeekendShift.date >= first_day,
+                       WeekendShift.date <= last_day)
+               .order_by(WeekendShift.date.asc()).all()) if uids else []
+    ABS_NL = {'off': 'Vrij', 'sick': 'Ziek', 'dayoff': 'Vrije dag', 'vacation': 'Vakantie'}
+    events = []
+    for s in ws_rows:
+        st = (s.shift_type or '').lower()
+        sd = defs.get(st)
+        who = umap.get(s.user_id, f'User #{s.user_id}')
+        if sd:
+            t_start, t_end = sd['start'], sd['end']
+            title = f"{who}: {sd['name']} ({sd['start']}-{sd['end']})"
+        elif st in ABS_NL:
+            t_start, t_end = None, None
+            title = f"{who}: {ABS_NL[st]}"
+        else:
+            t_start, t_end = None, None
+            title = f"{who}: {st}"
+        events.append({
+            'uid': f'shift-{s.user_id}-{s.date.strftime("%Y%m%d")}-{s.id}',
+            'date': s.date,
+            'start': t_start,
+            'end': t_end,
+            'summary': title,
+            'description': s.notes or 'ProMaster Maandplanning',
+        })
+    ics = _build_shifts_ics(events, cal_name=f'ProMaster Planning {year}-{month:02d}')
+    return send_file(
+        io.BytesIO(ics.encode('utf-8')),
+        mimetype='text/calendar; charset=utf-8',
+        as_attachment=True,
+        download_name=f'promaster_planning_{year}_{month:02d}.ics',
+    )

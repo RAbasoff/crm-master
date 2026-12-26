@@ -11,7 +11,7 @@ import os, io, json
 import qrcode
 
 from models import (db, Contractor, FaultReport, Machine, Monteur, Opdracht, TechnicalWorkOrder, User, Verantwoordelijke, VoorraadItem)
-from utils import role_required, sanitize_like, translate_text
+from utils import role_required, sanitize_like, translate_text, not_deleted
 from sqlalchemy import func, case
 
 bp = Blueprint('api', __name__)
@@ -315,11 +315,12 @@ def machine_qr_label(machine_id):
 @login_required
 def warehouse_search():
     q = request.args.get('q', '')
+    base = VoorraadItem.query.filter(not_deleted(VoorraadItem))
     if not q:
-        items = VoorraadItem.query.order_by(VoorraadItem.naam).limit(50).all()
+        items = base.order_by(VoorraadItem.naam).limit(50).all()
     else:
         like = f'%{sanitize_like(q)}%'
-        items = VoorraadItem.query.filter(
+        items = base.filter(
             (VoorraadItem.naam.ilike(like)) |
             (VoorraadItem.categorie.ilike(like)) |
             (VoorraadItem.supplier_part_number.ilike(like))
@@ -327,7 +328,7 @@ def warehouse_search():
     return jsonify([{
         'id': i.id, 'name': i.naam, 'category': i.categorie or '',
         'spn': i.supplier_part_number or '',
-        'quantity': i.hoeveelheid, 'unit': i.eenheid, 'price': i.prijs,
+        'quantity': i.hoeveelheid, 'minimum': i.minimum or 0, 'unit': i.eenheid, 'price': i.prijs,
         'available': i.hoeveelheid > 0
     } for i in items])
 
@@ -540,6 +541,7 @@ def api_search():
 
     if is_priv or is_mech or current_user.has_role('planner') or user_has_section_access('faults'):
         fq = FaultReport.query.options(joinedload(FaultReport.machine), joinedload(FaultReport.equipment)).filter(
+            not_deleted(FaultReport),
             (FaultReport.title.ilike(like, escape='\\')) |
             (FaultReport.description.ilike(like, escape='\\'))
         )
@@ -568,6 +570,7 @@ def api_search():
 
     if not is_fl and not is_arch and not current_user.has_role('planner') and (is_priv or is_mech or user_has_section_access('warehouse')):
         items = VoorraadItem.query.filter(
+            not_deleted(VoorraadItem),
             (VoorraadItem.naam.ilike(like, escape='\\')) |
             (VoorraadItem.categorie.ilike(like, escape='\\')) |
             (VoorraadItem.locatie.ilike(like, escape='\\'))

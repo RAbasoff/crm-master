@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+{% block title %}Prullenbak — ProMaster{% endblock %}
+{% block content %}
+<div class="page-header">
+    <h1>🗑 Prullenbak</h1>
+    <div style="display:flex;gap:8px;align-items:center">
+        <span style="font-size:13px;color:#666">Verwijderde storingen, TWO's en magazijnartikelen kunnen hier worden hersteld.</span>
+    </div>
+</div>
+
+<!-- FAULTS -->
+<div class="card" style="margin-bottom:16px;padding:0">
+    <div style="padding:12px 16px;background:#f8f9fa;border-bottom:1px solid #eee;font-weight:700">⚠️ Verwijderde storingen ({{ faults|length }})</div>
+    <div class="table-wrap"><table>
+        <tr><th>#</th><th>Titel</th><th>Machine</th><th>Verwijderd op</th><th>Door</th><th>Acties</th></tr>
+        {% for f in faults %}
+        <tr>
+            <td>#{{ f.serial_no or f.id }}</td>
+            <td><strong>{{ f.title }}</strong></td>
+            <td>{{ f.machine.name if f.machine else '—' }}</td>
+            <td>{{ f.deleted_at.strftime('%d-%m-%Y %H:%M') if f.deleted_at else '—' }}</td>
+            <td>{{ (f.deleter.display_name or f.deleter.username) if f.deleter else '—' }}</td>
+            <td style="white-space:nowrap">
+                <form method="POST" action="/trash/restore/fault/{{ f.id }}" style="display:inline">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button type="submit" class="btn btn-sm btn-success">↩ Herstellen</button>
+                </form>
+                <form method="POST" action="/trash/purge/fault/{{ f.id }}" style="display:inline" onsubmit="return confirm('Definitief verwijderen? Dit kan niet ongedaan worden.')">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button type="submit" class="btn btn-sm btn-danger">🗑 Definitief</button>
+                </form>
+            </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="6" style="text-align:center;color:#999;padding:16px">Geen verwijderde storingen</td></tr>
+        {% endfor %}
+    </table></div>
+</div>
+
+<!-- TWOs -->
+<div class="card" style="margin-bottom:16px;padding:0">
+    <div style="padding:12px 16px;background:#f8f9fa;border-bottom:1px solid #eee;font-weight:700">📝 Verwijderde WORKBERICHTEN / TWO ({{ twos|length }})</div>
+    <div class="table-wrap"><table>
+        <tr><th>Nummer</th><th>Omschrijving</th><th>Machine</th><th>Verwijderd op</th><th>Door</th><th>Acties</th></tr>
+        {% for t in twos %}
+        <tr>
+            <td><code>{{ t.number }}</code></td>
+            <td>{{ (t.description or '')[:80] }}</td>
+            <td>{{ t.machine.name if t.machine else '—' }}</td>
+            <td>{{ t.deleted_at.strftime('%d-%m-%Y %H:%M') if t.deleted_at else '—' }}</td>
+            <td>{{ (t.deleter.display_name or t.deleter.username) if t.deleter else '—' }}</td>
+            <td style="white-space:nowrap">
+                <form method="POST" action="/trash/restore/two/{{ t.id }}" style="display:inline">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button type="submit" class="btn btn-sm btn-success">↩ Herstellen</button>
+                </form>
+                <form method="POST" action="/trash/purge/two/{{ t.id }}" style="display:inline" onsubmit="return confirm('Definitief verwijderen? Dit kan niet ongedaan worden.')">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button type="submit" class="btn btn-sm btn-danger">🗑 Definitief</button>
+                </form>
+            </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="6" style="text-align:center;color:#999;padding:16px">Geen verwijderde TWO's</td></tr>
+        {% endfor %}
+    </table></div>
+</div>
+
+<!-- WAREHOUSE -->
+<div class="card" style="padding:0">
+    <div style="padding:12px 16px;background:#f8f9fa;border-bottom:1px solid #eee;font-weight:700">📦 Verwijderde magazijnartikelen ({{ items|length }})</div>
+    <div class="table-wrap"><table>
+        <tr><th>Naam</th><th>Categorie</th><th>Voorraad</th><th>Verwijderd op</th><th>Door</th><th>Acties</th></tr>
+        {% for i in items %}
+        <tr>
+            <td><strong>{{ i.naam }}</strong></td>
+            <td>{{ i.categorie or '—' }}</td>
+            <td>{{ i.hoeveelheid or 0 }} {{ i.eenheid or 'st' }}</td>
+            <td>{{ i.deleted_at.strftime('%d-%m-%Y %H:%M') if i.deleted_at else '—' }}</td>
+            <td>{{ (i.deleter.display_name or i.deleter.username) if i.deleter else '—' }}</td>
+            <td style="white-space:nowrap">
+                <form method="POST" action="/trash/restore/warehouse/{{ i.id }}" style="display:inline">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button type="submit" class="btn btn-sm btn-success">↩ Herstellen</button>
+                </form>
+                <form method="POST" action="/trash/purge/warehouse/{{ i.id }}" style="display:inline" onsubmit="return confirm('Definitief verwijderen?')">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button type="submit" class="btn btn-sm btn-danger">🗑 Definitief</button>
+                </form>
+            </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="6" style="text-align:center;color:#999;padding:16px">Geen verwijderde magazijnartikelen</td></tr>
+        {% endfor %}
+    </table></div>
+</div>
+{% endblock %}

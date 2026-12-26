@@ -1176,5 +1176,228 @@ def set_stock(item_id, value, opmerking=None, user_id=None):
         db.session.add(VoorraadMutatie(
             item_id=item_id, type='inkomend' if diff > 0 else 'uitgaand',
             hoeveelheid=abs(diff), opmerking=opmerking, user_id=user_id))
-    item.hoeveelheid = new
+    db.session.expire(item)
     return item
+
+
+def not_deleted(model):
+    """SQLAlchemy filter: исключить мягко удалённые записи (is_deleted)."""
+    col = getattr(model, 'is_deleted', None)
+    if col is None:
+        return True
+    return db.or_(col.is_(None), col == False)
+
+
+# ───────────── Справочник причин поломок & детектор повторов ─────────────
+
+_FAULT_REASON_CACHE = {'at': 0.0, 'active': [], 'all': []}
+REPEAT_FAULT_WINDOW_DAYS = 14
+
+
+def invalidate_fault_reason_cache():
+    _FAULT_REASON_CACHE['at'] = 0.0
+    _FAULT_REASON_CACHE['active'] = []
+    _FAULT_REASON_CACHE['all'] = []
+
+
+def list_fault_reasons(include_inactive=False):
+    """Кэшированный список причин поломок (plain dicts, TTL 60с)."""
+    import time as _t
+    now = _t.time()
+    key = 'all' if include_inactive else 'active'
+    if now - _FAULT_REASON_CACHE['at'] < 60.0 and _FAULT_REASON_CACHE[key]:
+        return list(_FAULT_REASON_CACHE[key])
+    try:
+        from models import FaultReason
+        q = FaultReason.query
+        if not include_inactive:
+            q = q.filter(FaultReason.is_active == True)
+        rows = [
+            {'id': r.id, 'code': r.code, 'name_nl': r.name_nl, 'name_ru': r.name_ru,
+             'category': r.category or 'mechanical', 'is_active': bool(r.is_active),
+             'sort_order': int(r.sort_order or 100)}
+            for r in q.order_by(FaultReason.sort_order, FaultReason.id).all()
+        ]
+        _FAULT_REASON_CACHE[key] = rows
+        _FAULT_REASON_CACHE['at'] = now
+        return list(rows)
+    except Exception:
+        return []
+
+
+def detect_repeat_fault(machine_id, created_at=None, exclude_fault_id=None, days=REPEAT_FAULT_WINDOW_DAYS):
+    """Проверить, была ли поломка того же станка за последние N дней (по умолчанию 14)."""
+    if not machine_id:
+        return None
+    try:
+        from models import FaultReport
+        ref = created_at or now_local()
+        window_start = ref - timedelta(days=days)
+        q = FaultReport.query.filter(
+            FaultReport.machine_id == machine_id,
+            FaultReport.status != 'rejected',
+            not_deleted(FaultReport),
+            FaultReport.created_at >= window_start,
+            FaultReport.created_at <= ref,
+        )
+        if exclude_fault_id:
+            q = q.filter(FaultReport.id != exclude_fault_id)
+        return q.order_by(FaultReport.created_at.desc()).first()
+    except Exception:
+        return None
+
+
+# ───────────── Сквозное списание запчастей + авто-заявка поставщику ─────────────
+
+def _parse_parts_input(parts_raw):
+    """Привести список запчастей (list[dict] или JSON-строку) к валидному виду."""
+    import json as _json
+    if not parts_raw:
+        return []
+    if isinstance(parts_raw, str):
+        s = parts_raw.strip()
+        if not s:
+            return []
+        try:
+            parts_raw = _json.loads(s)
+        except Exception:
+            return []
+    if not isinstance(parts_raw, list):
+        return []
+    out = []
+    for p in parts_raw:
+        if not isinstance(p, dict):
+            continue
+        pid = safe_int(p.get('part_id') or p.get('warehouse_item_id') or p.get('item_id'))
+        qty = safe_float(p.get('quantity') or p.get('qty'), 0) or 0
+        if pid and qty > 0:
+            out.append({'part_id': pid, 'quantity': qty, 'name': (p.get('name') or '').strip(), 'note': (p.get('note') or '').strip()})
+    return out
+
+
+def auto_deduct_parts_and_reorder(parts_raw, *, machine_id=None, fault_id=None, requester_id=None,
+                                  source='from_two', ref_label='', auto_reorder=True, commit=False):
+    """Списать запчасти со склада и создать черновик PurchaseRequest, если остаток <= minimum.
+
+    Возвращает dict:
+      {'deducted': [...], 'auto_requests': [...], 'errors': [...]}
+    """
+    from models import db, VoorraadItem, PurchaseRequest, User
+    from logs import create_notifications
+    parsed = _parse_parts_input(parts_raw)
+    result = {'deducted': [], 'auto_requests': [], 'errors': []}
+    if not parsed:
+        return result
+
+    uid = requester_id if requester_id is not None else resolve_user_id()
+    # Для PurchaseRequest.requester_id нужен NOT NULL user.id (или первый активный админ)
+    req_uid = uid
+    if req_uid is None:
+        adm = User.query.filter_by(role='admin', is_active_user=True).first()
+        req_uid = adm.id if adm else None
+
+    machine_serial = ''
+    fault_number = ''
+    fault_desc = ''
+    if machine_id:
+        try:
+            from models import Machine
+            m = db.session.get(Machine, machine_id)
+            if m:
+                machine_serial = m.serial_number or ''
+        except Exception:
+            pass
+    if fault_id:
+        try:
+            from models import FaultReport
+            f = db.session.get(FaultReport, fault_id)
+            if f:
+                fault_number = f'#{f.serial_no or f.id}'
+                fault_desc = f.title or ''
+                if not machine_id and f.machine_id:
+                    machine_id = f.machine_id
+                    if f.machine:
+                        machine_serial = f.machine.serial_number or ''
+        except Exception:
+            pass
+
+    _notif_rows = []
+    recent_cutoff = now_local() - timedelta(days=7)
+
+    for p in parsed:
+        pid = p['part_id']
+        qty = p['quantity']
+        item = db.session.get(VoorraadItem, pid)
+        if not item:
+            result['errors'].append(f'Item #{pid} not found')
+            continue
+        avail = float(item.hoeveelheid or 0)
+        # Списываем (склад может уйти в 0; если уже 0 — всё равно логируем предупреждение)
+        actual_deduct = min(qty, avail) if avail > 0 else 0.0
+        if actual_deduct > 0:
+            adjust_stock(
+                pid, -actual_deduct, mt='uitgaand',
+                opmerking=(f'{ref_label}: {item.naam} -{actual_deduct:g} {item.eenheid or ""}'.strip()),
+                user_id=uid,
+            )
+            db.session.flush()
+            db.session.expire(item)
+        result['deducted'].append({
+            'part_id': pid, 'name': item.naam, 'unit': item.eenheid or 'st',
+            'qty': actual_deduct, 'requested_qty': qty, 'remaining': float(item.hoeveelheid or 0),
+        })
+
+        # Проверка минимального остатка -> авто-заявка поставщику (с анти-дублём!)
+        if auto_reorder:
+            cur_qty = float(item.hoeveelheid or 0)
+            min_qty = float(item.minimum or 0)
+            if min_qty > 0 and cur_qty <= min_qty:
+                dup = PurchaseRequest.query.filter(
+                    PurchaseRequest.warehouse_item_id == item.id,
+                    PurchaseRequest.status.in_(('pending', 'approved')),
+                    PurchaseRequest.created_at >= recent_cutoff,
+                ).first()
+                if not dup and req_uid is not None:
+                    order_qty = max(1.0, round((min_qty * 2.0) - cur_qty, 2))
+                    urg = 'critical' if cur_qty <= 0 else 'high'
+                    pr = PurchaseRequest(
+                        fault_id=fault_id,
+                        machine_id=machine_id,
+                        warehouse_item_id=item.id,
+                        requester_id=req_uid,
+                        machine_serial=machine_serial,
+                        fault_number=fault_number or (ref_label[:50] if ref_label else ''),
+                        fault_description=fault_desc or (ref_label[:200] if ref_label else ''),
+                        part_name=item.naam,
+                        part_catalog=item.supplier_part_number or '',
+                        quantity=order_qty,
+                        unit=item.eenheid or 'st',
+                        urgency=urg,
+                        reason=(f'Automatische bestelaanvraag: voorraad onder minimum na verbruik '
+                                f'({ref_label or source}). Resterend: {cur_qty:g} {item.eenheid or ""}, minimum: {min_qty:g}.'),
+                        source='auto_low_stock',
+                        status='pending',
+                    )
+                    db.session.add(pr)
+                    db.session.flush()
+                    result['auto_requests'].append({'id': pr.id, 'part_name': item.naam, 'qty': order_qty, 'urgency': urg})
+                    # Уведомляем админов и директоров о созданной авто-заявке
+                    from flask import url_for as _uf
+                    admins = User.query.filter(User.role.in_(('admin', 'director')), User.is_active_user == True).all()
+                    for adm_u in admins:
+                        _notif_rows.append({
+                            'user_id': adm_u.id,
+                            'title': 'Lage voorraad — bestelaanvraag aangemaakt',
+                            'message': f'{item.naam}: {cur_qty:g} {item.eenheid or ""} (min {min_qty:g}) — automatisch aangevraagd ({order_qty:g})',
+                            'type': 'warning',
+                            'link': _uf('purchase.purchase_request_detail', request_id=pr.id),
+                        })
+
+    if commit:
+        safe_commit()
+    if _notif_rows:
+        try:
+            create_notifications(_notif_rows)
+        except Exception:
+            pass
+    return result

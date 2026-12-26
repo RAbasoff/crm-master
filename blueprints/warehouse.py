@@ -8,9 +8,10 @@ from flask_login import login_required, current_user
 from flask_babel import gettext as _
 
 from models import (db, VoorraadItem, VoorraadMutatie, WarehouseGroup, WarehouseReservation,
-                    SupplierPrice, Machine, Contractor, PlanImportBatch, now_local)
+                    SupplierPrice, Machine, Contractor, PlanImportBatch, PurchaseRequest, User, now_local)
 from utils import resolve_user_id
-from utils import role_required, log_audit, sanitize_like, safe_commit, safe_int, safe_float, safe_date, adjust_stock, set_stock
+from utils import (role_required, log_audit, sanitize_like, safe_commit, safe_int,
+                   safe_float, safe_date, adjust_stock, set_stock, not_deleted)
 from security import director_only
 
 bp = Blueprint('warehouse', __name__, url_prefix='/warehouse')
@@ -320,7 +321,7 @@ def warehouse_list():
     page = request.args.get('page', 1, type=int)
     cat = request.args.get('categorie', '')
     group_id = request.args.get('group', '')
-    q = VoorraadItem.query.options(joinedload(VoorraadItem.group), joinedload(VoorraadItem.contractor))
+    q = VoorraadItem.query.options(joinedload(VoorraadItem.group), joinedload(VoorraadItem.contractor)).filter(not_deleted(VoorraadItem))
     q = _filter_items(q)
 
     logistiek_group_id = _get_logistiek_warehouse_group_id()
@@ -469,6 +470,10 @@ def warehouse_edit(item_id):
         if not safe_commit():
             flash(_('Save failed. Please try again.'), 'error')
             return redirect(url_for('warehouse.warehouse_edit', item_id=item_id))
+        auto_pr = _maybe_auto_reorder_item(item, user_id=uid_lock)
+        if auto_pr:
+            safe_commit()
+            flash(f"🛒 Automatische bestelaanvraag aangemaakt voor {item.naam} (voorraad ≤ minimum)", 'warning')
         flash(_('Item updated'), 'success')
         return redirect(url_for('warehouse.warehouse_list'))
     ok, lock_info = acquire_lock('warehouse', item_id, current_user.id, current_user.username)
@@ -504,12 +509,91 @@ def warehouse_duplicates():
     return render_template('warehouse_duplicates.html', dupe_groups=dupe_groups, spn_groups=spn_groups)
 
 
+def _maybe_auto_reorder_item(item, user_id=None):
+    """Создать черновик PurchaseRequest (source='auto_low_stock'), если остаток <= minimum и нет свежего дубля."""
+    if not item or not item.minimum or float(item.minimum or 0) <= 0:
+        return None
+    cur = float(item.hoeveelheid or 0)
+    mn = float(item.minimum or 0)
+    if cur > mn:
+        return None
+    cutoff = now_local() - timedelta(days=7)
+    dup = PurchaseRequest.query.filter(
+        PurchaseRequest.warehouse_item_id == item.id,
+        PurchaseRequest.status.in_(('pending', 'approved')),
+        PurchaseRequest.created_at >= cutoff,
+    ).first()
+    if dup:
+        return None
+    uid = user_id if user_id is not None else resolve_user_id()
+    if uid is None:
+        adm = User.query.filter_by(role='admin', is_active_user=True).first()
+        uid = adm.id if adm else None
+    if uid is None:
+        return None
+    order_qty = max(1.0, round((mn * 2.0) - cur, 2))
+    urg = 'critical' if cur <= 0 else 'high'
+    pr = PurchaseRequest(
+        warehouse_item_id=item.id,
+        requester_id=uid,
+        part_name=(item.naam or 'Onderdeel')[:200],
+        part_catalog=(item.supplier_part_number or '')[:100],
+        quantity=order_qty,
+        unit=item.eenheid or 'st',
+        urgency=urg,
+        reason=f'Automatische bestelaanvraag (lage voorraad): resterend {cur:g} {item.eenheid or ""}, minimum {mn:g}.',
+        source='auto_low_stock',
+        status='pending',
+    )
+    db.session.add(pr)
+    db.session.flush()
+    return pr
+
+
+@bp.route('/auto-reorder', methods=['POST'])
+@login_required
+@role_required('admin', 'director')
+def warehouse_auto_reorder():
+    """Пакетно создать черновики заявок поставщику по всем позициям ниже минимального остатка."""
+    uid = resolve_user_id()
+    q = VoorraadItem.query.filter(not_deleted(VoorraadItem), VoorraadItem.minimum > 0, VoorraadItem.hoeveelheid <= VoorraadItem.minimum)
+    q = _filter_items(q)
+    low_items = q.order_by(VoorraadItem.naam).all()
+    created = []
+    for it in low_items:
+        pr = _maybe_auto_reorder_item(it, user_id=uid)
+        if pr:
+            created.append(it.naam)
+    if created:
+        if not safe_commit():
+            flash(_('Save failed'), 'error')
+        else:
+            log_audit('auto_reorder', 'warehouse', None, f'{len(created)} aanvragen aangemaakt: {", ".join(created[:10])}')
+            flash(f"🛒 {len(created)} automatische bestelaanvraag/aanvragen aangemaakt: {', '.join(created[:5])}" + ('…' if len(created) > 5 else ''), 'success')
+    else:
+        flash(_('No new low-stock purchase requests needed (all already requested or stock OK)'), 'info')
+    nxt = (request.form.get('next') or '').strip()
+    if nxt.startswith('/'):
+        return redirect(nxt)
+    return redirect(url_for('warehouse.warehouse_list'))
+
+
 @bp.route('/<int:item_id>/delete', methods=['POST'])
 @login_required
 @role_required('admin')
 def warehouse_delete(item_id):
     item = VoorraadItem.query.get_or_404(item_id)
     name = item.naam
+    if request.args.get('hard') != '1' and request.form.get('hard') != '1':
+        item.is_deleted = True
+        item.deleted_at = now_local()
+        item.deleted_by = resolve_user_id()
+        if not safe_commit():
+            flash(_('Delete failed. Please try again.'), 'error')
+            return redirect(url_for('warehouse.warehouse_edit', item_id=item_id))
+        log_audit('soft_delete', 'warehouse_item', item_id, name)
+        flash(_('Item moved to trash (can be restored)') + f': {name}', 'info')
+        return redirect(url_for('warehouse.warehouse_list'))
     if item.mutaties:
         flash(_('Cannot delete item with movement history. Deactivate instead.'), 'error')
         return redirect(url_for('warehouse.warehouse_edit', item_id=item.id))
@@ -868,9 +952,12 @@ def warehouse_qty_update():
         db.session.add(m)
     if not safe_commit():
         return jsonify({'error': 'Save failed'}), 500
-    # Low-stock: одна проверка с анти-спамом (12ч на позицию)
+    # Low-stock: одна проверка с анти-спамом (12ч на позицию) + авто-черновик закупки
     _maybe_notify_low_stock(item)
-    return jsonify({'ok': True, 'min_warning': qty <= item.minimum})
+    auto_pr = _maybe_auto_reorder_item(item)
+    if auto_pr:
+        safe_commit()
+    return jsonify({'ok': True, 'min_warning': qty <= item.minimum, 'auto_request_id': auto_pr.id if auto_pr else None})
 
 
 # ── LABELS ──────────────────────────────────────────────────

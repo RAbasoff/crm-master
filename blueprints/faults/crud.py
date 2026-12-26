@@ -5,10 +5,11 @@ from flask_login import login_required, current_user
 from flask_babel import gettext as _
 from sqlalchemy.orm import joinedload, subqueryload
 
-from models import (db, FaultReport, FaultPhoto, FaultVideo, FaultStatusHistory,
+from models import (db, FaultReport, FaultReason, FaultPhoto, FaultVideo, FaultStatusHistory,
                     WorkReport, WorkReportPhoto, User, Machine, Equipment, Contractor,
                     VoorraadItem, VoorraadMutatie, FaultWorkSession, now_local)
-from utils import resolve_user_id
+from utils import (resolve_user_id, list_fault_reasons, detect_repeat_fault,
+                   not_deleted, REPEAT_FAULT_WINDOW_DAYS)
 from utils import role_required, log_audit, create_notification, add_work_report, safe_commit, safe_int, safe_float, safe_date, save_uploaded_file, sanitize_like
 from logs import create_notifications
 from security import is_head_of_ts
@@ -78,6 +79,7 @@ _FAULTS_EAGER = (
     joinedload(FaultReport.machine),
     joinedload(FaultReport.reporter),
     joinedload(FaultReport.technician),
+    joinedload(FaultReport.reason),
     subqueryload(FaultReport.assigned_technicians),
 )
 
@@ -86,7 +88,9 @@ _FAULTS_EAGER = (
 def faults_list():
     page = request.args.get('page', 1, type=int)
     q_txt = (request.args.get('q') or '').strip()
-    base = FaultReport.query.options(*_FAULTS_EAGER)
+    only_repeat = request.args.get('repeat') == '1'
+    reason_f = safe_int(request.args.get('reason')) or None
+    base = FaultReport.query.options(*_FAULTS_EAGER).filter(not_deleted(FaultReport))
     if q_txt:
         _like = f'%{sanitize_like(q_txt)}%'
         base = base.filter(db.or_(
@@ -94,6 +98,10 @@ def faults_list():
             FaultReport.description.ilike(_like),
             FaultReport.machine.has(Machine.name.ilike(_like)),
         ))
+    if only_repeat:
+        base = base.filter(FaultReport.is_repeat == True)
+    if reason_f:
+        base = base.filter(FaultReport.reason_id == reason_f)
     if current_user.has_role('admin', 'director', 'planner'):
         # Планер (Lukas) видит полную картину заявок — правило владельца
         # 2026-12-05: «Storingsmeldingen — полную картину заявок и иметь
@@ -142,6 +150,7 @@ def faults_list():
         month_groups[key]['orders'].append(f)
     current_key = now_local().strftime('%Y-%m')
 
+    repeat_count = sum(1 for f in active_list if f.is_repeat) + sum(1 for f in closed_list if f.is_repeat)
     return render_template('faults.html',
                            faults=active_list,
                            closed_list=closed_list,
@@ -149,6 +158,9 @@ def faults_list():
                            current_month=current_key,
                            sort_dir=sort_dir,
                            q=q_txt,
+                           only_repeat=only_repeat,
+                           reason_f=reason_f,
+                           repeat_count=repeat_count,
                            pagination=None,
                            status_msgs=STATUS_MSGIDS)
 
@@ -163,14 +175,27 @@ def fault_new():
             if not request.form.get('title') or not request.form.get('description'):
                 flash(_('Title and description are required'), 'error')
                 return redirect(url_for('faults.fault_new'))
+            reason_id = safe_int(request.form.get('reason_id')) or None
+            reason_note = (request.form.get('reason_note') or '').strip()[:200] or None
+            if reason_id and not db.session.get(FaultReason, reason_id):
+                reason_id = None
             f = FaultReport(
                 title=request.form['title'],
                 description=request.form['description'],
                 priority=request.form.get('priority', 'normal'),
                 machine_id=safe_int(machine_id) or None,
                 equipment_id=safe_int(equipment_id) or None,
-                reporter_id=resolve_user_id()
+                reporter_id=resolve_user_id(),
+                reason_id=reason_id,
+                reason_note=reason_note,
             )
+            # Детектор повторной поломки (<14 дней) на том же станке
+            prev_fault = detect_repeat_fault(f.machine_id, f.created_at) if f.machine_id else None
+            if prev_fault:
+                f.is_repeat = True
+                f.parent_fault_id = prev_fault.id
+            elif request.form.get('is_repeat') in ('1', 'true', 'on', 'yes'):
+                f.is_repeat = True
             # ResponsibleAuth (id «r_N») → связанный User
             if f.reporter_id is None:
                 person_id = getattr(current_user, 'person_id', None)
@@ -289,11 +314,12 @@ def fault_new():
                 un = (u.username or '').lower()
                 if un in ('peter', 'ruslan.abasoff'):
                     notify_ids.add(u.id)
+            rep_tag = ' [HERHALING <14d!]' if f.is_repeat else ''
             for tid in notify_ids:
                 if tid == f.reporter_id:
                     continue  # заявитель получает только свои 5 сообщений
-                _notif_rows.append(_notify_i18n_row(tid, 'New fault report',
-                    lambda _f: f"{_f('Machine')}: {target} - {f.title} ({_f('Reporter')}: {who})",
+                _notif_rows.append(_notify_i18n_row(tid, 'Herhaalde storing!' if f.is_repeat else 'New fault report',
+                    lambda _f, _rt=rep_tag: f"{_f('Machine')}: {target} - {f.title}{_rt} ({_f('Reporter')}: {who})",
                     _link))
             # Заявитель: «ЗАЯВКА СОЗДАНА: … — время»; директору — то же
             _r_row = _reporter_row(f, 'created')
@@ -305,7 +331,10 @@ def fault_new():
             # Email отключён (2026-12-06: владелец не пользуется почтой) —
             # раньше синхронный SMTP (timeout 20с) подвешивал сохранение заявки.
 
-            flash(_('Fault report created'), 'success')
+            if f.is_repeat:
+                flash(_('Fault report created (repeat fault detected within 14 days!)'), 'warning')
+            else:
+                flash(_('Fault report created'), 'success')
             return redirect(url_for('faults.faults_list'))
         except Exception as e:
             db.session.rollback()
@@ -323,7 +352,11 @@ def fault_new():
     machines = Machine.query.order_by(Machine.name).all()
     equipment_list = Equipment.query.order_by(Equipment.name).all()
     users = User.query.filter(User.is_active_user == True).order_by(User.username).all()
-    return render_template('fault_form.html', fault=None, machines=machines, equipment_list=equipment_list, technicians=technicians, users=users)
+    fault_reasons = list_fault_reasons()
+    preselected_machine_id = safe_int(request.args.get('machine_id') or request.args.get('machine'))
+    return render_template('fault_form.html', fault=None, machines=machines, equipment_list=equipment_list,
+                           technicians=technicians, users=users, fault_reasons=fault_reasons,
+                           preselected_machine_id=preselected_machine_id)
 
 
 @bp.route('/<int:fault_id>')
@@ -425,6 +458,24 @@ def fault_detail(fault_id):
         lead_hours = round(_lead, 1) if _lead is not None else None
     except Exception:
         lead_hours = None
+    # Повторные поломки того же станка за последние 14 дней + справочник причин
+    fault_reasons = list_fault_reasons()
+    recent_machine_faults = []
+    if f.machine_id:
+        _cutoff = now_local() - timedelta(days=REPEAT_FAULT_WINDOW_DAYS)
+        recent_machine_faults = (FaultReport.query
+                                 .options(joinedload(FaultReport.reason))
+                                 .filter(FaultReport.machine_id == f.machine_id,
+                                         FaultReport.id != f.id,
+                                         FaultReport.status != 'rejected',
+                                         not_deleted(FaultReport),
+                                         FaultReport.created_at >= _cutoff)
+                                 .order_by(FaultReport.created_at.desc())
+                                 .limit(5).all())
+    warehouse_items = (VoorraadItem.query
+                       .filter(not_deleted(VoorraadItem))
+                       .order_by(VoorraadItem.naam)
+                       .limit(300).all()) if current_user.has_role('admin', 'director', 'technician') else []
     return render_template(
         'fault_detail.html', fault=f, technicians=technicians, contractors=contractors,
         can_close=is_head_of_ts(current_user),
@@ -437,6 +488,8 @@ def fault_detail(fault_id):
         status_msgs=STATUS_MSGIDS, pause_reason_msgs=PAUSE_REASON_MSGIDS,
         sla=sla, sla_minutes=SLA_MINUTES, sla_labels=SLA_LABELS,
         work_hours=fault_work_hours(f), lead_hours=lead_hours,
+        fault_reasons=fault_reasons, recent_machine_faults=recent_machine_faults,
+        warehouse_items=warehouse_items,
     )
 
 
@@ -467,9 +520,25 @@ def fault_edit_info(fault_id):
 @login_required
 @role_required('admin')
 def fault_delete(fault_id):
-    from models import PurchaseRequest, Message, FaultPhoto, FaultVideo
+    """Мягкое удаление (в корзину / Prullenbak) — админ может восстановить или удалить навсегда."""
     f = db.get_or_404(FaultReport, fault_id)
     title = f.title
+    hard = request.args.get('hard') == '1' or request.form.get('hard') == '1'
+    if not hard:
+        f.is_deleted = True
+        f.deleted_at = now_local()
+        f.deleted_by = resolve_user_id()
+        if not safe_commit():
+            if request.is_json:
+                return jsonify({'error': 'Delete failed'}), 500
+            flash(_('Delete failed. Please try again.'), 'error')
+            return redirect(url_for('faults.faults_list'))
+        log_audit('soft_delete', 'fault', fault_id, title)
+        if request.is_json:
+            return jsonify({'ok': True, 'soft_deleted': True})
+        flash(_('Fault moved to trash (can be restored)'), 'info')
+        return redirect(url_for('faults.faults_list'))
+    from models import PurchaseRequest, Message, FaultPhoto, FaultVideo
     # Очищаем/обнуляем FK-зависимые записи (иначе IntegrityError при PRAGMA foreign_keys=ON!)
     TechnicalWorkOrder.query.filter_by(fault_id=f.id).update({'fault_id': None}, synchronize_session=False)
     PurchaseRequest.query.filter_by(fault_id=f.id).update({'fault_id': None}, synchronize_session=False)

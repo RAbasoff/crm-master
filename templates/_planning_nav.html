@@ -10,6 +10,7 @@
     <a href="/planning/purchases" class="btn btn-sm" style="background:{{ '#27ae60;color:#fff' if 'purchase' in _pn else '#eee' }}">🛒 {{ _('Purchases') }}</a>
     <a href="/planning/shipments" class="btn btn-sm" style="background:{{ '#e67e22;color:#fff' if 'shipment' in _pn else '#eee' }}">🚚 {{ _('Shipments') }}</a>
     <a href="/planning/kpi" class="btn btn-sm" style="background:{{ '#16a085;color:#fff' if 'kpi' in _pn else '#eee' }}">📊 KPI</a>
+    <a href="/planning/plan-vs-fact" class="btn btn-sm" style="background:{{ '#d35400;color:#fff' if 'plan_vs_fact' in _pn else '#eee' }}">⚖️ Plan vs Werkelijk</a>
     <a href="/planning/month" class="btn btn-sm" style="background:{{ '#7f8c8d;color:#fff' if 'month' in _pn else '#eee' }}">🗓 {{ _('Month') }}</a>
     {% if 'order' in _pn %}
     <a href="/planning/orders/import" class="btn btn-sm" style="background:#27ae60;color:white">📥 {{ _('Import from Excel') }}</a>

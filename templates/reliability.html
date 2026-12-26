@@ -1,0 +1,289 @@
+{% extends "base.html" %}
+{% block title %}Machinebetrouwbaarheid — ProMaster{% endblock %}
+{% block content %}
+<div class="page-header">
+    <h1>📊 Machinebetrouwbaarheid</h1>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <a href="/reliability/export.xlsx?days={{ days }}{% if section_id %}&section_id={{ section_id }}{% endif %}" class="btn btn-sm" style="background:#27ae60;color:#fff">📗 Excel</a>
+        <a href="/reliability/export.pdf?days={{ days }}{% if section_id %}&section_id={{ section_id }}{% endif %}" target="_blank" class="btn btn-sm" style="background:#e74c3c;color:#fff">📄 PDF</a>
+        <a href="/faults/reasons" class="btn btn-sm" style="background:#eaf2f8;color:#1f618d">📋 Storingsoorzaken</a>
+        {% if current_user.has_role('admin', 'director') %}
+        <a href="/reports/monthly-director" class="btn btn-sm" style="background:#1a1a2e;color:#fff">📑 Maandrapport Directie</a>
+        {% endif %}
+    </div>
+</div>
+
+<!-- Filters -->
+<div class="card" style="margin-bottom:16px;padding:12px 16px">
+    <form method="GET" action="/reliability" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+        <div style="display:flex;gap:4px;align-items:center">
+            <span style="font-size:12px;font-weight:700;color:#666">Periode:</span>
+            {% for d, lbl in [(30, '30 dagen'), (90, '90 dagen'), (180, '180 dagen'), (365, '1 jaar')] %}
+            <a href="/reliability?days={{ d }}{% if section_id %}&section_id={{ section_id }}{% endif %}&filter={{ status_filter }}"
+               class="btn btn-sm" style="background:{{ '#1a1a2e' if days == d else '#eee' }};color:{{ '#fff' if days == d else '#333' }}">{{ lbl }}</a>
+            {% endfor %}
+        </div>
+        <select name="section_id" onchange="this.form.submit()" style="padding:6px 10px;border:1px solid #ddd;border-radius:8px;font-size:13px">
+            <option value="">Alle afdelingen</option>
+            {% for s in sections %}
+            <option value="{{ s.id }}" {% if section_id == s.id %}selected{% endif %}>{{ s.name }}</option>
+            {% endfor %}
+        </select>
+        <select name="filter" onchange="this.form.submit()" style="padding:6px 10px;border:1px solid #ddd;border-radius:8px;font-size:13px">
+            <option value="all" {% if status_filter == 'all' %}selected{% endif %}>Alle machines ({{ all_rows_count }})</option>
+            <option value="problem" {% if status_filter == 'problem' %}selected{% endif %}>🔴🟡 Alleen aandacht &amp; kritiek ({{ totals.machines_crit + totals.machines_warn }})</option>
+            <option value="crit" {% if status_filter == 'crit' %}selected{% endif %}>🔴 Alleen kritiek ({{ totals.machines_crit }})</option>
+            <option value="warn" {% if status_filter == 'warn' %}selected{% endif %}>🟡 Alleen aandacht ({{ totals.machines_warn }})</option>
+            <option value="good" {% if status_filter == 'good' %}selected{% endif %}>🟢 Alleen gezond ({{ totals.machines_good }})</option>
+        </select>
+        <input type="hidden" name="days" value="{{ days }}">
+        <span style="margin-left:auto;font-size:12px;color:#888">Peildatum: {{ today.strftime('%d-%m-%Y') }}</span>
+    </form>
+</div>
+
+<!-- KPI Cards -->
+<div class="stats" style="margin-bottom:16px">
+    <div class="stat-card" style="border-left:4px solid {% if totals.avg_health >= 80 %}#27ae60{% elif totals.avg_health >= 60 %}#f39c12{% else %}#e74c3c{% endif %}">
+        <div class="number">{{ totals.avg_health }}<small style="font-size:14px;color:#888">/100</small></div>
+        <div class="label">Gem. gezondheidsscore</div>
+        <div style="font-size:11px;color:#666;margin-top:4px">
+            🟢 {{ totals.machines_good }} · 🟡 {{ totals.machines_warn }} · 🔴 {{ totals.machines_crit }}
+        </div>
+    </div>
+    <div class="stat-card" style="border-left:4px solid #3498db">
+        <div class="number">{% if totals.avg_mtbf is not none %}{{ totals.avg_mtbf }}<small style="font-size:14px;color:#888"> d</small>{% else %}—{% endif %}</div>
+        <div class="label">Gem. MTBF (tussen storingen)</div>
+        <div style="font-size:11px;color:#666;margin-top:4px">MTTR gem. hersteltijd in tabel</div>
+    </div>
+    <div class="stat-card" style="border-left:4px solid #e67e22">
+        <div class="number">{{ totals.faults_period }}</div>
+        <div class="label">Storingen ({{ days }}d)</div>
+        <div style="font-size:11px;color:#666;margin-top:4px">Vorige periode: {{ totals.faults_prev }}</div>
+    </div>
+    <div class="stat-card" style="border-left:4px solid #e74c3c">
+        <div class="number">{{ totals.repeat_faults }}<small style="font-size:14px;color:#888"> ({{ totals.repeat_pct }}%)</small></div>
+        <div class="label">Herhaald (&lt;14 dagen)</div>
+        <div style="font-size:11px;color:#666;margin-top:4px">Top oorzaak: {{ totals.top_reason_name[:26] }}</div>
+    </div>
+    <div class="stat-card" style="border-left:4px solid #8e44ad">
+        <div class="number">€ {{ '%.0f'|format(totals.damage_eur) }}</div>
+        <div class="label">Economische schade</div>
+        <div style="font-size:11px;color:#666;margin-top:4px">Stilstand: {{ totals.downtime_h }}u · Arbeid: {{ totals.labor_h }}u</div>
+    </div>
+    <div class="stat-card" style="border-left:4px solid #f39c12">
+        <div class="number">{{ totals.overdue_maint }}</div>
+        <div class="label">TO / Messen / Slijtdelen</div>
+        <div style="font-size:11px;color:#666;margin-top:4px">Aandacht vereist</div>
+    </div>
+</div>
+
+<!-- TOP 10 PROBLEEMMACHINES + TOP OORZAKEN -->
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:16px;margin-bottom:16px">
+    <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+            <h2 style="margin:0">🚨 Top 10 probleemmachines ({{ days }} dagen)</h2>
+            <small style="color:#888">Score 0–100 (hoger = gezonder)</small>
+        </div>
+        {% if top_problem %}
+        <div style="display:flex;flex-direction:column;gap:10px">
+            {% for r in top_problem %}
+            {% set bar_color = '#27ae60' if r.health_score >= 80 else ('#f39c12' if r.health_score >= 60 else '#e74c3c') %}
+            <div style="border:1px solid #eee;border-radius:10px;padding:10px 12px;border-left:4px solid {{ bar_color }}">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+                    <div>
+                        <strong><a href="/machines/{{ r.machine_id }}" style="color:#1a1a2e;text-decoration:none">{{ r.health_icon }} {{ r.machine_name }}</a></strong>
+                        <span style="font-size:11px;color:#888;margin-left:6px">{{ r.section_name }}</span>
+                    </div>
+                    <div style="display:flex;gap:10px;align-items:center;font-size:12px">
+                        <span><strong>{{ r.faults_period }}</strong> stor.</span>
+                        {% if r.repeat_count > 0 %}<span style="color:#c0392b;font-weight:700">🔁 {{ r.repeat_count }}×</span>{% endif %}
+                        <span>⏱ {{ r.downtime_h }}u</span>
+                        <span style="font-weight:700;color:#6c3483">€{{ '%.0f'|format(r.damage_eur) }}</span>
+                        <span style="background:{{ bar_color }};color:#fff;font-weight:800;padding:2px 8px;border-radius:99px">{{ r.health_score }}/100</span>
+                    </div>
+                </div>
+                <div style="height:6px;background:#eee;border-radius:99px;margin:7px 0 5px;overflow:hidden">
+                    <div style="height:100%;width:{{ r.health_score }}%;background:{{ bar_color }};border-radius:99px"></div>
+                </div>
+                <div style="font-size:11px;color:#555;display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px">
+                    <span>
+                        {% if r.mtbf_days is not none %}MTBF: <strong>{{ r.mtbf_days }}d</strong> · {% endif %}
+                        Oorzaak: <strong>{{ r.top_reason }}</strong>
+                    </span>
+                    <span style="color:#888">{{ r.risk_flags[:3]|join(' · ') }}</span>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+        {% else %}
+        <div style="text-align:center;padding:30px;color:#27ae60">🟢 Geen probleemmachines in deze periode!</div>
+        {% endif %}
+    </div>
+
+    <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+            <h2 style="margin:0">📋 Top storingsoorzaken ({{ days }} dagen)</h2>
+            <a href="/faults/reasons" style="font-size:12px;color:#3498db">Beheer oorzaken →</a>
+        </div>
+        {% if reasons_breakdown %}
+        {% set max_rc = reasons_breakdown[0].count if reasons_breakdown else 1 %}
+        <div style="display:flex;flex-direction:column;gap:8px">
+            {% for rb in reasons_breakdown[:10] %}
+            <div>
+                <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:3px">
+                    <span><strong>{{ rb.name }}</strong> <small style="color:#888">({{ rb.machines_count }} machines)</small></span>
+                    <span style="font-weight:700">{{ rb.count }}× {% if rb.repeat %}<small style="color:#e74c3c">(🔁 {{ rb.repeat }})</small>{% endif %} · {{ rb.downtime_h }}u</span>
+                </div>
+                <div style="height:8px;background:#f0f2f5;border-radius:99px;overflow:hidden">
+                    <div style="height:100%;width:{{ (rb.count * 100 / max_rc)|int }}%;background:{% if loop.index <= 3 %}#e74c3c{% elif loop.index <= 6 %}#f39c12{% else %}#3498db{% endif %};border-radius:99px"></div>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+        {% if category_breakdown %}
+        <div style="margin-top:14px;padding-top:12px;border-top:1px solid #eee;display:flex;gap:6px;flex-wrap:wrap">
+            {% for cb in category_breakdown %}
+            <span class="badge" style="background:#f4f6f9;color:#333;padding:5px 10px">{{ cb.label }}: <strong>{{ cb.count }}×</strong> ({{ cb.downtime_h }}u)</span>
+            {% endfor %}
+        </div>
+        {% endif %}
+        {% else %}
+        <div style="text-align:center;padding:30px;color:#888">
+            Nog geen oorzaken toegekend in deze periode.<br>
+            <small>Vul de storingsoorzaak in bij het oplossen/sluiten van storingen voor nauwkeurige analyses.</small>
+        </div>
+        {% endif %}
+    </div>
+</div>
+
+<!-- VOORBEHOUD: MESSEN & SLIJTDELEN -->
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:16px;margin-bottom:16px">
+    <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+            <h2 style="margin:0">🔪 Messen &amp; gereedschap (slijtage)</h2>
+            <a href="/tool-wear" style="font-size:12px;color:#3498db">Naar messen →</a>
+        </div>
+        {% if knife_items %}
+        <div class="table-wrap">
+            <table>
+                <tr><th>Machine</th><th>Mes</th><th>Laatste wissel</th><th>Slijtage</th></tr>
+                {% for k in knife_items %}
+                <tr>
+                    <td><strong>{{ k.machine_name }}</strong></td>
+                    <td>{{ k.tool_name }}</td>
+                    <td>{{ k.last_replaced.strftime('%d-%m-%Y') if k.last_replaced else '—' }}</td>
+                    <td>
+                        <span class="badge" style="background:{{ '#fdecea' if k.wear_percent >= 80 else ('#fef9e7' if k.wear_percent >= 60 else '#eafaf1') }};color:{{ '#c0392b' if k.wear_percent >= 80 else ('#b7791f' if k.wear_percent >= 60 else '#1e8449') }}">
+                            {{ k.wear_percent }}% {% if k.overdue %}(over tijd!){% endif %}
+                        </span>
+                    </td>
+                </tr>
+                {% endfor %}
+            </table>
+        </div>
+        {% else %}
+        <div style="color:#888;font-size:13px">Geen messen geregistreerd.</div>
+        {% endif %}
+    </div>
+
+    <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+            <h2 style="margin:0">⚙️ Slijtdelen &amp; componenten over tijd ({{ overdue_parts|length }})</h2>
+            <a href="/consumable-reminders" style="font-size:12px;color:#3498db">Herinneringen →</a>
+        </div>
+        {% if overdue_parts %}
+        <div class="table-wrap">
+            <table>
+                <tr><th>Machine</th><th>Onderdeel</th><th>Vervanging</th><th></th></tr>
+                {% for op in overdue_parts[:15] %}
+                <tr>
+                    <td><a href="/machines/{{ op.machine_id }}/parts" style="font-weight:600;color:#1a1a2e">{{ op.machine_name }}</a></td>
+                    <td>{{ op.part_name }}</td>
+                    <td style="color:#c0392b;font-weight:600">{{ op.next_replacement.strftime('%d-%m-%Y') if op.next_replacement else (op.next_maintenance.strftime('%d-%m-%Y') if op.next_maintenance else '—') }}</td>
+                    <td><a href="/machines/{{ op.machine_id }}/parts" class="btn btn-sm">Open</a></td>
+                </tr>
+                {% endfor %}
+            </table>
+        </div>
+        {% else %}
+        <div style="color:#27ae60;font-size:13px">✅ Alle geregistreerde machine-onderdelen zijn op tijd.</div>
+        {% endif %}
+    </div>
+</div>
+
+<!-- VOLLEDIGE TABEL -->
+<div class="card" style="padding:0">
+    <div style="padding:12px 16px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+        <h2 style="margin:0">🏭 Alle machines — betrouwbaarheid ({{ machines|length }})</h2>
+        <input type="text" id="relSearch" placeholder="🔍 Zoek machine..." oninput="filterRelTable(this.value)"
+               style="padding:7px 12px;border:1px solid #ddd;border-radius:8px;font-size:13px;min-width:200px">
+    </div>
+    <div class="table-wrap">
+        <table id="relTable">
+            <tr>
+                <th>Machine</th>
+                <th>Afdeling</th>
+                <th>Gezondheid</th>
+                <th>Storingen ({{ days }}d)</th>
+                <th>Herh. &lt;14d</th>
+                <th>Open</th>
+                <th>MTBF</th>
+                <th>MTTR</th>
+                <th>Stilstand</th>
+                <th>Schade €</th>
+                <th>TO / Messen</th>
+                <th>Hoofdoorzaak / Signaal</th>
+            </tr>
+            {% for r in machines %}
+            <tr style="{% if r.health_band == 'crit' %}background:#fff5f5{% elif r.health_band == 'warn' %}background:#fffdf2{% endif %}">
+                <td>
+                    <a href="/machines/{{ r.machine_id }}" style="font-weight:700;color:#1a1a2e;text-decoration:none">{{ r.health_icon }} {{ r.machine_name }}</a>
+                    <div style="font-size:11px;color:#888">{{ r.manufacturer }}{% if r.prod_qty %} · {{ r.prod_qty }} kg{% endif %}</div>
+                </td>
+                <td style="font-size:12px">{{ r.section_name }}</td>
+                <td>
+                    {% set bc = '#27ae60' if r.health_score >= 80 else ('#f39c12' if r.health_score >= 60 else '#e74c3c') %}
+                    <span class="badge" style="background:{{ bc }};color:#fff;font-weight:800">{{ r.health_score }} · {{ r.health_label }}</span>
+                </td>
+                <td>
+                    <strong>{{ r.faults_period }}</strong>
+                    {% if r.trend == 'up' %}<span style="color:#e74c3c;font-size:11px">▲ ({{ r.faults_prev }})</span>
+                    {% elif r.trend == 'down' %}<span style="color:#27ae60;font-size:11px">▼ ({{ r.faults_prev }})</span>
+                    {% endif %}
+                </td>
+                <td>{% if r.repeat_count %}<span style="color:#c0392b;font-weight:800">🔁 {{ r.repeat_count }}</span>{% else %}0{% endif %}</td>
+                <td>{% if r.faults_open %}<span class="badge badge-open">{{ r.faults_open }}</span>{% else %}<span style="color:#aaa">0</span>{% endif %}</td>
+                <td>{% if r.mtbf_days is not none %}<strong>{{ r.mtbf_days }}d</strong>{% elif r.days_since_last is not none %}<small style="color:#888">sinds {{ r.days_since_last }}d</small>{% else %}—{% endif %}</td>
+                <td>{% if r.mttr_h is not none %}{{ r.mttr_h }}u{% else %}—{% endif %}</td>
+                <td>{{ r.downtime_h }}u</td>
+                <td style="font-weight:700">€{{ '%.0f'|format(r.damage_eur) }}</td>
+                <td style="font-size:11px">
+                    {% if r.overdue_plans %}<div style="color:#e74c3c">⚠️ TO over tijd</div>{% endif %}
+                    {% if r.overdue_parts %}<div style="color:#e67e22">⚙️ {{ r.overdue_parts }} slijtd.</div>{% endif %}
+                    {% if r.max_knife_wear > 0 %}<div style="color:{{ '#c0392b' if r.max_knife_wear >= 80 else '#555' }}">🔪 {{ r.max_knife_wear }}%</div>{% endif %}
+                    {% if not r.overdue_plans and not r.overdue_parts and r.max_knife_wear == 0 %}
+                        {% if r.next_plan %}<span style="color:#27ae60">📅 {{ r.next_plan.strftime('%d-%m') }}</span>{% else %}—{% endif %}
+                    {% endif %}
+                </td>
+                <td style="font-size:12px">
+                    <div>{{ r.top_reason }}</div>
+                    <div style="font-size:11px;color:#777">{{ r.risk_flags[:2]|join(' · ') }}</div>
+                </td>
+            </tr>
+            {% else %}
+            <tr><td colspan="12" style="text-align:center;padding:24px;color:#888">Geen machines gevonden voor dit filter.</td></tr>
+            {% endfor %}
+        </table>
+    </div>
+</div>
+
+<script>
+function filterRelTable(q) {
+    const v = (q || '').toLowerCase();
+    const rows = document.querySelectorAll('#relTable tr');
+    for (let i = 1; i < rows.length; i++) {
+        rows[i].style.display = rows[i].textContent.toLowerCase().includes(v) ? '' : 'none';
+    }
+}
+</script>
+{% endblock %}

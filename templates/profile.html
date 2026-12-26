@@ -43,16 +43,81 @@
     </form>
 </div>
 
-<div class="card">
-    <h2>🔔 {{ _('Notifications') }}</h2>
-    <p style="font-size:13px;color:#888;margin:0 0 10px">
-        {% if push_count %}✓ {{ _('Notifications enabled') }}
-        {% else %}{{ _('Enable notifications') }}{% endif %}
+<!-- PUSH NOTIFICATIONS + IPHONE GUIDE -->
+<div class="card" style="border-left:4px solid #3498db">
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px">
+        <h2 style="margin:0">🔔 Push-meldingen</h2>
+        <span id="devicePushStatus" class="badge" style="background:{{ '#eafaf1' if push_count else '#fef9e7' }};color:{{ '#1e8449' if push_count else '#b7791f' }};font-weight:700;padding:5px 12px;font-size:12px">
+            {{ '✅ Ingeschakeld (' ~ push_count ~ ' apparaat/apparaten)' if push_count else '⚠️ Nog niet ingeschakeld' }}
+        </span>
+    </div>
+    <p style="font-size:13px;color:#555;margin:0 0 12px">
+        Ontvang direct meldingen op je telefoon bij nieuwe storingen, herhaalde storingen, toegewezen TWO's en de ochtendbriefing (07:30).
     </p>
     <button type="button" class="btn" id="profilePushBtn"
-            style="background:{{ '#27ae60' if push_count else '#e67e22' }};color:#fff"
-            onclick="__enablePushNow(this)">{{ '✓ ' + _('Notifications enabled') if push_count else _('Enable notifications') }}</button>
+            style="background:{{ '#27ae60' if push_count else '#e67e22' }};color:#fff;font-weight:700;padding:10px 18px"
+            onclick="__enablePushNow(this)">{{ '✅ Meldingen staan aan op dit apparaat' if push_count else '🔔 Schakel meldingen in op dit apparaat' }}</button>
+
+    <!-- DUIDELIJKE 2-STAPS IPHONE INSTRUCTIE (NL) -->
+    <div style="margin-top:16px;background:#f0f7ff;border:1px solid #d0e3fa;border-radius:12px;padding:14px 16px">
+        <div style="font-weight:800;font-size:14px;color:#1a1a2e;margin-bottom:8px">📱 Zet meldingen aan op je iPhone (Safari) in 2 stappen</div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px">
+            <div style="background:#fff;border-radius:10px;padding:10px 12px;border-left:3px solid #3498db;font-size:13px">
+                <div style="font-weight:700;color:#1f618d;margin-bottom:4px">Stap 1 · Zet op beginscherm</div>
+                Open ProMaster in <strong>Safari</strong> → tik onderaan op de knop <strong>Deel</strong> (vierkant met pijl ↑) → kies <strong>"Zet op beginscherm"</strong>.
+            </div>
+            <div style="background:#fff;border-radius:10px;padding:10px 12px;border-left:3px solid #27ae60;font-size:13px">
+                <div style="font-weight:700;color:#1e8449;margin-bottom:4px">Stap 2 · Sta meldingen toe</div>
+                Sluit Safari en open de <strong>ProMaster-app vanaf je beginscherm</strong> → log in → tik hierboven op <strong>"Schakel meldingen in"</strong> en kies <strong>Sta toe</strong>.
+            </div>
+        </div>
+        <div style="font-size:11px;color:#666;margin-top:8px">
+            💡 Let op: op iPhone (iOS 16.4+) werken push-meldingen alleen wanneer ProMaster vanaf het beginscherm wordt geopend.
+        </div>
+    </div>
 </div>
+
+<!-- AGENDA / DIENSTEN EXPORTEREN -->
+<div class="card" style="border-left:4px solid #27ae60">
+    <h2 style="margin:0 0 8px">📅 Mijn diensten in teleoonagenda (.ics)</h2>
+    <p style="font-size:13px;color:#555;margin:0 0 10px">
+        Importeer je eigen ploegendiensten, weekenddiensten en goedgekeurd verlof (±4 maanden) direct in de agenda van je iPhone of Android-telefoon.
+    </p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <a href="/schedule/my.ics" class="btn btn-success" style="font-weight:700">📅 Download mijn diensten (.ics)</a>
+        {% if current_user.has_role('admin', 'director', 'technician', 'planner') %}
+        <a href="/schedule" class="btn" style="background:#eaf2f8;color:#1f618d">Naar Maandplanning →</a>
+        {% endif %}
+    </div>
+</div>
+
+{% if current_user.has_role('admin', 'director') and push_users_status %}
+<!-- BEHEER PUSH-ABONNEMENTEN (ADMIN / DIRECTIE) -->
+<div class="card" style="padding:0;margin-top:16px">
+    <div style="padding:12px 16px;background:#f8f9fa;border-bottom:1px solid #eee;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+        <h2 style="margin:0;font-size:16px">📡 Overzicht push-abonnementen medewerkers</h2>
+        {% set subbed = push_users_status|selectattr('count', 'gt', 0)|list|length %}
+        <span style="font-size:12px;color:#555"><strong>{{ subbed }}</strong> van <strong>{{ push_users_status|length }}</strong> gebruikers ontvangen push-meldingen</span>
+    </div>
+    <div class="table-wrap"><table>
+        <tr><th>Medewerker</th><th>Gebruikersnaam</th><th>Rol</th><th>Push-status</th></tr>
+        {% for pu in push_users_status %}
+        <tr style="{% if pu.count == 0 and pu.role in ('admin', 'director', 'technician') %}background:#fff8f0{% endif %}">
+            <td><strong>{{ pu.name }}</strong></td>
+            <td><code>{{ pu.username }}</code></td>
+            <td><span class="badge">{{ pu.role }}</span></td>
+            <td>
+                {% if pu.count > 0 %}
+                <span class="badge badge-active">✅ Actief ({{ pu.count }} apparaat/apparaten)</span>
+                {% else %}
+                <span class="badge" style="background:#fdecea;color:#c0392b;font-weight:700">⚠️ Niet ingeschakeld</span>
+                {% endif %}
+            </td>
+        </tr>
+        {% endfor %}
+    </table></div>
+</div>
+{% endif %}
 
 {% if current_user.assigned_machines %}
 <div class="card">
@@ -68,4 +133,26 @@
     </div>
 </div>
 {% endif %}
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    var el = document.getElementById('devicePushStatus');
+    var btn = document.getElementById('profilePushBtn');
+    if (!el || !btn) return;
+    var perm = ('Notification' in window) ? Notification.permission : 'unsupported';
+    var isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream;
+    var isStandalone = window.navigator.standalone || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
+    if (perm === 'granted') {
+        el.style.background = '#eafaf1'; el.style.color = '#1e8449';
+        el.textContent = '✅ Meldingen toegestaan op dit apparaat';
+        btn.style.background = '#27ae60';
+        btn.textContent = '✅ Meldingen actief op dit apparaat';
+    } else if (perm === 'denied') {
+        el.style.background = '#fdecea'; el.style.color = '#c0392b';
+        el.textContent = '🚫 Meldingen geblokkeerd in browserinstellingen';
+    } else if (isIOS && !isStandalone) {
+        el.style.background = '#fff3e0'; el.style.color = '#e65100';
+        el.textContent = '📱 Open via beginscherm op iPhone (zie Stap 1 hieronder)';
+    }
+});
+</script>
 {% endblock %}

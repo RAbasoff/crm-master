@@ -11,6 +11,10 @@
             {% if q %}<a href="/faults" class="btn btn-sm" style="background:#eee">✕</a>{% endif %}
         </form>
         <a href="/faults?sort={% if sort_dir == 'asc' %}desc{% else %}asc{% endif %}{% if q %}&q={{ q|urlencode }}{% endif %}" class="btn btn-sm" style="background:#eee" title="{{ _('Sort by number') }}">№ {% if sort_dir == 'desc' %}▼{% else %}▲{% endif %}</a>
+        {% if current_user.has_role('admin', 'director', 'technician') %}
+        <a href="/faults?{% if only_repeat %}sort={{ sort_dir }}{% else %}repeat=1{% endif %}" class="btn btn-sm" style="background:{{ '#e74c3c' if only_repeat else '#fdecea' }};color:{{ '#fff' if only_repeat else '#c0392b' }}">🔁 Herhaling{% if repeat_count %} ({{ repeat_count }}){% endif %}</a>
+        <a href="/faults/reasons" class="btn btn-sm" style="background:#eaf2f8;color:#2980b9">📋 Oorzaken</a>
+        {% endif %}
         <a href="/faults/new" class="btn btn-warning">+ {{ _('New Fault Report') }}</a>
     </div>
 </div>
@@ -40,6 +44,12 @@
         <tr {% if f.status == 'resolved' %}style="background:#eafaf1;border-left:4px solid #27ae60"{% elif f.status == 'open' or f.status == 'reopened' %}style="border-left:4px solid #f39c12"{% endif %}>
             <td><a href="/faults/{{ f.id }}">{{ f.serial_no or f.id }}</a></td>
             <td><strong>{{ f.title }}</strong>
+                {% if f.is_repeat %}
+                <span style="display:inline-block;background:#fdecea;color:#c0392b;border:1px solid #f5b7b1;font-size:10px;font-weight:800;padding:1px 6px;border-radius:6px;margin-left:4px">🔁 Herhaling (&lt;14d)</span>
+                {% endif %}
+                {% if f.reason %}
+                <div style="font-size:11px;color:#2980b9;margin-top:2px">📋 {{ f.reason.name_nl }}</div>
+                {% endif %}
                 {% if f.status == 'resolved' %}
                 <div style="font-size:10px;color:#27ae60;font-weight:700">✅ {{ _('Awaiting close') }}</div>
                 {% endif %}
@@ -73,7 +83,12 @@
             {% for f in mg.orders %}
             <tr>
                 <td><a href="/faults/{{ f.id }}">{{ f.serial_no or f.id }}</a></td>
-                <td><strong>{{ f.title }}</strong></td>
+                <td><strong>{{ f.title }}</strong>
+                    {% if f.is_repeat %}
+                    <span style="display:inline-block;background:#fdecea;color:#c0392b;font-size:10px;font-weight:800;padding:1px 6px;border-radius:6px;margin-left:4px">🔁 Herhaling</span>
+                    {% endif %}
+                    {% if f.reason %}<div style="font-size:11px;color:#666">📋 {{ f.reason.name_nl }}</div>{% endif %}
+                </td>
                 <td>{{ f.machine.name if f.machine else (f.equipment.name if f.equipment else '—') }}</td>
                 <td><span class="badge">{{ f.status }}</span></td>
                 <td>{{ f.created_at.strftime('%d-%m-%Y') if f.created_at else '' }}</td>

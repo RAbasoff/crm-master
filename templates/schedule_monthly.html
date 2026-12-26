@@ -19,6 +19,8 @@
         <button onclick="window.print()" class="btn btn-sm" style="background:#2c3e50;color:white;padding:4px 8px;font-size:11px">🖨️</button>
         <a href="/schedule/monthly/pdf?year={{ year }}&month={{ month }}{% if filter_user %}&user={{ filter_user }}{% endif %}"
            class="btn btn-sm" style="background:#e67e22;color:white;padding:4px 8px;font-size:11px;text-decoration:none">📄 PDF</a>
+        <a href="/schedule/export.ics?year={{ year }}&month={{ month }}"
+           class="btn btn-sm" style="background:#27ae60;color:white;padding:4px 8px;font-size:11px;text-decoration:none" title="Exporteer maandplanning naar telefoonagenda (.ics)">📅 .ics</a>
         <button onclick="deleteAllMonthShifts()" class="btn btn-sm" style="background:#e74c3c;color:white;padding:4px 8px;font-size:11px">🗑️ {{ _('Delete all') }}</button>
     </div>
 </div>

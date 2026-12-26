@@ -118,7 +118,7 @@ _IS_PROD = (os.environ.get('FLASK_ENV') == 'production' and os.environ.get('FLAS
 app.config['TEMPLATES_AUTO_RELOAD'] = not _IS_PROD
 app.config['SEND_FILE_MAX_AGE_DEFAULT'] = 31536000  # 1 год кэш статики (версионируем через ?v=)
 app.config.from_object(Config)
-APP_VERSION_STR = getattr(__import__('config'), 'APP_VERSION', '2.20.12.01')
+APP_VERSION_STR = getattr(__import__('config'), 'APP_VERSION', '2.20.13.01')
 app.config['WTF_CSRF_TIME_LIMIT'] = 60 * 60 * 24 * 7  # 7 days (was: unlimited)
 app.config['WTF_CSRF_SSL_STRICT'] = False  # allow CSRF across HTTP/HTTPS (PythonAnywhere proxy)
 app.config['MAX_CONTENT_LENGTH'] = 64 * 1024 * 1024  # 64MB — акты с фото
@@ -212,6 +212,10 @@ from blueprints.offline import bp as offline_bp, remember_mutation, find_mutatio
 app.register_blueprint(offline_bp)
 from blueprints.push import bp as push_api_bp
 app.register_blueprint(push_api_bp)
+from blueprints.reliability import bp as reliability_bp
+app.register_blueprint(reliability_bp)
+from blueprints.trash import bp as trash_bp
+app.register_blueprint(trash_bp)
 
 csrf = CSRFProtect(app)
 try:
@@ -586,7 +590,7 @@ def send_email(to_email, subject, body):
     return False
 
 # Auto-create database tables and seed data on import (for WSGI deployment)
-_SCHEMA_BOOT_VER = '2026-12-25-perf-v3'
+_SCHEMA_BOOT_VER = '2026-12-26-reliability-v4'
 with app.app_context():
     import sqlite3 as _diag_sqlite3
     _diag_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'instance', 'werkplaats.db')
@@ -621,8 +625,9 @@ with app.app_context():
         run_migrations()
         run_data_migrations()
         try:
-            from schema import ensure_floor_users, ensure_plan_windows, ensure_head_of_ts, ensure_perf, ensure_mechanic_schedules
+            from schema import ensure_floor_users, ensure_plan_windows, ensure_head_of_ts, ensure_perf, ensure_mechanic_schedules, ensure_fault_reasons
             ensure_perf()
+            ensure_fault_reasons()
             ensure_floor_users()
             try:
                 ensure_mechanic_schedules()
@@ -660,10 +665,11 @@ with app.app_context():
         except Exception:
             db.session.rollback()
     else:
-        # Бесшумно убеждаемся в наличии индексов и оптимальном journal_mode (идемпотентно, быстро)
+        # Бесшумно убеждаемся в наличии индексов, справочника причин и оптимальном journal_mode
         try:
-            from schema import ensure_perf
+            from schema import ensure_perf, ensure_fault_reasons
             ensure_perf()
+            ensure_fault_reasons()
         except Exception:
             pass
 
@@ -958,6 +964,12 @@ def before_request():
                 _bg_job(maybe_auto_cleanup, 'auto_cleanup')
             except Exception:
                 pass
+        if cur_hr >= 7:
+            try:
+                from briefing import send_morning_briefing_if_due
+                _bg_job(send_morning_briefing_if_due, 'morning_briefing')
+            except Exception:
+                pass
         if cur_hr == 7:
             try:
                 from maintenance_jobs import maybe_planning_reminders
@@ -1144,12 +1156,16 @@ def inject_section_access():
 
     reminder_count = 0
     chat_unread = 0
+    trash_cnt = 0
     is_auth = current_user.is_authenticated
+    imp_id = session.get('impersonate_admin_id')
+    is_adm = bool(is_auth and current_user.has_role('admin') and not imp_id)
     endpoint = request.endpoint
     if is_auth and endpoint not in ('static', 'favicon', 'service_worker_js'):
         try:
             now_ts = time.time()
             if now_ts - _reminder_cache['at'] > 60:
+                from utils import not_deleted as _nd
                 today = now_local().date()
                 soon = today + timedelta(days=7)
                 cnt = MachinePart.query.filter(
@@ -1159,6 +1175,7 @@ def inject_section_access():
                     )
                 ).count()
                 cnt += VoorraadItem.query.filter(
+                    _nd(VoorraadItem),
                     VoorraadItem.consumable_type.isnot(None),
                     VoorraadItem.next_replacement.isnot(None),
                     VoorraadItem.next_replacement <= soon
@@ -1168,6 +1185,12 @@ def inject_section_access():
             reminder_count = _reminder_cache['val']
         except Exception:
             pass
+        if is_adm or imp_id:
+            try:
+                from blueprints.trash import trash_count as _tc
+                trash_cnt = _tc()
+            except Exception:
+                trash_cnt = 0
         try:
             from blueprints.chat import get_unread_count
             uid = resolve_user_id() if is_auth else None
@@ -1176,8 +1199,6 @@ def inject_section_access():
         except Exception:
             pass
 
-    imp_id = session.get('impersonate_admin_id')
-    is_adm = bool(is_auth and current_user.has_role('admin') and not imp_id)
     _users_list = []
     if is_adm or imp_id:
         try:
@@ -1198,6 +1219,7 @@ def inject_section_access():
     _is_mech = is_mechanic()
     _is_floor = is_floor_user()
     return dict(has_access=has_access, can_operate=can_operate, reminder_count=reminder_count, chat_unread=chat_unread,
+                trash_count=trash_cnt,
                 APP_VERSION=APP_VERSION_STR,
                 impersonate_admin_id=imp_id,
                 impersonate_admin=db.session.get(User, imp_id) if imp_id else None,
@@ -1669,12 +1691,14 @@ def _get_open_two_for_user(user):
     if not user or not getattr(user, 'id', None):
         return None
     from models import Monteur, TechnicalWorkOrder, two_workers
+    from utils import not_deleted as _nd
     monteur = Monteur.query.filter_by(user_id=user.id).first()
     if not monteur:
         return None
     return (TechnicalWorkOrder.query
             .join(two_workers, two_workers.c.two_id == TechnicalWorkOrder.id)
             .filter(two_workers.c.worker_id == monteur.id)
+            .filter(_nd(TechnicalWorkOrder))
             .filter(TechnicalWorkOrder.status.notin_(['completed', 'cancelled']))
             .order_by(TechnicalWorkOrder.planned_date.asc().nulls_last(),
                       TechnicalWorkOrder.created_at.asc())
@@ -1684,6 +1708,7 @@ def _get_open_two_for_user(user):
 def _get_user_two_plan(user, limit=20):
     """Активные TWO механика. Связка Monteur.user_id ИЛИ совпадение имени."""
     from models import Monteur, TechnicalWorkOrder, two_workers
+    from utils import not_deleted as _nd
     if not user or not getattr(user, 'id', None):
         return []
     monteur = Monteur.query.filter_by(user_id=user.id).first()
@@ -1697,6 +1722,7 @@ def _get_user_two_plan(user, limit=20):
     return (TechnicalWorkOrder.query
             .join(two_workers, two_workers.c.two_id == TechnicalWorkOrder.id)
             .filter(two_workers.c.worker_id == monteur.id)
+            .filter(_nd(TechnicalWorkOrder))
             .filter(TechnicalWorkOrder.status.notin_([
                 'completed', 'cancelled', 'done', 'closed', 'finished'
             ]))
@@ -1708,6 +1734,7 @@ def _get_user_two_plan(user, limit=20):
 def _get_blocking_open_two(user):
     """Незакрытый TWO (не заявка) — блокирует следующую работу."""
     from models import Monteur, TechnicalWorkOrder, two_workers
+    from utils import not_deleted as _nd
     if not user or not getattr(user, 'id', None):
         return None
     monteur = Monteur.query.filter_by(user_id=user.id).first()
@@ -1716,6 +1743,7 @@ def _get_blocking_open_two(user):
     return (TechnicalWorkOrder.query
             .join(two_workers, two_workers.c.two_id == TechnicalWorkOrder.id)
             .filter(two_workers.c.worker_id == monteur.id)
+            .filter(_nd(TechnicalWorkOrder))
             .filter(TechnicalWorkOrder.status.notin_(['completed', 'cancelled', 'done', 'closed', 'finished']))
             .filter(TechnicalWorkOrder.fault_id.is_(None))  # заявки не блокируем
             .order_by(TechnicalWorkOrder.planned_date.asc().nullslast(),
@@ -1726,6 +1754,7 @@ def _get_blocking_open_two(user):
 def _get_today_to_plans(user, limit=20):
     """План ТО на сегодня из календаря для машин/участков механика."""
     from models import Monteur, MaintenancePlan, two_workers
+    from utils import not_deleted as _nd
     if not user or not getattr(user, 'id', None):
         return []
     today = now_local().date()
@@ -1739,6 +1768,7 @@ def _get_today_to_plans(user, limit=20):
         twos = (TechnicalWorkOrder.query
                 .join(two_workers, two_workers.c.two_id == TechnicalWorkOrder.id)
                 .filter(two_workers.c.worker_id == monteur.id)
+                .filter(_nd(TechnicalWorkOrder))
                 .filter(TechnicalWorkOrder.status.notin_(['completed', 'cancelled']))
                 .all())
         for t in twos:
@@ -1789,10 +1819,23 @@ def me_order_notice():
     return redirect(url_for('me_day_plan'))
 
 
+@app.route('/fault-reasons')
+@login_required
+def fault_reasons_alias():
+    return redirect(url_for('faults.fault_reasons_list'))
+
+
+@app.route('/machines/reliability')
+@login_required
+def machines_reliability_alias():
+    return redirect(url_for('reliability.reliability_dashboard'))
+
+
 @app.route('/profile', methods=['GET', 'POST'])
 @login_required
 def profile():
     if request.method == 'POST':
+        new_pass = request.form.get('new_password')
         # Смена username только админом (через «Пользователи»): username —
         # ключ привилегий (is_head_of_ts / is_owner_user сверяются с ним),
         # и раньше любой мог переименоваться в «director» и получить права.
@@ -1818,7 +1861,6 @@ def profile():
                 current_user.force_change_password = False
 
         # Change password
-        new_pass = request.form.get('new_password')
         if new_pass and not hasattr(current_user, '_person'):
             confirm_pass = request.form.get('confirm_password')
             if new_pass != confirm_pass:
@@ -1834,10 +1876,29 @@ def profile():
             flash(_('Save failed'), 'error')
             return redirect(url_for('profile'))
         flash(_('Profile updated'), 'success')
-    from models import PushSubscription
+    from models import PushSubscription, Monteur
+    from sqlalchemy import func as _sa_func
     uid = resolve_user_id()
     push_count = PushSubscription.query.filter_by(user_id=uid).count() if uid is not None else 0
-    return render_template('profile.html', push_count=push_count)
+    push_users_status = []
+    if current_user.has_role('admin', 'director'):
+        sub_map = dict(
+            db.session.query(PushSubscription.user_id, _sa_func.count(PushSubscription.id))
+            .group_by(PushSubscription.user_id).all()
+        )
+        for u in (User.query.filter(User.is_active_user == True)
+                  .order_by(User.role, User.display_name, User.username).all()):
+            if u.role in ('admin', 'director', 'technician', 'planner', 'responsible', 'user'):
+                push_users_status.append({
+                    'id': u.id,
+                    'name': u.display_name or u.username,
+                    'username': u.username,
+                    'role': u.role,
+                    'count': int(sub_map.get(u.id, 0)),
+                })
+    has_monteur = bool(uid and Monteur.query.filter_by(user_id=uid, actief=True).first())
+    return render_template('profile.html', push_count=push_count,
+                           push_users_status=push_users_status, has_monteur=has_monteur)
 
 
 @app.route('/change-password', methods=['GET', 'POST'])
@@ -2059,6 +2120,7 @@ def _weekday_only(d):
 @login_required
 def index():
     from security import is_floor_user
+    from utils import not_deleted as _nd
     # Responsible persons go directly to floor plan
     if hasattr(current_user, '_person') and current_user.role == 'responsible':
         return redirect(url_for('floor_plan'))
@@ -2071,11 +2133,11 @@ def index():
             person_id = getattr(current_user, 'person_id', None)
             linked = User.query.filter_by(person_id=person_id).first() if person_id else None
             uid = linked.id if linked else -1
-        my_faults = FaultReport.query.filter_by(reporter_id=uid)
+        my_faults = FaultReport.query.filter(_nd(FaultReport), FaultReport.reporter_id == uid)
         # Один GROUP BY вместо 6 COUNT(*)
         st_rows = dict(
             db.session.query(FaultReport.status, func.count())
-            .filter(FaultReport.reporter_id == uid)
+            .filter(_nd(FaultReport), FaultReport.reporter_id == uid)
             .group_by(FaultReport.status).all()
         )
         in_prog = sum(st_rows.get(s, 0) for s in ('accepted', 'diagnosis', 'in_progress', 'parts_ordered', 'waiting_parts'))
@@ -2092,7 +2154,8 @@ def index():
             'active': total_f - closed,
         }
         two_active = (TechnicalWorkOrder.query
-                      .filter(TechnicalWorkOrder.created_by == uid,
+                      .filter(_nd(TechnicalWorkOrder),
+                              TechnicalWorkOrder.created_by == uid,
                               TechnicalWorkOrder.status.notin_(['completed', 'cancelled']))
                       .order_by(TechnicalWorkOrder.created_at.desc())
                       .limit(8).all())
@@ -2142,12 +2205,12 @@ def index():
     ).one()
     ver_count = Verantwoordelijke.query.count()
     mont_count = Monteur.query.filter_by(actief=True).count()
-    laag_q = VoorraadItem.query.filter(VoorraadItem.minimum > 0, VoorraadItem.hoeveelheid <= VoorraadItem.minimum)
+    laag_q = VoorraadItem.query.filter(_nd(VoorraadItem), VoorraadItem.minimum > 0, VoorraadItem.hoeveelheid <= VoorraadItem.minimum)
     low_count = laag_q.count()
     fault_row = db.session.query(
         func.coalesce(func.sum(case((FaultReport.status == 'open', 1), else_=0)), 0),
         func.coalesce(func.sum(case((FaultReport.status.in_(open_states), 1), else_=0)), 0),
-    ).one()
+    ).filter(_nd(FaultReport)).one()
     stats = {
         'opdrachten_totaal': int(row[0] or 0),
         'opdrachten_actief': int(row[1] or 0),
@@ -2169,13 +2232,14 @@ def index():
     recent_faults = []
     if current_user.has_role('admin', 'director', 'technician', 'planner'):
         recent_faults = (FaultReport.query
-                         .options(_jl(FaultReport.machine), _jl(FaultReport.reporter))
+                         .options(_jl(FaultReport.machine), _jl(FaultReport.reporter), _jl(FaultReport.reason))
+                         .filter(_nd(FaultReport))
                          .order_by(FaultReport.created_at.desc()).limit(5).all())
     else:
         uid = resolve_user_id() or -1
         recent_faults = (FaultReport.query
-                         .filter_by(reporter_id=uid)
-                         .options(_jl(FaultReport.machine))
+                         .filter(_nd(FaultReport), FaultReport.reporter_id == uid)
+                         .options(_jl(FaultReport.machine), _jl(FaultReport.reason))
                          .order_by(FaultReport.created_at.desc()).limit(5).all())
 
     # Таблица пользователей в index.html свёрнута у всех, кроме admin/director — грузим только для admin/director
@@ -2209,7 +2273,7 @@ def index():
         active_fault_states = ['open', 'accepted', 'in_progress', 'parts_ordered', 'reopened']
         prio_rows = db.session.query(
             FaultReport.priority, func.count()
-        ).filter(FaultReport.status.in_(active_fault_states)).group_by(FaultReport.priority).all()
+        ).filter(_nd(FaultReport), FaultReport.status.in_(active_fault_states)).group_by(FaultReport.priority).all()
         prio_map = {p or 'normal': int(c or 0) for p, c in prio_rows}
         dashboard_stats['low'] = prio_map.get('low', 0)
         dashboard_stats['normal'] = prio_map.get('normal', 0)
@@ -2221,7 +2285,7 @@ def index():
             func.count().label('fault_count'),
             func.sum(case((FaultReport.status.in_(['open', 'accepted', 'in_progress']), 1), else_=0)).label('open_count'),
             func.sum(case((FaultReport.priority == 'critical', 1), else_=0)).label('critical_count'),
-        ).filter(FaultReport.machine_id.isnot(None)).group_by(FaultReport.machine_id).all()
+        ).filter(_nd(FaultReport), FaultReport.machine_id.isnot(None)).group_by(FaultReport.machine_id).all()
         mids = [s.machine_id for s in machine_stats]
         machine_map = {m.id: m for m in Machine.query.options(_jl(Machine.section)).filter(Machine.id.in_(mids)).all()} if mids else {}
         top_machines = []
@@ -2237,15 +2301,17 @@ def index():
 
         today = now_local().date()
         active_two_states = ['draft', 'assigned', 'in_progress']
-        active_twos_count = TechnicalWorkOrder.query.filter(TechnicalWorkOrder.status.in_(active_two_states)).count()
+        active_twos_count = TechnicalWorkOrder.query.filter(_nd(TechnicalWorkOrder), TechnicalWorkOrder.status.in_(active_two_states)).count()
         overdue_twos_count = TechnicalWorkOrder.query.filter(
+            _nd(TechnicalWorkOrder),
             TechnicalWorkOrder.status.in_(active_two_states),
             TechnicalWorkOrder.planned_date.isnot(None),
             TechnicalWorkOrder.planned_date < today,
         ).count()
         overdue_two_list = (TechnicalWorkOrder.query
                             .options(_jl(TechnicalWorkOrder.machine))
-                            .filter(TechnicalWorkOrder.status.in_(active_two_states),
+                            .filter(_nd(TechnicalWorkOrder),
+                                    TechnicalWorkOrder.status.in_(active_two_states),
                                     TechnicalWorkOrder.planned_date.isnot(None),
                                     TechnicalWorkOrder.planned_date < today)
                             .order_by(TechnicalWorkOrder.planned_date.asc())
@@ -2309,10 +2375,18 @@ def index():
         if uid_te is not None:
             today_entry = TimeEntry.query.filter_by(user_id=uid_te, date=now_local().date()).first()
 
+    daily_briefing = None
+    if is_adm_or_dir:
+        try:
+            from briefing import build_daily_briefing
+            daily_briefing = build_daily_briefing()
+        except Exception:
+            daily_briefing = None
+
     return render_template('index.html', stats=stats, recent_orders=recent, low_stock=laag, recent_faults=recent_faults, users=users, now=now_local(), dashboard_stats=dashboard_stats,
                            gas_quality=gas_quality, show_gas_quality=show_gas_quality,
                            my_twos=my_twos, my_overdue_to=my_overdue_to,
-                           today_time_entry=today_entry)
+                           today_time_entry=today_entry, daily_briefing=daily_briefing)
 
 # ============================================================
 # ROUTES — OPDRACHTEN (existing)
@@ -2484,8 +2558,10 @@ def search_page():
                 results.append({'type': 'machine', 'icon': '⚙️', 'title': m.name,
                                 'subtitle': f'{m.machine_type or ""} {m.serial_number or ""}'.strip(),
                                 'url': f'/machines/{m.id}', 'status': m.status})
+        from utils import not_deleted as _nd
         if type_f in ('', 'fault') and (is_priv or is_mech or current_user.has_role('planner') or user_has_section_access('faults')):
             fq = FaultReport.query.options(_jl(FaultReport.machine)).filter(
+                _nd(FaultReport),
                 FaultReport.title.ilike(like, escape='\\') | FaultReport.description.ilike(like, escape='\\')
             )
             if is_fl:
@@ -2502,6 +2578,7 @@ def search_page():
                                 'subtitle': o.model or '', 'url': f'/orders/{o.id}', 'status': o.status})
         if type_f in ('', 'warehouse') and not is_fl and not is_arch and not current_user.has_role('planner') and (is_priv or is_mech or user_has_section_access('warehouse')):
             for i in VoorraadItem.query.filter(
+                _nd(VoorraadItem),
                 VoorraadItem.naam.ilike(like, escape='\\') | VoorraadItem.categorie.ilike(like, escape='\\') | VoorraadItem.locatie.ilike(like, escape='\\')
             ).limit(8).all():
                 results.append({'type': 'warehouse', 'icon': '📦', 'title': i.naam,
@@ -2518,6 +2595,7 @@ def search_page():
                                 'url': f'/responsible/{c.id}', 'status': 'active'})
         if type_f in ('', 'two') and (is_priv or is_mech or user_has_section_access('two')):
             tq = TechnicalWorkOrder.query.filter(
+                _nd(TechnicalWorkOrder),
                 TechnicalWorkOrder.number.ilike(like, escape='\\') | TechnicalWorkOrder.description.ilike(like, escape='\\')
             )
             if is_fl:

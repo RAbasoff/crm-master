@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="theme-color" content="#1a1a2e">
+    <title>Mobiel Onderhoud (TO) · ProMaster</title>
+    <style>
+        *{margin:0;padding:0;box-sizing:border-box}
+        body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#f0f2f5;color:#1a1a2e;min-height:100vh;padding-bottom:40px;-webkit-tap-highlight-color:transparent}
+        .header{background:linear-gradient(135deg,#1a1a2e,#16213e);color:white;padding:16px 20px;display:flex;align-items:center;gap:12px}
+        .header a{color:white;text-decoration:none;font-size:24px;line-height:1}
+        .header h1{font-size:18px;font-weight:700}
+        .sec{padding:14px 16px 0}
+        .sec-t{font-size:12px;font-weight:800;color:#666;text-transform:uppercase;letter-spacing:.5px;margin-bottom:8px}
+        .card{background:white;border-radius:12px;padding:14px;margin-bottom:10px;box-shadow:0 1px 4px rgba(0,0,0,.07);text-decoration:none;color:inherit;display:block;border-left:4px solid #3498db}
+        .card.overdue{border-left-color:#e74c3c}
+        .card.mule{border-left-color:#8e44ad}
+        .t{font-size:15px;font-weight:700}
+        .m{font-size:12px;color:#666;margin-top:4px}
+        .badge{display:inline-block;font-size:10px;font-weight:700;padding:2px 8px;border-radius:99px;margin-top:6px}
+        .b-red{background:#fadbd8;color:#c0392b}
+        .b-blue{background:#d6eaf8;color:#1f618d}
+        .b-green{background:#d4efdf;color:#1e8449}
+        @media(min-width:768px){body{max-width:480px;margin:0 auto}}
+    </style>
+</head>
+<body>
+    <div class="header">
+        <a href="/mobile">←</a>
+        <h1>🛠 Mobiel Onderhoud (TO)</h1>
+    </div>
+
+    <div class="sec">
+        <div class="sec-t">📅 Geplande / openstaande TO ({{ plans|length }})</div>
+        {% for p in plans %}
+        {% set is_od = p.planned_start and p.planned_start < today %}
+        <a href="/mobile/maintenance/{{ p.id }}" class="card {% if is_od %}overdue{% endif %}">
+            <div class="t">{{ p.title }}</div>
+            <div class="m">
+                {% if p.machine %}🏭 {{ p.machine.name }}{% elif p.mule %}🔧 Mule: {{ p.mule.name if p.mule.name else p.mule_id }}{% elif p.equipment %}⚙️ {{ p.equipment.name }}{% endif %}
+                · 📅 {{ p.planned_start.strftime('%d-%m-%Y') if p.planned_start else '—' }}
+            </div>
+            <span class="badge {% if is_od %}b-red{% else %}b-blue{% endif %}">
+                {{ 'OVER TIJD' if is_od else 'GEPLAND' }} · Checklist + Foto →
+            </span>
+        </a>
+        {% else %}
+        <div style="background:#fff;border-radius:12px;padding:18px;text-align:center;color:#27ae60;font-weight:600">✅ Geen openstaande onderhoudsplannen</div>
+        {% endfor %}
+    </div>
+
+    {% if recent_done %}
+    <div class="sec">
+        <div class="sec-t">✅ Recent afgerond</div>
+        {% for p in recent_done %}
+        <div class="card" style="border-left-color:#27ae60;opacity:.85">
+            <div class="t">{{ p.title }}</div>
+            <div class="m">
+                {{ p.machine.name if p.machine else '' }}
+                · Afgerond: {{ (p.actual_end or p.planned_start).strftime('%d-%m-%Y') if (p.actual_end or p.planned_start) else '' }}
+            </div>
+            <span class="badge b-green">Afgerond</span>
+        </div>
+        {% endfor %}
+    </div>
+    {% endif %}
+</body>
+</html>

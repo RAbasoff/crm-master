@@ -6,9 +6,9 @@
     <form method="POST" id="purchaseForm">
         <div class="form-row">
             <div class="form-group">
-                <label>{{ _('Machine') }} *</label>
-                <select name="machine_id" id="machineSelect" required onchange="fillMachineInfo()">
-                    <option value="">{{ _('Select Machine') }}</option>
+                <label>{{ _('Machine') }} ({{ _('optional') }})</label>
+                <select name="machine_id" id="machineSelect" onchange="fillMachineInfo()">
+                    <option value="">— {{ _('General / Warehouse (no machine)') }} —</option>
                     {% for m in machines %}
                     <option value="{{ m.id }}" data-serial="{{ m.serial_number or '' }}" {% if request.args.get('machine')|int == m.id %}selected{% endif %}>{{ m.name }}</option>
                     {% endfor %}
@@ -52,27 +52,29 @@
             
             <div id="partResults" style="display:none;max-height:200px;overflow-y:auto;border:1px solid #ddd;border-radius:8px;margin-bottom:12px"></div>
             
-            <div id="selectedPart" style="display:none;background:white;padding:12px;border-radius:8px;border-left:3px solid #27ae60">
+            <input type="hidden" name="warehouse_item_id" id="warehouseItemId" value="{{ pre_item.id if pre_item else '' }}">
+            <input type="hidden" name="source" value="{{ 'auto_low_stock' if pre_item else 'manual' }}">
+            <div id="selectedPart" style="display:{{ 'block' if pre_item else 'none' }};background:white;padding:12px;border-radius:8px;border-left:3px solid #27ae60">
                 <div style="display:flex;justify-content:space-between;align-items:center">
                     <div>
-                        <strong id="selectedPartName"></strong>
-                        <span id="selectedPartAvail" style="font-size:12px;margin-left:8px"></span>
+                        <strong id="selectedPartName">{{ pre_item.naam ~ ' (' ~ (pre_item.categorie or 'Magazijn') ~ ')' if pre_item else '' }}</strong>
+                        <span id="selectedPartAvail" style="font-size:12px;margin-left:8px">{% if pre_item %}<span style="color:{{ '#e74c3c' if (pre_item.hoeveelheid or 0) <= (pre_item.minimum or 0) else '#27ae60' }}">Voorraad: {{ pre_item.hoeveelheid }} {{ pre_item.eenheid }} (min {{ pre_item.minimum }})</span>{% endif %}</span>
                     </div>
                     <button type="button" style="background:none;border:none;color:#e74c3c;cursor:pointer;font-size:18px" onclick="clearPart()">✕</button>
                 </div>
-                <input type="hidden" name="part_name" id="partName">
-                <input type="hidden" name="part_catalog" id="partCatalog">
+                <input type="hidden" name="part_name" id="partName" value="{{ pre_item.naam if pre_item else '' }}">
+                <input type="hidden" name="part_catalog" id="partCatalog" value="{{ pre_item.supplier_part_number or '' if pre_item else '' }}">
             </div>
         </div>
         
         <div class="form-row">
             <div class="form-group">
                 <label>{{ _('Part Name') }} *</label>
-                <input type="text" name="part_name_manual" id="partNameManual" placeholder="{{ _('Enter manually if not in warehouse') }}">
+                <input type="text" name="part_name_manual" id="partNameManual" value="{{ pre_item.naam if pre_item else '' }}" placeholder="{{ _('Enter manually if not in warehouse') }}">
             </div>
             <div class="form-group">
                 <label>{{ _('Catalog Number') }}</label>
-                <input type="text" name="part_catalog_manual" id="partCatalogManual">
+                <input type="text" name="part_catalog_manual" id="partCatalogManual" value="{{ pre_item.supplier_part_number or '' if pre_item else '' }}">
             </div>
         </div>
         
@@ -170,6 +172,7 @@ function searchParts(q) {
 }
 
 function selectPart(id, name, category, qty, unit, available) {
+    document.getElementById('warehouseItemId').value = id;
     document.getElementById('selectedPart').style.display = 'block';
     document.getElementById('selectedPartName').textContent = `${name} (${category})`;
     document.getElementById('selectedPartAvail').innerHTML = available 
@@ -184,6 +187,7 @@ function selectPart(id, name, category, qty, unit, available) {
 }
 
 function clearPart() {
+    document.getElementById('warehouseItemId').value = '';
     document.getElementById('selectedPart').style.display = 'none';
     document.getElementById('partName').value = '';
     document.getElementById('partCatalog').value = '';

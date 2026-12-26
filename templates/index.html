@@ -72,6 +72,52 @@
     </div>
 </div>
 
+<!-- MORNING BRIEFING CARD (VANDAAG IN DE WERKPLAATS) — admin / directie -->
+{% if daily_briefing %}
+<div class="card" style="margin-bottom:16px;border-left:4px solid {% if daily_briefing.has_alerts %}#e67e22{% else %}#27ae60{% endif %}">
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px">
+        <div style="font-weight:800;font-size:15px;color:#1a1a2e">☀️ Vandaag in de werkplaats ({{ daily_briefing.date.strftime('%d-%m-%Y') }})</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <a href="/reliability" class="btn btn-sm" style="background:#eaf2f8;color:#1f618d">📊 Betrouwbaarheid</a>
+            <a href="/reports/monthly-director" class="btn btn-sm" style="background:#1a1a2e;color:#fff">📑 Maandrapport</a>
+        </div>
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:10px">
+        <a href="/faults" style="text-decoration:none;padding:10px 12px;border-radius:10px;background:{{ '#fdecea' if daily_briefing.critical_faults > 0 else '#f4f6f9' }};border:1px solid {{ '#f5b7b1' if daily_briefing.critical_faults > 0 else '#e5e8ee' }};color:#1a1a2e">
+            <div style="font-size:11px;color:#666;font-weight:600">⚠️ Open storingen</div>
+            <div style="font-size:22px;font-weight:800;margin-top:2px">{{ daily_briefing.open_faults }}
+                {% if daily_briefing.critical_faults %}<span style="font-size:12px;color:#c0392b">({{ daily_briefing.critical_faults }} kritiek)</span>{% endif %}
+            </div>
+            {% if daily_briefing.repeat_open %}<div style="font-size:11px;color:#c0392b;font-weight:700">🔁 {{ daily_briefing.repeat_open }} herhaling &lt;14d</div>{% endif %}
+        </a>
+        <a href="/two" style="text-decoration:none;padding:10px 12px;border-radius:10px;background:{{ '#fff8f0' if daily_briefing.overdue_twos > 0 else '#f4f6f9' }};border:1px solid {{ '#f5cba7' if daily_briefing.overdue_twos > 0 else '#e5e8ee' }};color:#1a1a2e">
+            <div style="font-size:11px;color:#666;font-weight:600">📝 Achterstallige TWO</div>
+            <div style="font-size:22px;font-weight:800;margin-top:2px;color:{{ '#d35400' if daily_briefing.overdue_twos > 0 else '#1a1a2e' }}">{{ daily_briefing.overdue_twos }}</div>
+            <div style="font-size:11px;color:#666">TO over tijd: <strong>{{ daily_briefing.overdue_maint }}</strong></div>
+        </a>
+        <a href="/warehouse" style="text-decoration:none;padding:10px 12px;border-radius:10px;background:{{ '#fff8f0' if daily_briefing.low_stock_count > 0 else '#f4f6f9' }};border:1px solid {{ '#f5cba7' if daily_briefing.low_stock_count > 0 else '#e5e8ee' }};color:#1a1a2e">
+            <div style="font-size:11px;color:#666;font-weight:600">📦 Lage voorraad</div>
+            <div style="font-size:22px;font-weight:800;margin-top:2px;color:{{ '#c0392b' if daily_briefing.low_stock_count > 0 else '#27ae60' }}">{{ daily_briefing.low_stock_count }}</div>
+            <div style="font-size:11px;color:#666">Aanvragen open: <strong>{{ daily_briefing.pending_purchases }}</strong></div>
+        </a>
+        <a href="/schedule/monthly" style="text-decoration:none;padding:10px 12px;border-radius:10px;background:{{ '#fef9e7' if daily_briefing.absent_mechanics else '#eafaf1' }};border:1px solid {{ '#f9e79f' if daily_briefing.absent_mechanics else '#a9dfbf' }};color:#1a1a2e">
+            <div style="font-size:11px;color:#666;font-weight:600">👥 Afwezige monteurs</div>
+            <div style="font-size:22px;font-weight:800;margin-top:2px">{{ daily_briefing.absent_mechanics|length }}</div>
+            <div style="font-size:11px;color:#555">
+                {% if daily_briefing.absent_mechanics %}
+                    {% for a in daily_briefing.absent_mechanics[:2] %}{{ a.name }} ({{ a.reason }}){% if not loop.last %}, {% endif %}{% endfor %}
+                {% else %}Iedereen aanwezig{% endif %}
+            </div>
+        </a>
+        <a href="/gas/cylinders" style="text-decoration:none;padding:10px 12px;border-radius:10px;background:{{ '#fff8f0' if daily_briefing.empty_cylinders > 0 else '#f4f6f9' }};border:1px solid {{ '#f5cba7' if daily_briefing.empty_cylinders > 0 else '#e5e8ee' }};color:#1a1a2e">
+            <div style="font-size:11px;color:#666;font-weight:600">🔴 Gas cilinders leeg/defect</div>
+            <div style="font-size:22px;font-weight:800;margin-top:2px;color:{{ '#c0392b' if daily_briefing.empty_cylinders > 0 else '#27ae60' }}">{{ daily_briefing.empty_cylinders }}</div>
+            <div style="font-size:11px;color:#666">Bestelstatus bekijken →</div>
+        </a>
+    </div>
+</div>
+{% endif %}
+
 <!-- CLOCK IN / OUT (механики) -->
 {% set is_mech = current_user.has_role('technician') or current_user.worker_profile %}
 {% if is_mech %}

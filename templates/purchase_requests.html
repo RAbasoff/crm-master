@@ -1,27 +1,92 @@
 {% extends "base.html" %}
-{% block title %}{{ _('Purchase Requests') }} — CRM{% endblock %}
+{% block title %}Bestelaanvragen — ProMaster{% endblock %}
 {% block content %}
+{% set SRC_NL = {'manual': '✏️ Handmatig', 'auto_low_stock': '🤖 Auto: lage voorraad', 'from_fault': '⚠️ Uit storing', 'from_two': '📝 Uit TWO'} %}
+{% set ST_NL = {'pending': 'In afwachting', 'approved': 'Goedgekeurd', 'ordered': 'Besteld', 'rejected': 'Geweigerd'} %}
 <div class="page-header">
     <h1>🛒 {{ _('Purchase Requests') }}</h1>
-    <a href="/purchase-requests/new" class="btn btn-warning">+ {{ _('New Request') }}</a>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+        {% if low_stock_count > 0 %}
+        <form method="POST" action="/warehouse/auto-reorder" style="display:inline">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="next" value="/purchase-requests">
+            <button type="submit" class="btn btn-sm" style="background:#e67e22;color:#fff">🤖 Genereer aanvragen lage voorraad ({{ low_stock_count }})</button>
+        </form>
+        {% endif %}
+        <a href="/purchase-requests/new" class="btn btn-warning">+ {{ _('New Request') }}</a>
+    </div>
 </div>
+
+<div class="stats" style="margin-bottom:16px">
+    <a href="/purchase-requests" class="stat-card" style="text-decoration:none;border-left:4px solid #3498db">
+        <div class="number">{{ counts.total }}</div>
+        <div class="label">Totaal aanvragen</div>
+    </a>
+    <a href="/purchase-requests?status=pending" class="stat-card" style="text-decoration:none;border-left:4px solid #f39c12">
+        <div class="number">{{ counts.pending }}</div>
+        <div class="label">In afwachting</div>
+    </a>
+    <a href="/purchase-requests?source=auto_low_stock&status=pending" class="stat-card" style="text-decoration:none;border-left:4px solid #e74c3c">
+        <div class="number">{{ counts.auto_low }}</div>
+        <div class="label">🤖 Auto lage voorraad</div>
+    </a>
+    <a href="/purchase-requests?status=approved" class="stat-card" style="text-decoration:none;border-left:4px solid #27ae60">
+        <div class="number">{{ counts.approved }}</div>
+        <div class="label">Goedgekeurd</div>
+    </a>
+</div>
+
+<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px">
+    {% for st, lbl in [('', 'Alle statussen'), ('pending', 'In afwachting'), ('approved', 'Goedgekeurd'), ('ordered', 'Besteld'), ('rejected', 'Geweigerd')] %}
+    <a href="/purchase-requests?status={{ st }}{% if source_f %}&source={{ source_f }}{% endif %}" class="btn btn-sm" style="background:{{ '#1a1a2e' if (status_f or '') == st else '#eee' }};color:{{ '#fff' if (status_f or '') == st else '#333' }}">{{ lbl }}</a>
+    {% endfor %}
+    <span style="border-left:1px solid #ddd;margin:0 4px"></span>
+    {% for src, lbl in [('', 'Alle bronnen'), ('auto_low_stock', '🤖 Auto voorraad'), ('from_fault', '⚠️ Uit storing'), ('from_two', '📝 Uit TWO'), ('manual', '✏️ Handmatig')] %}
+    <a href="/purchase-requests?source={{ src }}{% if status_f %}&status={{ status_f }}{% endif %}" class="btn btn-sm" style="background:{{ '#2980b9' if (source_f or '') == src else '#f4f6f9' }};color:{{ '#fff' if (source_f or '') == src else '#444' }}">{{ lbl }}</a>
+    {% endfor %}
+</div>
+
 <div class="card" style="padding:0">
     <div class="table-wrap"><table>
-        <tr><th>#</th><th>{{ _('Machine') }}</th><th>{{ _('Part') }}</th><th>{{ _('Qty') }}</th><th>{{ _('Requester') }}</th><th>{{ _('Urgency') }}</th><th>{{ _('Status') }}</th><th>{{ _('Date') }}</th><th>{{ _('Actions') }}</th></tr>
+        <tr><th>#</th><th>Bron / Doel</th><th>Onderdeel</th><th>Hoev.</th><th>Aanvrager</th><th>Urgentie</th><th>Status</th><th>Datum</th><th>Acties</th></tr>
         {% for r in requests %}
         <tr>
-            <td><a href="/purchase-requests/{{ r.id }}">{{ r.id }}</a></td>
-            <td>{{ r.machine.name }}</td>
-            <td>{{ r.part_name }}</td>
-            <td>{{ r.quantity }} {{ r.unit }}</td>
+            <td><a href="/purchase-requests/{{ r.id }}"><strong>#{{ r.id }}</strong></a></td>
+            <td>
+                <div>
+                    {% if r.machine %}🏭 {{ r.machine.name }}
+                    {% elif r.warehouse_item %}📦 <a href="/warehouse/{{ r.warehouse_item_id }}/edit" style="color:#1a1a2e;font-weight:600">{{ r.warehouse_item.naam }}</a>
+                    {% else %}📦 Algemeen magazijn{% endif %}
+                </div>
+                <div style="font-size:11px;color:#666">{{ SRC_NL.get(r.source, r.source or 'Handmatig') }}{% if r.fault_id %} · <a href="/faults/{{ r.fault_id }}" style="color:#3498db">#{{ r.fault_id }}</a>{% endif %}</div>
+            </td>
+            <td>
+                <strong>{{ r.part_name }}</strong>
+                {% if r.part_catalog %}<div style="font-size:11px;color:#888">Art: {{ r.part_catalog }}</div>{% endif %}
+            </td>
+            <td><strong>{{ r.quantity }}</strong> {{ r.unit }}</td>
             <td>{% if r.requester %}{{ r.requester.name }}{% else %}—{% endif %}</td>
             <td><span class="badge badge-{{ r.urgency }}">{{ r.urgency }}</span></td>
-            <td><span class="badge badge-{{ r.status }}">{{ r.status }}</span></td>
-            <td>{{ r.created_at.strftime('%d-%m %H:%M') }}</td>
-            <td><a href="/purchase-requests/{{ r.id }}" class="btn btn-sm btn-primary">{{ _('View') }}</a></td>
+            <td><span class="badge badge-{{ r.status }}">{{ ST_NL.get(r.status, r.status) }}</span></td>
+            <td>{{ r.created_at.strftime('%d-%m %H:%M') if r.created_at else '' }}</td>
+            <td style="white-space:nowrap">
+                <a href="/purchase-requests/{{ r.id }}" class="btn btn-sm btn-primary">{{ _('View') }}</a>
+                {% if r.status == 'pending' and current_user.has_role('admin', 'director') %}
+                <form method="POST" action="/purchase-requests/{{ r.id }}/approve" style="display:inline">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button type="submit" class="btn btn-sm btn-success" title="Goedkeuren">✓</button>
+                </form>
+                {% endif %}
+                {% if r.status in ('pending', 'approved') and current_user.has_role('admin', 'director') %}
+                <form method="POST" action="/purchase-requests/{{ r.id }}/order" style="display:inline">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button type="submit" class="btn btn-sm" style="background:#8e44ad;color:#fff" title="Gemarkeerd als besteld">📦</button>
+                </form>
+                {% endif %}
+            </td>
         </tr>
         {% else %}
-        <tr><td colspan="9" style="text-align:center;color:#888">{{ _('No requests') }}</td></tr>
+        <tr><td colspan="9" style="text-align:center;color:#888;padding:24px">{{ _('No requests') }}</td></tr>
         {% endfor %}
     </table></div>
 </div>

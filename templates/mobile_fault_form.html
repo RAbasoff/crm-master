@@ -51,10 +51,20 @@
         </div>
         <div class="field">
             <label>{{ _('Machine') }}</label>
-            <select name="machine_id" id="faultMachine">
+            <select name="machine_id" id="faultMachine" onchange="checkMobileRepeat(this.value)">
                 <option value="">{{ _('— Select —') }}</option>
                 {% for m in machines %}
-                <option value="{{ m.id }}">{{ m.name }}</option>
+                <option value="{{ m.id }}" {% if preselected_machine_id and preselected_machine_id == m.id %}selected{% endif %}>{{ m.name }}</option>
+                {% endfor %}
+            </select>
+            <div id="mobileRepeatBanner" style="display:none;margin-top:8px;padding:10px 12px;background:#fdecea;border:2px solid #e74c3c;border-radius:10px;color:#c0392b;font-size:13px"></div>
+        </div>
+        <div class="field">
+            <label>{{ _('Fault reason') }} ({{ _('optional') }})</label>
+            <select name="reason_id" id="faultReason">
+                <option value="">— {{ _('Not yet known') }} —</option>
+                {% for r in fault_reasons or [] %}
+                <option value="{{ r.id }}">{{ r.name_nl }}</option>
                 {% endfor %}
             </select>
         </div>
@@ -91,6 +101,26 @@
     <script src="/static/js/priority-wizard.js?v=1"></script>
     <script>
     PriorityWizard.attachButtons(document.getElementById('priorityInput'));
+    function selPriority(el){
+        document.querySelectorAll('.priority-btn').forEach(function(b){ b.classList.remove('sel'); });
+        el.classList.add('sel');
+        document.getElementById('priorityInput').value = el.dataset.val;
+    }
+    function checkMobileRepeat(mid){
+        var box = document.getElementById('mobileRepeatBanner');
+        if(!box) return;
+        if(!mid){ box.style.display='none'; return; }
+        fetch('/faults/api/machine/' + mid + '/recent-faults').then(function(r){ return r.ok ? r.json() : null; }).then(function(d){
+            if(!d || !d.is_repeat){ box.style.display='none'; return; }
+            var items = d.recent.map(function(x){ return '#' + x.serial_no + ' (' + x.created_at + ') — ' + x.title; }).join('<br>');
+            box.innerHTML = '<strong>🔁 Herhaalde storing (&lt;' + d.window_days + ' dagen) op ' + d.machine_name + '</strong><br>' + items;
+            box.style.display = 'block';
+        }).catch(function(){ box.style.display='none'; });
+    }
+    document.addEventListener('DOMContentLoaded', function(){
+        var ms = document.getElementById('faultMachine');
+        if(ms && ms.value) checkMobileRepeat(ms.value);
+    });
     function showMsg(text, isError){
         var el = document.getElementById('formMsg');
         el.textContent = text;

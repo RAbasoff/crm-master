@@ -169,6 +169,13 @@ def ensure_perf():
                         ("fault_report", ("machine_id",), "CREATE INDEX IF NOT EXISTS ix_fault_report_machine ON fault_report (machine_id)"),
                         ("fault_report", ("priority",), "CREATE INDEX IF NOT EXISTS ix_fault_report_priority ON fault_report (priority)"),
                         ("fault_report", ("technician_id",), "CREATE INDEX IF NOT EXISTS ix_fault_report_tech ON fault_report (technician_id)"),
+                        ("fault_report", ("reason_id",), "CREATE INDEX IF NOT EXISTS ix_fault_report_reason ON fault_report (reason_id)"),
+                        ("fault_report", ("is_repeat",), "CREATE INDEX IF NOT EXISTS ix_fault_report_repeat ON fault_report (is_repeat)"),
+                        ("fault_report", ("is_deleted",), "CREATE INDEX IF NOT EXISTS ix_fault_report_del ON fault_report (is_deleted)"),
+                        ("technical_work_order", ("is_deleted",), "CREATE INDEX IF NOT EXISTS ix_two_del ON technical_work_order (is_deleted)"),
+                        ("warehouse_item", ("is_deleted",), "CREATE INDEX IF NOT EXISTS ix_whitem_del ON warehouse_item (is_deleted)"),
+                        ("fault_reason", ("code",), "CREATE UNIQUE INDEX IF NOT EXISTS ix_fault_reason_code ON fault_reason (code)"),
+                        ("fault_reason", ("category",), "CREATE INDEX IF NOT EXISTS ix_fault_reason_cat ON fault_reason (category)"),
                         ("fault_status_history", ("fault_id",), "CREATE INDEX IF NOT EXISTS ix_fsh_fault ON fault_status_history (fault_id)"),
                         ("fault_photo", ("fault_id",), "CREATE INDEX IF NOT EXISTS ix_fphoto_fault ON fault_photo (fault_id)"),
                         ("fault_video", ("fault_id",), "CREATE INDEX IF NOT EXISTS ix_fvideo_fault ON fault_video (fault_id)"),
@@ -247,6 +254,8 @@ def ensure_perf():
                         ("plan_shipment", ("order_line_id",), "CREATE INDEX IF NOT EXISTS ix_poline_ship ON plan_shipment (order_line_id)"),
                         ("purchase_request", ("created_at",), "CREATE INDEX IF NOT EXISTS ix_preq_created ON purchase_request (created_at)"),
                         ("purchase_request", ("requester_id",), "CREATE INDEX IF NOT EXISTS ix_preq_req ON purchase_request (requester_id)"),
+                        ("purchase_request", ("warehouse_item_id",), "CREATE INDEX IF NOT EXISTS ix_preq_whitem ON purchase_request (warehouse_item_id)"),
+                        ("purchase_request", ("source",), "CREATE INDEX IF NOT EXISTS ix_preq_src ON purchase_request (source)"),
                         ("record_lock", ("record_type", "record_id"), "CREATE INDEX IF NOT EXISTS ix_rlock_rec ON record_lock (record_type, record_id)"),
                     ]
                     for tname, req_cols, sql in index_specs:
@@ -2435,3 +2444,48 @@ def ensure_mechanic_schedules():
             pass
         print(f"ensure_mechanic_schedules error: {e}")
         return {'fixed': 0, 'details': details, 'errors': [str(e)]}
+
+
+DEFAULT_FAULT_REASONS = (
+    ('blades', 'Messen / snijmessen', 'Ножи / режущие кромки', 'wear', 10),
+    ('bearings', 'Lagers / lagering', 'Подшипники / опоры', 'mechanical', 20),
+    ('belt_chain', 'Riem / ketting / aandrijving', 'Ремень / цепь / привод', 'mechanical', 30),
+    ('sensor_elec', 'Sensor / elektrische storing', 'Датчик / электрика', 'electrical', 40),
+    ('motor_drive', 'Motor / frequentieregelaar', 'Двигатель / привод / частотник', 'electrical', 50),
+    ('pneumatics', 'Pneumatiek / luchtdruk / klep', 'Пневматика / воздух / клапаны', 'pneumatic', 60),
+    ('hygiene_water', 'Water / reiniging (hygiëne)', 'Вода / попадание влаги при мойке', 'hygiene', 70),
+    ('seals_leak', 'Afdichting / lekkage', 'Уплотнения / утечка', 'mechanical', 80),
+    ('temp_heat', 'Temperatuur / koeling / oven', 'Температура / нагрев / холод', 'mechanical', 90),
+    ('calibration', 'Afstelling / kalibratie', 'Настройка / калибровка', 'operator', 100),
+    ('operator', 'Bediening / verstopping product', 'Ошибка оператора / заклинивание продукта', 'operator', 110),
+    ('software', 'Besturing / PLC / software', 'Управление / PLC / ПО', 'electrical', 120),
+    ('wear_part', 'Slijtage onderdeel', 'Износ детали', 'wear', 130),
+    ('unknown', 'Onbekend / nog te onderzoeken', 'Не выяснено / требует диагностики', 'other', 140),
+)
+
+
+def ensure_fault_reasons():
+    """Идемпотентный посев базового справочника причин поломок."""
+    try:
+        from models import db, FaultReason
+    except Exception:
+        return 0
+    created = 0
+    try:
+        existing = {r[0] for r in db.session.query(FaultReason.code).all()}
+        for code, nl, ru, cat, order in DEFAULT_FAULT_REASONS:
+            if code not in existing:
+                db.session.add(FaultReason(code=code, name_nl=nl, name_ru=ru, category=cat, sort_order=order, is_active=True))
+                created += 1
+        if created:
+            db.session.commit()
+            try:
+                from utils import invalidate_fault_reason_cache
+                invalidate_fault_reason_cache()
+            except Exception:
+                pass
+            print(f"FAULT REASONS: seeded {created} default reasons")
+    except Exception as e:
+        db.session.rollback()
+        print(f"ensure_fault_reasons skip: {e}")
+    return created

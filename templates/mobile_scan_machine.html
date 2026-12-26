@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="theme-color" content="#c0392b">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
+    <title>Scan machine — Storing melden · ProMaster</title>
+    <style>
+        *{margin:0;padding:0;box-sizing:border-box}
+        body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#f0f2f5;color:#1a1a2e;min-height:100vh;-webkit-tap-highlight-color:transparent}
+        .header{background:linear-gradient(135deg,#e74c3c,#c0392b);color:white;padding:16px 20px;display:flex;align-items:center;gap:12px}
+        .header a{color:white;text-decoration:none;font-size:24px;line-height:1}
+        .header h1{font-size:18px;font-weight:700}
+        .wrap{padding:16px;max-width:480px;margin:0 auto}
+        .cam-box{background:#1a1a2e;border-radius:14px;overflow:hidden;margin-bottom:16px;padding:10px;color:#fff}
+        #qr-reader{width:100%;border-radius:10px;overflow:hidden;background:#000}
+        .card{background:white;border-radius:14px;padding:16px;box-shadow:0 2px 6px rgba(0,0,0,.06);margin-bottom:14px}
+        .lbl{display:block;font-size:12px;font-weight:700;color:#555;text-transform:uppercase;letter-spacing:.4px;margin-bottom:8px}
+        select,input{width:100%;padding:13px;border:2px solid #e0e0e0;border-radius:10px;font-size:15px;background:#fff;outline:none;-webkit-appearance:none}
+        select:focus,input:focus{border-color:#e74c3c}
+        .btn-red{width:100%;padding:15px;background:linear-gradient(135deg,#e74c3c,#c0392b);color:#fff;border:none;border-radius:12px;font-size:16px;font-weight:800;cursor:pointer;margin-top:10px;display:block;text-align:center;text-decoration:none}
+        .btn-blue{width:100%;padding:13px;background:#3498db;color:#fff;border:none;border-radius:10px;font-size:14px;font-weight:700;cursor:pointer}
+        .status{margin-top:10px;padding:10px 12px;border-radius:10px;font-size:13px;display:none}
+    </style>
+</head>
+<body>
+    <div class="header">
+        <a href="/mobile">←</a>
+        <h1>📷 Scan machine → Storing melden</h1>
+    </div>
+    <div class="wrap">
+        <div class="cam-box">
+            <div style="font-size:13px;font-weight:700;margin-bottom:8px;text-align:center">Richt je camera op de QR- of barcode-sticker van de machine</div>
+            <div id="qr-reader"></div>
+            <div id="scanMsg" class="status"></div>
+        </div>
+
+        <div class="card">
+            <label class="lbl">Of kies de machine direct uit de lijst:</label>
+            <select id="machineSel" onchange="onPick(this.value)">
+                <option value="">— Kies een machine ({{ machines|length }}) —</option>
+                {% for m in machines %}
+                <option value="{{ m.id }}">{{ m.name }}{% if m.installation_location %} · {{ m.installation_location }}{% endif %}</option>
+                {% endfor %}
+            </select>
+            <a id="goBtn" href="/mobile/fault" class="btn-red" style="display:none">⚠️ Storing melden voor deze machine →</a>
+        </div>
+
+        <div class="card">
+            <label class="lbl">Zoek op naam of serienummer:</label>
+            <input type="text" id="filterInp" placeholder="Bijv. CAVECO, Oktopus, ProSeal..." oninput="filterMachines(this.value)">
+            <div id="quickList" style="margin-top:10px;display:flex;flex-direction:column;gap:6px;max-height:280px;overflow:auto">
+                {% for m in machines %}
+                <a href="/mobile/fault?machine_id={{ m.id }}" data-name="{{ (m.name ~ ' ' ~ (m.serial_number or ''))|lower }}"
+                   style="padding:11px 12px;background:#f8f9fa;border-radius:10px;text-decoration:none;color:#1a1a2e;display:flex;justify-content:space-between;align-items:center;border-left:4px solid #e74c3c">
+                    <span style="font-weight:700;font-size:14px">{{ m.name }}</span>
+                    <span style="font-size:12px;color:#888">Storing melden →</span>
+                </a>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+    <script src="/static/js/html5-qrcode.min.js"></script>
+    <script>
+    function onPick(mid) {
+        var btn = document.getElementById('goBtn');
+        if (mid) {
+            btn.href = '/mobile/fault?machine_id=' + mid;
+            btn.style.display = 'block';
+        } else {
+            btn.style.display = 'none';
+        }
+    }
+    function filterMachines(q) {
+        q = (q || '').trim().toLowerCase();
+        document.querySelectorAll('#quickList a').forEach(function(a) {
+            a.style.display = (!q || a.dataset.name.includes(q)) ? 'flex' : 'none';
+        });
+    }
+    function showMsg(txt, ok) {
+        var el = document.getElementById('scanMsg');
+        el.textContent = txt;
+        el.style.display = 'block';
+        el.style.background = ok ? '#eafaf1' : '#fdecea';
+        el.style.color = ok ? '#1e8449' : '#c0392b';
+    }
+    var scanner = null;
+    function handleCode(code) {
+        code = (code || '').trim();
+        if (!code) return;
+        if (scanner) { try { scanner.stop(); } catch(e) {} }
+        // 1. JSON QR {type:'machine', id:N}
+        try {
+            var obj = JSON.parse(code);
+            if (obj && (obj.type === 'machine' || obj.type === 'opdracht') && obj.id) {
+                showMsg('✓ Machine gevonden! Openen...', true);
+                window.location.href = '/mobile/fault?machine_id=' + obj.id;
+                return;
+            }
+        } catch(e) {}
+        // 2. Barcode M00005
+        var mm = code.match(/^M0*(\d+)$/i);
+        if (mm) {
+            showMsg('✓ Machine gevonden! Openen...', true);
+            window.location.href = '/mobile/fault?machine_id=' + parseInt(mm[1], 10);
+            return;
+        }
+        // 3. Fallback search API
+        fetch('/api/machines/search?q=' + encodeURIComponent(code))
+            .then(function(r){ return r.ok ? r.json() : []; })
+            .then(function(list){
+                if (Array.isArray(list) && list.length > 0) {
+                    showMsg('✓ ' + list[0].name + ' gevonden!', true);
+                    window.location.href = '/mobile/fault?machine_id=' + list[0].id;
+                } else {
+                    showMsg('Machine niet gevonden voor code: ' + code, false);
+                    if (scanner) startCam();
+                }
+            }).catch(function(){ showMsg('Code: ' + code + ' — kies hieronder.', false); });
+    }
+    function startCam() {
+        try {
+            scanner = new Html5Qrcode('qr-reader', { verbose: false });
+            scanner.start(
+                { facingMode: 'environment' },
+                { fps: 10, qrbox: { width: 240, height: 150 } },
+                handleCode,
+                function() {}
+            ).catch(function(err){
+                showMsg('Camera niet beschikbaar (' + err + '). Kies de machine hieronder.', false);
+            });
+        } catch(e) {
+            showMsg('Camera niet beschikbaar. Kies de machine hieronder.', false);
+        }
+    }
+    document.addEventListener('DOMContentLoaded', startCam);
+    </script>
+</body>
+</html>

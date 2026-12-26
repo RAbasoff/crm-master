@@ -76,6 +76,27 @@
         </a>
     </div>
 
+    <!-- QUICK 1-TAP ACTION FOR FLOOR & TECHNICIANS -->
+    <div style="padding:12px 16px 0">
+        <a href="/mobile/scan-machine" style="display:flex;align-items:center;gap:12px;padding:14px 16px;border-radius:14px;background:linear-gradient(135deg,#e74c3c,#c0392b);color:#fff;text-decoration:none;box-shadow:0 4px 12px rgba(231,76,60,.28)">
+            <span style="font-size:28px">📷</span>
+            <div style="flex:1">
+                <div style="font-size:15px;font-weight:800">Scan machine → Storing melden</div>
+                <div style="font-size:11px;opacity:.9">Richt je camera op de QR-sticker van de machine</div>
+            </div>
+            <span style="font-size:18px;font-weight:800">→</span>
+        </a>
+        {% if current_user.has_role('admin', 'director', 'technician') %}
+        <a href="/mobile/maintenance" style="display:flex;align-items:center;gap:12px;padding:11px 16px;border-radius:12px;background:#1e8449;color:#fff;text-decoration:none;margin-top:8px;box-shadow:0 2px 8px rgba(30,132,73,.22)">
+            <span style="font-size:22px">🛠</span>
+            <div style="flex:1">
+                <div style="font-size:14px;font-weight:700">Mobiel Onderhoud (TO checklist + foto)</div>
+            </div>
+            <span style="font-size:16px;font-weight:800">→</span>
+        </a>
+        {% endif %}
+    </div>
+
     <!-- MY PLAN / TWO — первый блок для механика -->
     {% if my_twos %}
     <style>

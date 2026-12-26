@@ -1,3 +1,6 @@
+2.20.13.01 | 2026-12-26
+Machinebetrouwbaarheid (MTBF, gezondheidsscore, top-10, schade, TO/messen), storingsorzaken + herhaalde storingen (<14d), automatische magazijnafschrijving & bestelaanvragen, ochtendoverzicht 07:30, QR-storing melden via telefoon, Plan vs Werkelijk, iPhone push-gids, prullenbak, mobiel TO, maandrapport directie (PDF/Excel) en .ics-agenda-export.
+
 2.20.12.01 | 2026-12-26 00:40
 Volledige snelheidsoptimalisatie, WebRTC-bellen module verwijderd en fouten in alle modules opgelost (machines, onderhoud, planning, gas, magazijn, storingen, TWO, gebruikers, instellingen).
 

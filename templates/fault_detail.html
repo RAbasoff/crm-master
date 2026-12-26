@@ -67,6 +67,30 @@
     </div>
 </div>
 
+{% if fault.is_repeat %}
+<div style="background:#fdecea;border:2px solid #e74c3c;border-radius:12px;padding:12px 16px;margin-bottom:12px;color:#c0392b">
+    <strong>🔁 Herhaalde storing (&lt;14 dagen na vorige melding)</strong>
+    {% if fault.parent_fault %}
+    — Vorige storing: <a href="/faults/{{ fault.parent_fault.id }}" style="color:#c0392b;font-weight:800;text-decoration:underline">#{{ fault.parent_fault.serial_no or fault.parent_fault.id }} ({{ fault.parent_fault.created_at.strftime('%d-%m-%Y') if fault.parent_fault.created_at else '' }}) — {{ fault.parent_fault.title }}</a>
+    {% endif %}
+    {% if recent_machine_faults %}
+    <div style="margin-top:6px;font-size:12px">
+        Andere storingen aan deze machine in de afgelopen 14 dagen:
+        {% for rf in recent_machine_faults %}
+        <a href="/faults/{{ rf.id }}" style="display:inline-block;margin:2px 6px 0 0;padding:2px 8px;background:#fff;border-radius:6px;color:#c0392b;border:1px solid #f5b7b1;text-decoration:none">#{{ rf.serial_no or rf.id }} · {{ rf.created_at.strftime('%d-%m') }} · {{ rf.title[:40] }}</a>
+        {% endfor %}
+    </div>
+    {% endif %}
+</div>
+{% elif recent_machine_faults %}
+<div style="background:#fff8e6;border:1px solid #f5cba7;border-radius:10px;padding:10px 14px;margin-bottom:12px;font-size:13px;color:#935116">
+    ⚠️ <strong>Let op:</strong> deze machine had de afgelopen 14 dagen al {{ recent_machine_faults|length }} storing(en):
+    {% for rf in recent_machine_faults %}
+    <a href="/faults/{{ rf.id }}" style="color:#b9770e;font-weight:700;margin-left:4px">#{{ rf.serial_no or rf.id }} ({{ rf.created_at.strftime('%d-%m') }})</a>
+    {% endfor %}
+</div>
+{% endif %}
+
 {% if work_sessions %}
 <div class="card" style="margin-bottom:12px">
     <h2 style="margin:0 0 10px">⏱ {{ _('Work sessions') }}
@@ -279,6 +303,32 @@
                 {% if fault.contractor.phone %} · 📞 {{ fault.contractor.phone }}{% endif %}
             </p>
             {% endif %}
+            <div style="margin-top:10px;padding-top:10px;border-top:1px solid #eee">
+                <p style="margin-bottom:6px"><strong>📋 {{ _('Fault reason') }}:</strong>
+                    {% if fault.reason %}
+                    <span class="badge" style="background:#eaf2f8;color:#1f618d;font-weight:700">{{ fault.reason.name_nl }}</span>
+                    {% if fault.reason_note %} <span style="color:#555">— {{ fault.reason_note }}</span>{% endif %}
+                    {% else %}
+                    <span style="color:#999">{{ _('Not yet specified') }}</span>
+                    {% endif %}
+                </p>
+                {% if current_user.has_role('technician', 'admin', 'director') %}
+                <form method="POST" action="/faults/{{ fault.id }}/set-reason" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <select name="reason_id" style="padding:6px 10px;border:1px solid #ddd;border-radius:8px;font-size:13px;min-width:190px">
+                        <option value="">— {{ _('Select reason') }} —</option>
+                        {% for r in fault_reasons or [] %}
+                        <option value="{{ r.id }}" {% if fault.reason_id == r.id %}selected{% endif %}>{{ r.name_nl }}</option>
+                        {% endfor %}
+                    </select>
+                    <input type="text" name="reason_note" value="{{ fault.reason_note or '' }}" placeholder="{{ _('Short detail (optional)') }}" maxlength="200" style="padding:6px 10px;border:1px solid #ddd;border-radius:8px;font-size:13px;flex:1;min-width:150px">
+                    <label style="font-size:12px;display:inline-flex;align-items:center;gap:4px;cursor:pointer">
+                        <input type="checkbox" name="is_repeat" value="1" {% if fault.is_repeat %}checked{% endif %}> 🔁 {{ _('Repeat') }}
+                    </label>
+                    <button type="submit" class="btn btn-sm btn-primary">💾 {{ _('Save') }}</button>
+                </form>
+                {% endif %}
+            </div>
         </div>
         <div>
             <h2 style="display:flex;justify-content:space-between;align-items:center">
@@ -419,6 +469,44 @@
 </div>
 {% endif %}
 
+{% if current_user.has_role('admin', 'director', 'technician') %}
+<details class="card" style="margin-bottom:12px">
+    <summary style="cursor:pointer;font-weight:700;font-size:15px;color:#d35400">🛒 Onderdeel bestellen / aanvragen bij leverancier</summary>
+    <form method="POST" action="/faults/{{ fault.id }}/request-part" style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin-top:12px">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        {% if warehouse_items %}
+        <div style="flex:2;min-width:180px">
+            <label style="font-size:11px;font-weight:700;display:block">Uit magazijn (optioneel)</label>
+            <select name="warehouse_item_id" style="width:100%;padding:8px;border:1px solid #ddd;border-radius:8px">
+                <option value="">— Nieuw / niet in magazijn —</option>
+                {% for wi in warehouse_items %}
+                <option value="{{ wi.id }}">{{ wi.naam }} ({{ wi.hoeveelheid or 0 }} {{ wi.eenheid or 'st' }})</option>
+                {% endfor %}
+            </select>
+        </div>
+        {% endif %}
+        <div style="flex:2;min-width:170px">
+            <label style="font-size:11px;font-weight:700;display:block">Naam onderdeel *</label>
+            <input type="text" name="part_name" required placeholder="Bijv. Sensor / Mes / Riem" style="width:100%;padding:8px;border:1px solid #ddd;border-radius:8px">
+        </div>
+        <div style="width:80px">
+            <label style="font-size:11px;font-weight:700;display:block">Aantal</label>
+            <input type="number" name="quantity" value="1" min="0.1" step="0.1" style="width:100%;padding:8px;border:1px solid #ddd;border-radius:8px">
+        </div>
+        <div style="width:110px">
+            <label style="font-size:11px;font-weight:700;display:block">Urgentie</label>
+            <select name="urgency" style="width:100%;padding:8px;border:1px solid #ddd;border-radius:8px">
+                <option value="normal">Normaal</option>
+                <option value="high">Hoog</option>
+                <option value="critical">Kritiek</option>
+                <option value="low">Laag</option>
+            </select>
+        </div>
+        <button type="submit" class="btn btn-warning">🛒 Indienen</button>
+    </form>
+</details>
+{% endif %}
+
 <!-- CLOSE FAULT MODAL -->
 <div id="closeModal" style="display:none;position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.6);z-index:1000;justify-content:center;align-items:center">
     <div style="background:white;border-radius:16px;padding:28px;max-width:500px;width:92%">
@@ -450,6 +538,34 @@
                 <option value="pending">{{ _('Parts still pending') }}</option>
             </select>
         </div>
+
+        <div class="form-group">
+            <label style="font-weight:600">📋 {{ _('Fault reason') }}</label>
+            <select id="closeReason" style="width:100%;padding:8px 12px;border-radius:8px;border:1px solid #ddd;font-size:14px">
+                <option value="">— {{ _('Select reason') }} —</option>
+                {% for r in fault_reasons or [] %}
+                <option value="{{ r.id }}" {% if fault.reason_id == r.id %}selected{% endif %}>{{ r.name_nl }}</option>
+                {% endfor %}
+            </select>
+        </div>
+
+        {% if warehouse_items %}
+        <div class="form-group">
+            <label style="font-weight:600">📦 {{ _('Deduct spare parts from warehouse (optional)') }}</label>
+            <input type="hidden" id="closeWhPartsJson" value="[]">
+            <div style="display:flex;gap:6px;flex-wrap:wrap">
+                <select id="closePartSel" style="flex:1;padding:7px;border:1px solid #ddd;border-radius:8px;font-size:13px">
+                    <option value="">— Kies onderdeel —</option>
+                    {% for wi in warehouse_items %}
+                    <option value="{{ wi.id }}" data-name="{{ wi.naam }}" data-unit="{{ wi.eenheid or 'st' }}">{{ wi.naam }} ({{ wi.hoeveelheid or 0 }} {{ wi.eenheid or 'st' }})</option>
+                    {% endfor %}
+                </select>
+                <input type="number" id="closePartQty" value="1" min="0.1" step="0.1" style="width:70px;padding:7px;border:1px solid #ddd;border-radius:8px;font-size:13px">
+                <button type="button" class="btn btn-sm" style="background:#3498db;color:#fff" onclick="closeAddWhPart()">+</button>
+            </div>
+            <div id="closeWhPartsList" style="margin-top:6px;display:flex;flex-direction:column;gap:4px"></div>
+        </div>
+        {% endif %}
 
         <div class="form-group">
             <label style="font-weight:600">{{ _('Closing notes') }}</label>
@@ -602,6 +718,34 @@ function closeCloseModal() {
     document.getElementById('closeModal').style.display = 'none';
 }
 
+window._closeWhParts = [];
+function closeAddWhPart() {
+    var sel = document.getElementById('closePartSel');
+    var qtyEl = document.getElementById('closePartQty');
+    if (!sel || !sel.value) return;
+    var opt = sel.options[sel.selectedIndex];
+    var qty = parseFloat(qtyEl.value) || 0;
+    if (qty <= 0) return;
+    window._closeWhParts.push({
+        part_id: parseInt(sel.value),
+        quantity: qty,
+        name: opt.dataset.name || opt.text,
+        unit: opt.dataset.unit || 'st'
+    });
+    sel.value = ''; qtyEl.value = '1';
+    document.getElementById('closeWhPartsJson').value = JSON.stringify(window._closeWhParts);
+    document.getElementById('closeWhPartsList').innerHTML = window._closeWhParts.map(function(p, i){
+        return '<div style="display:flex;justify-content:space-between;align-items:center;background:#f0f7ff;padding:4px 8px;border-radius:6px;font-size:12px"><span><strong>' + p.name + '</strong> ×' + p.quantity + ' ' + p.unit + '</span><button type="button" onclick="closeRemoveWhPart(' + i + ')" style="background:none;border:none;color:#e74c3c;cursor:pointer">✕</button></div>';
+    }).join('');
+}
+function closeRemoveWhPart(i) {
+    window._closeWhParts.splice(i, 1);
+    document.getElementById('closeWhPartsJson').value = JSON.stringify(window._closeWhParts);
+    document.getElementById('closeWhPartsList').innerHTML = window._closeWhParts.map(function(p, idx){
+        return '<div style="display:flex;justify-content:space-between;align-items:center;background:#f0f7ff;padding:4px 8px;border-radius:6px;font-size:12px"><span><strong>' + p.name + '</strong> ×' + p.quantity + ' ' + p.unit + '</span><button type="button" onclick="closeRemoveWhPart(' + idx + ')" style="background:none;border:none;color:#e74c3c;cursor:pointer">✕</button></div>';
+    }).join('');
+}
+
 function submitClose() {
     const report = document.getElementById('closeReport').value;
     if (report === 'no') {
@@ -614,6 +758,8 @@ function submitClose() {
         body: JSON.stringify({
             has_report: report,
             has_parts: document.getElementById('closeParts').value,
+            reason_id: document.getElementById('closeReason') ? document.getElementById('closeReason').value : '',
+            parts_used: document.getElementById('closeWhPartsJson') ? document.getElementById('closeWhPartsJson').value : '[]',
             close_notes: document.getElementById('closeNotes').value
         })
     }).then(r => r.json()).then(d => {

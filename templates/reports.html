@@ -3,9 +3,15 @@
 {% block content %}
 <div class="page-header">
     <h1>{{ _('Reports') }}</h1>
-    {% if current_user.has_role('admin', 'director') %}
-    <a href="/reports/advanced" class="btn btn-primary">📊 {{ _('Advanced Reports') }}</a>
-    {% endif %}
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+        {% if current_user.has_role('admin', 'director') %}
+        <a href="/reports/monthly-director" class="btn btn-sm" style="background:#e74c3c;color:#fff;font-weight:700">📑 Maandrapport Directie (PDF + Excel)</a>
+        {% endif %}
+        <a href="/reliability" class="btn btn-sm" style="background:#3498db;color:#fff;font-weight:700">📊 Machinebetrouwbaarheid</a>
+        {% if current_user.has_role('admin', 'director') %}
+        <a href="/reports/advanced" class="btn btn-primary">📊 {{ _('Advanced Reports') }}</a>
+        {% endif %}
+    </div>
 </div>
 <div class="stats">
     <a href="/reports/period" class="stat-card" style="text-decoration:none;cursor:pointer">

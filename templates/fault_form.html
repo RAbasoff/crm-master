@@ -15,7 +15,8 @@
                         <option value="">{{ _('Select...') }}</option>
                         <optgroup label="🏭 {{ _('Machines') }}">
                             {% for m in machines %}
-                            <option value="m_{{ m.id }}" data-type="machine" data-serial="{{ m.serial_number or '' }}" data-name="{{ m.name }}" {% if request.args.get('machine')|int == m.id %}selected{% endif %}>{{ m.name }} ({{ m.machine_type or '?' }})</option>
+                            {% set is_sel = (preselected_machine_id and preselected_machine_id == m.id) or (request.args.get('machine')|int == m.id) %}
+                            <option value="m_{{ m.id }}" data-type="machine" data-mid="{{ m.id }}" data-serial="{{ m.serial_number or '' }}" data-name="{{ m.name }}" {% if is_sel %}selected{% endif %}>{{ m.name }} ({{ m.machine_type or '?' }})</option>
                             {% endfor %}
                         </optgroup>
                         <optgroup label="⚙️ {{ _('Other equipment') }}">
@@ -47,9 +48,21 @@
             <div id="faultScanner" style="width:100%;max-width:400px;margin:0 auto"></div>
             <div id="scanResult" style="margin-top:10px;padding:8px 12px;border-radius:8px;display:none;font-size:13px"></div>
         </div>
+        <!-- REPEAT FAULT WARNING (<14 DAYS) -->
+        <div id="repeatFaultBanner" style="display:none;margin:10px 0;padding:12px 16px;background:#fdecea;border:2px solid #e74c3c;border-radius:10px;color:#c0392b"></div>
+
         <div class="form-group"><label>{{ _('Title') }} *</label><input type="text" name="title" required placeholder="{{ _('Brief description of the fault') }}"></div>
         <div class="form-group"><label>{{ _('Description') }} *</label><textarea name="description" rows="5" required placeholder="{{ _('Detailed description of the fault, symptoms, when it occurs...') }}"></textarea></div>
         <div class="form-row">
+            <div class="form-group">
+                <label>{{ _('Fault reason') }} ({{ _('optional') }})</label>
+                <select name="reason_id">
+                    <option value="">— {{ _('Not yet known / classify later') }} —</option>
+                    {% for r in fault_reasons or [] %}
+                    <option value="{{ r.id }}">{{ r.name_nl }}</option>
+                    {% endfor %}
+                </select>
+            </div>
             <div class="form-group">
                 <label>{{ _('Reporter') }}</label>
                 {% if current_user.has_role('admin', 'technician') or (current_user.username == 'director') %}
@@ -241,16 +254,38 @@ function selectTarget(val) {
     }
 }
 
+function checkRecentFaults(machineId) {
+    const box = document.getElementById('repeatFaultBanner');
+    if (!box) return;
+    if (!machineId) { box.style.display = 'none'; return; }
+    fetch('/faults/api/machine/' + machineId + '/recent-faults')
+        .then(r => r.ok ? r.json() : null)
+        .then(d => {
+            if (!d || !d.is_repeat) { box.style.display = 'none'; return; }
+            let html = '<div style="font-weight:800;margin-bottom:4px">🔁 Herhaalde storing gedetecteerd (&lt;' + d.window_days + ' dagen) op ' + d.machine_name + '</div>';
+            html += '<div style="font-size:12px;margin-bottom:6px">Deze machine had onlangs al een storing:</div>';
+            html += d.recent.map(x => '<div style="font-size:12px;padding:3px 0">• <a href="' + x.url + '" target="_blank" style="color:#c0392b;font-weight:700;text-decoration:underline">#' + x.serial_no + '</a> (' + x.created_at + ', ' + x.days_ago + 'd geleden) — ' + x.title + (x.reason ? ' · <em>' + x.reason + '</em>' : '') + '</div>').join('');
+            box.innerHTML = html;
+            box.style.display = 'block';
+        }).catch(() => { box.style.display = 'none'; });
+}
+
 function onTargetChange(sel) {
     const opt = sel.options[sel.selectedIndex];
     document.getElementById('machineIdInput').value = '';
     document.getElementById('equipmentIdInput').value = '';
+    let mid = '';
     if (opt && opt.value) {
         const [type, id] = opt.value.split('_');
-        if (type === 'm') document.getElementById('machineIdInput').value = id;
+        if (type === 'm') { document.getElementById('machineIdInput').value = id; mid = id; }
         else if (type === 'e') document.getElementById('equipmentIdInput').value = id;
     }
+    checkRecentFaults(mid);
 }
+document.addEventListener('DOMContentLoaded', function() {
+    const sel = document.getElementById('targetSelect');
+    if (sel && sel.value) onTargetChange(sel);
+});
 
 function onReporterChange() {
     const sel = document.getElementById('reporterSelect');

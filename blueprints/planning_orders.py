@@ -17,7 +17,7 @@
 from datetime import date, datetime, timedelta
 
 from flask import (Blueprint, render_template, request, redirect, url_for,
-                   flash, jsonify)
+                   flash, jsonify, send_file)
 from flask_login import login_required, current_user
 from flask_babel import gettext as _
 
@@ -1266,3 +1266,325 @@ def help_page():
 
     return render_template('planning_help.html', body=body, lang=lang,
                            langs=langs, lang_label=label)
+
+
+# ───────────────────── PLAN VS WERKELIJK (PLANNEN VS FEIT) ─────────────────────
+
+def _compute_plan_vs_fact(date_from, date_to, machine_id=None):
+    """Собрать отчёт «Plan vs Werkelijk» за период: выпуск, брак, списания, загрузка станков, заказы LISA."""
+    from collections import defaultdict
+    from sqlalchemy.orm import joinedload as _jl
+
+    q = (PlanProduction.query
+         .options(_jl(PlanProduction.machine))
+         .filter(PlanProduction.prod_date >= date_from,
+                 PlanProduction.prod_date <= date_to,
+                 PlanProduction.status != 'cancelled'))
+    if machine_id:
+        q = q.filter(PlanProduction.machine_id == machine_id)
+    stages = q.order_by(PlanProduction.prod_date.desc(), PlanProduction.id.desc()).all()
+
+    tot_plan = 0.0
+    tot_actual = 0.0
+    tot_input = 0.0
+    tot_defect = 0.0
+    tot_writeoff = 0.0
+    tot_return = 0.0
+    tot_hours = 0.0
+    done_cnt = 0
+    planned_cnt = 0
+    overdue_cnt = 0
+    today = now_local().date()
+
+    by_machine = defaultdict(lambda: {
+        'name': '—', 'stages': 0, 'done': 0, 'plan_qty': 0.0, 'actual_qty': 0.0,
+        'defect_qty': 0.0, 'writeoff_qty': 0.0, 'hours': 0.0, 'unit': 'kg',
+    })
+    by_stage = defaultdict(lambda: {'count': 0, 'done': 0, 'plan_qty': 0.0, 'actual_qty': 0.0, 'defect_qty': 0.0})
+    by_day = defaultdict(lambda: {'plan_qty': 0.0, 'actual_qty': 0.0, 'defect_qty': 0.0, 'hours': 0.0})
+
+    for s in stages:
+        pq = float(s.qty or 0)
+        aq = float(s.output_qty) if s.output_qty is not None else (pq if s.status == 'done' else 0.0)
+        iq = float(s.input_qty or 0)
+        dq = float(s.defect_qty or 0)
+        wq = float(s.writeoff_qty or 0)
+        rq = float(s.return_qty or 0)
+        hr = float(s.hours or 0)
+
+        tot_plan += pq
+        tot_actual += aq
+        tot_input += iq
+        tot_defect += dq
+        tot_writeoff += wq
+        tot_return += rq
+        tot_hours += hr
+
+        if s.status == 'done':
+            done_cnt += 1
+        else:
+            planned_cnt += 1
+            if s.prod_date and s.prod_date < today:
+                overdue_cnt += 1
+
+        mkey = s.machine_id or 0
+        mname = s.machine.name if s.machine else (s.machine_name or 'Handmatig / Geen machine')
+        by_machine[mkey]['name'] = mname
+        by_machine[mkey]['stages'] += 1
+        if s.status == 'done':
+            by_machine[mkey]['done'] += 1
+        by_machine[mkey]['plan_qty'] += pq
+        by_machine[mkey]['actual_qty'] += aq
+        by_machine[mkey]['defect_qty'] += dq
+        by_machine[mkey]['writeoff_qty'] += wq
+        by_machine[mkey]['hours'] += hr
+        if s.unit:
+            by_machine[mkey]['unit'] = s.unit
+
+        sk = s.stage or 'process'
+        by_stage[sk]['count'] += 1
+        if s.status == 'done':
+            by_stage[sk]['done'] += 1
+        by_stage[sk]['plan_qty'] += pq
+        by_stage[sk]['actual_qty'] += aq
+        by_stage[sk]['defect_qty'] += dq
+
+        if s.prod_date:
+            dk = s.prod_date
+            by_day[dk]['plan_qty'] += pq
+            by_day[dk]['actual_qty'] += aq
+            by_day[dk]['defect_qty'] += dq
+            by_day[dk]['hours'] += hr
+
+    # Заказы клиентов (LISA / PlanOrder) за тот же период
+    order_lines = (PlanOrderLine.query
+                   .options(_jl(PlanOrderLine.order), _jl(PlanOrderLine.packagings))
+                   .filter(PlanOrderLine.ship_date >= date_from,
+                           PlanOrderLine.ship_date <= date_to)
+                   .order_by(PlanOrderLine.ship_date.asc()).all())
+    lisa_total = len(order_lines)
+    lisa_stock = sum(1 for l in order_lines if l.fulfilment == 'stock')
+    lisa_produce = sum(1 for l in order_lines if l.fulfilment == 'produce')
+    lisa_qty = sum(float(l.qty or 0) for l in order_lines)
+    lisa_orders_ids = {l.order_id for l in order_lines}
+    shipments_map = {}
+    if order_lines:
+        lids = [l.id for l in order_lines]
+        for sh in PlanShipment.query.filter(PlanShipment.order_line_id.in_(lids)).all():
+            shipments_map[sh.order_line_id] = shipments_map.get(sh.order_line_id, 0.0) + float(sh.qty or 0)
+    lisa_shipped = sum(shipments_map.values())
+    lisa_overdue = sum(1 for l in order_lines if l.ship_date and l.ship_date < today and float(shipments_map.get(l.id, 0)) < float(l.qty or 0))
+
+    # Загрузка станков (часы vs доступная мощность 16ч/день × рабочие дни)
+    workdays = max(1, sum(1 for i in range((date_to - date_from).days + 1)
+                         if (date_from + timedelta(days=i)).weekday() < 5))
+    avail_h_per_machine = float(workdays * 16.0)
+
+    machine_rows = []
+    for mid, d in by_machine.items():
+        pq = round(d['plan_qty'], 1)
+        aq = round(d['actual_qty'], 1)
+        dq = round(d['defect_qty'], 1)
+        wq = round(d['writeoff_qty'], 1)
+        diff_q = round(aq - pq, 1)
+        exec_pct = round((aq / pq) * 100.0, 1) if pq > 0 else (100.0 if aq > 0 else 0.0)
+        def_pct = round((dq / (aq + dq)) * 100.0, 1) if (aq + dq) > 0 else 0.0
+        load_pct = round((d['hours'] / avail_h_per_machine) * 100.0, 1) if (mid and avail_h_per_machine > 0) else None
+        machine_rows.append({
+            'machine_id': mid, 'name': d['name'], 'stages': d['stages'], 'done': d['done'],
+            'plan_qty': pq, 'actual_qty': aq, 'diff_qty': diff_q,
+            'defect_qty': dq, 'defect_pct': def_pct, 'writeoff_qty': wq,
+            'hours': round(d['hours'], 1), 'load_pct': load_pct, 'unit': d['unit'],
+            'exec_pct': exec_pct,
+        })
+    machine_rows.sort(key=lambda x: (-x['plan_qty'], -x['hours']))
+
+    stage_rows = []
+    for sk, d in by_stage.items():
+        stage_rows.append({
+            'stage': sk, 'label': STAGE_LABELS.get(sk, sk),
+            'count': d['count'], 'done': d['done'],
+            'plan_qty': round(d['plan_qty'], 1), 'actual_qty': round(d['actual_qty'], 1),
+            'defect_qty': round(d['defect_qty'], 1),
+        })
+
+    day_rows = [{'date': k, 'plan_qty': round(v['plan_qty'], 1), 'actual_qty': round(v['actual_qty'], 1),
+                 'defect_qty': round(v['defect_qty'], 1), 'hours': round(v['hours'], 1)}
+                for k, v in sorted(by_day.items(), reverse=True)]
+
+    exec_total_pct = round((tot_actual / tot_plan) * 100.0, 1) if tot_plan > 0 else 0.0
+    defect_total_pct = round((tot_defect / (tot_actual + tot_defect)) * 100.0, 1) if (tot_actual + tot_defect) > 0 else 0.0
+
+    return {
+        'date_from': date_from, 'date_to': date_to, 'machine_id': machine_id,
+        'stages': stages[:200], 'machine_rows': machine_rows, 'stage_rows': stage_rows, 'day_rows': day_rows[:31],
+        'workdays': workdays, 'avail_h_per_machine': avail_h_per_machine,
+        'totals': {
+            'stages_total': len(stages), 'done_cnt': done_cnt, 'planned_cnt': planned_cnt, 'overdue_cnt': overdue_cnt,
+            'plan_qty': round(tot_plan, 1), 'actual_qty': round(tot_actual, 1),
+            'diff_qty': round(tot_actual - tot_plan, 1), 'exec_pct': exec_total_pct,
+            'input_qty': round(tot_input, 1), 'defect_qty': round(tot_defect, 1),
+            'defect_pct': defect_total_pct, 'writeoff_qty': round(tot_writeoff, 1),
+            'return_qty': round(tot_return, 1), 'hours': round(tot_hours, 1),
+        },
+        'lisa': {
+            'orders_count': len(lisa_orders_ids), 'lines_count': lisa_total,
+            'stock_lines': lisa_stock, 'produce_lines': lisa_produce,
+            'total_qty': round(lisa_qty, 1), 'shipped_qty': round(lisa_shipped, 1),
+            'overdue_lines': lisa_overdue,
+        },
+    }
+
+
+@bp.route('/planning/plan-vs-fact')
+@login_required
+@role_required('admin', 'director', 'planner', 'technician')
+def plan_vs_fact():
+    """Отчёт «План vs Факт» для планировщика (выпуск, брак, списания, загрузка станков, заказы LISA)."""
+    today = now_local().date()
+    preset = (request.args.get('preset') or '30d').strip()
+    if request.args.get('date_from') and request.args.get('date_to'):
+        d_from = safe_date(request.args.get('date_from'))
+        d_to = safe_date(request.args.get('date_to'))
+        if hasattr(d_from, 'date'): d_from = d_from.date()
+        if hasattr(d_to, 'date'): d_to = d_to.date()
+    elif preset == '7d':
+        d_from, d_to = today - timedelta(days=7), today
+    elif preset == 'month':
+        d_from, d_to = today.replace(day=1), today
+    elif preset == '90d':
+        d_from, d_to = today - timedelta(days=90), today
+    else:
+        preset = '30d'
+        d_from, d_to = today - timedelta(days=30), today
+
+    machine_id = safe_int(request.args.get('machine_id')) or None
+    data = _compute_plan_vs_fact(d_from, d_to, machine_id=machine_id)
+    machines = Machine.query.order_by(Machine.name).all()
+    return render_template('plan_vs_fact.html', **data, machines=machines, preset=preset, today=today)
+
+
+@bp.route('/planning/plan-vs-fact/export.xlsx')
+@login_required
+@role_required('admin', 'director', 'planner', 'technician')
+def plan_vs_fact_xlsx():
+    import io
+    import openpyxl
+    from openpyxl.styles import Font, PatternFill
+
+    today = now_local().date()
+    _df = safe_date(request.args.get('date_from')) or (today - timedelta(days=30))
+    _dt = safe_date(request.args.get('date_to')) or today
+    d_from = _df.date() if hasattr(_df, 'date') else _df
+    d_to = _dt.date() if hasattr(_dt, 'date') else _dt
+    machine_id = safe_int(request.args.get('machine_id')) or None
+    data = _compute_plan_vs_fact(d_from, d_to, machine_id=machine_id)
+    tot = data['totals']
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = 'Plan vs Werkelijk'
+    ws.append([f'Plan vs Werkelijk ({d_from.strftime("%d-%m-%d")} t/m {d_to.strftime("%d-%m-%d")})'])
+    ws['A1'].font = Font(bold=True, size=13)
+    ws.append(['Gepland (kg)', tot['plan_qty'], 'Werkelijk (kg)', tot['actual_qty'], 'Uitvoering %', tot['exec_pct'],
+               'Branche (kg)', tot['defect_qty'], 'Branche %', tot['defect_pct'], 'Afgeschreven', tot['writeoff_qty'], 'Uren', tot['hours']])
+    ws.append([])
+    hdr = ['Machine', 'Taken', 'Afgerond', 'Plan (kg/st)', 'Werkelijk (kg/st)', 'Verschil', 'Uitvoering %', 'Branche', 'Branche %', 'Afgeschreven', 'Uren', 'Belasting %']
+    ws.append(hdr)
+    hdr_fill = PatternFill('solid', fgColor='1A1A2E')
+    hdr_font = Font(bold=True, color='FFFFFF')
+    for c in ws[4]:
+        c.fill = hdr_fill; c.font = hdr_font
+    for r in data['machine_rows']:
+        ws.append([r['name'], r['stages'], r['done'], r['plan_qty'], r['actual_qty'], r['diff_qty'],
+                   r['exec_pct'], r['defect_qty'], r['defect_pct'], r['writeoff_qty'], r['hours'],
+                   r['load_pct'] if r['load_pct'] is not None else '—'])
+    for col in ws.columns:
+        ws.column_dimensions[col[0].column_letter].width = min(36, max(11, max(len(str(c.value or '')) for c in col) + 3))
+
+    ws2 = wb.create_sheet('Dagtotaal')
+    ws2.append(['Datum', 'Plan (kg)', 'Werkelijk (kg)', 'Branche (kg)', 'Machine-uren'])
+    for c in ws2[1]:
+        c.fill = hdr_fill; c.font = hdr_font
+    for r in data['day_rows']:
+        ws2.append([r['date'].strftime('%d-%m-%Y'), r['plan_qty'], r['actual_qty'], r['defect_qty'], r['hours']])
+    for col in ws2.columns:
+        ws2.column_dimensions[col[0].column_letter].width = 16
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    fname = f'plan_vs_werkelijk_{d_from.strftime("%Y%m%d")}_{d_to.strftime("%Y%m%d")}.xlsx'
+    return send_file(buf, mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                     as_attachment=True, download_name=fname)
+
+
+@bp.route('/planning/plan-vs-fact/export.pdf')
+@login_required
+@role_required('admin', 'director', 'planner', 'technician')
+def plan_vs_fact_pdf():
+    import io
+    from utils import ensure_fpdf, find_pdf_font
+    today = now_local().date()
+    _df = safe_date(request.args.get('date_from')) or (today - timedelta(days=30))
+    _dt = safe_date(request.args.get('date_to')) or today
+    d_from = _df.date() if hasattr(_df, 'date') else _df
+    d_to = _dt.date() if hasattr(_dt, 'date') else _dt
+    machine_id = safe_int(request.args.get('machine_id')) or None
+    data = _compute_plan_vs_fact(d_from, d_to, machine_id=machine_id)
+    tot = data['totals']
+    lisa = data['lisa']
+
+    FPDF = ensure_fpdf().FPDF
+    font_path = find_pdf_font()
+    uni = bool(font_path)
+    def t(s):
+        s = '' if s is None else str(s).replace('—', '-').replace('–', '-')
+        return s if uni else s.encode('latin-1', 'replace').decode('latin-1')
+
+    pdf = FPDF(orientation='L', unit='mm', format='A4')
+    pdf.set_auto_page_break(auto=True, margin=12)
+    fn = 'AppFont' if uni else 'Helvetica'
+    if uni:
+        try:
+            pdf.add_font('AppFont', '', font_path)
+            pdf.add_font('AppFont', 'B', font_path)
+        except Exception:
+            uni = False; fn = 'Helvetica'
+    pdf.add_page()
+    pdf.set_font(fn, 'B', 15)
+    pdf.cell(0, 8, t(f'PLAN VS WERKELIJK - Productierapport ({d_from.strftime("%d-%m-%Y")} t/m {d_to.strftime("%d-%m-%Y")})'), new_x='LMARGIN', new_y='NEXT')
+    pdf.set_font(fn, '', 9)
+    pdf.cell(0, 5, t(
+        f"Plan: {tot['plan_qty']} kg | Werkelijk: {tot['actual_qty']} kg ({tot['exec_pct']}%) | "
+        f"Branche: {tot['defect_qty']} kg ({tot['defect_pct']}%) | Afgeschreven: {tot['writeoff_qty']} kg | "
+        f"Machine-uren: {tot['hours']}u | LISA orders: {lisa['orders_count']} ({lisa['lines_count']} regels)"
+    ), new_x='LMARGIN', new_y='NEXT')
+    pdf.ln(3)
+
+    cols = [('Machine', 54), ('Taken', 16), ('Gereed', 18), ('Plan', 22), ('Werkelijk', 24),
+            ('Verschil', 22), ('Uitv.%', 18), ('Branche', 20), ('Br.%', 16), ('Afgeschr.', 22), ('Uren', 20), ('Belast.%', 22)]
+    pdf.set_font(fn, 'B', 8)
+    pdf.set_fill_color(26, 26, 46); pdf.set_text_color(255)
+    for title, w in cols:
+        pdf.cell(w, 7, t(title), border=1, fill=True)
+    pdf.ln()
+    pdf.set_text_color(30); pdf.set_font(fn, '', 8)
+    for r in data['machine_rows'][:35]:
+        pdf.cell(54, 6, t(r['name'][:28]), border=1)
+        pdf.cell(16, 6, t(r['stages']), border=1)
+        pdf.cell(18, 6, t(r['done']), border=1)
+        pdf.cell(22, 6, t(r['plan_qty']), border=1)
+        pdf.cell(24, 6, t(r['actual_qty']), border=1)
+        pdf.cell(22, 6, t(r['diff_qty']), border=1)
+        pdf.cell(18, 6, t(f"{r['exec_pct']}%"), border=1)
+        pdf.cell(20, 6, t(r['defect_qty']), border=1)
+        pdf.cell(16, 6, t(f"{r['defect_pct']}%"), border=1)
+        pdf.cell(22, 6, t(r['writeoff_qty']), border=1)
+        pdf.cell(20, 6, t(f"{r['hours']}u"), border=1)
+        pdf.cell(22, 6, t(f"{r['load_pct']}%" if r['load_pct'] is not None else '-'), border=1)
+        pdf.ln()
+
+    raw = bytes(pdf.output())
+    fname = f'plan_vs_werkelijk_{d_from.strftime("%Y%m%d")}_{d_to.strftime("%Y%m%d")}.pdf'
+    return send_file(io.BytesIO(raw), mimetype='application/pdf', download_name=fname)

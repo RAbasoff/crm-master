@@ -598,3 +598,396 @@ def report_worker(worker_id):
     if gereed: avg = sum((o.gereed - o.gestart).total_seconds()/3600 for o in gereed) / len(gereed)
     return render_template('report_worker.html', worker=w, orders=orders, date_from=df, date_to=dt,
                          total_revenue=omzet, completed=voltooid, avg_time=round(avg,1))
+
+
+# ───────────────────── MAANDRAPPORT DIRECTIE (1-KLIK PDF + EXCEL) ─────────────────────
+
+def _compute_monthly_director(year, month):
+    """Собрать помесячный сводный отчёт для директоров: часы механиков, ущерб €, простои, запчасти, причины."""
+    from collections import defaultdict
+    from sqlalchemy.orm import joinedload, selectinload
+    from models import (Machine, TechnicalWorkOrder, FaultWorkSession, MaintenanceRecord,
+                        MaintenancePlan, WorkReport, VoorraadItem, AppSetting, PlanProduction)
+    from utils import safe_float, not_deleted
+    from blueprints.damage import _downtime_working_hours, get_setting
+
+    first_day = datetime(year, month, 1)
+    d_from = first_day
+    d_to = datetime(year + (1 if month == 12 else 0), 1 if month == 12 else month + 1, 1)
+    today = now_local()
+
+    labor_rate = safe_float(get_setting('mechanic_hourly_rate', '45')) or 45.0
+
+    faults = (FaultReport.query
+              .options(joinedload(FaultReport.machine),
+                       joinedload(FaultReport.reason),
+                       selectinload(FaultReport.work_sessions),
+                       selectinload(FaultReport.work_orders))
+              .filter(not_deleted(FaultReport),
+                      FaultReport.created_at >= d_from,
+                      FaultReport.created_at < d_to)
+              .order_by(FaultReport.created_at.asc()).all())
+
+    umap = {u.id: u for u in User.query.all()}
+
+    tot_faults = len(faults)
+    closed_faults = sum(1 for f in faults if f.status in ('closed', 'resolved'))
+    crit_faults = sum(1 for f in faults if f.priority == 'critical')
+    repeat_faults = sum(1 for f in faults if f.is_repeat)
+
+    tot_downtime_h = 0.0
+    tot_downtime_cost = 0.0
+    tot_labor_h = 0.0
+    tot_labor_cost = 0.0
+    tot_parts_fault_cost = 0.0
+
+    by_machine = defaultdict(lambda: {
+        'name': '—', 'faults': 0, 'repeat': 0, 'downtime_h': 0.0,
+        'downtime_cost': 0.0, 'labor_h': 0.0, 'parts_cost': 0.0, 'total_cost': 0.0,
+    })
+    by_mechanic = defaultdict(lambda: {'name': '—', 'hours': 0.0, 'rate': labor_rate, 'cost': 0.0, 'reports': 0})
+    by_reason = defaultdict(lambda: {'name': 'Onbekend', 'count': 0, 'repeat': 0, 'downtime_h': 0.0, 'machines': set()})
+
+    for f in faults:
+        st = f.created_at
+        en = f.resolved_at or (today if f.status != 'rejected' else (f.accepted_at or st))
+        dh = _downtime_working_hours(st, en)
+        rate = safe_float(f.machine.loss_per_hour) if f.machine else 0.0
+        dc = dh * (rate or 0.0)
+        pc = safe_float(f.parts_cost) or 0.0
+
+        s_min = sum((s.duration_minutes or 0) for s in (f.work_sessions or []))
+        t_h = sum((t.time_spent_hours or 0) for t in (f.work_orders or []))
+        lh = s_min / 60.0 + t_h
+        lc = lh * labor_rate
+
+        tot_downtime_h += dh
+        tot_downtime_cost += dc
+        tot_labor_h += lh
+        tot_labor_cost += lc
+        tot_parts_fault_cost += pc
+
+        mkey = f.machine_id or 0
+        by_machine[mkey]['name'] = f.machine.name if f.machine else (f.equipment.name if f.equipment else 'Overig')
+        by_machine[mkey]['faults'] += 1
+        if f.is_repeat:
+            by_machine[mkey]['repeat'] += 1
+        by_machine[mkey]['downtime_h'] += dh
+        by_machine[mkey]['downtime_cost'] += dc
+        by_machine[mkey]['labor_h'] += lh
+        by_machine[mkey]['parts_cost'] += pc
+        by_machine[mkey]['total_cost'] += dc + lc + pc
+
+        rk = f.reason_id or 0
+        by_reason[rk]['name'] = f.reason.name_nl if f.reason else 'Niet ingevuld / Onbekend'
+        by_reason[rk]['count'] += 1
+        if f.is_repeat:
+            by_reason[rk]['repeat'] += 1
+        by_reason[rk]['downtime_h'] += dh
+        if f.machine_id:
+            by_reason[rk]['machines'].add(f.machine_id)
+
+    # Часы механиков: FaultWorkSession + WorkReport + TimeEntry
+    sessions = FaultWorkSession.query.options(joinedload(FaultWorkSession.user)).filter(
+        FaultWorkSession.started_at >= d_from, FaultWorkSession.started_at < d_to
+    ).all()
+    for s in sessions:
+        uid = s.user_id
+        hrs = float(s.duration_minutes or 0) / 60.0
+        u = s.user or umap.get(uid)
+        nm = (u.display_name or u.username) if u else f'User #{uid}'
+        r = safe_float(getattr(u, 'hourly_rate', None)) or labor_rate
+        by_mechanic[uid]['name'] = nm
+        by_mechanic[uid]['rate'] = r
+        by_mechanic[uid]['hours'] += hrs
+        by_mechanic[uid]['cost'] += hrs * r
+
+    wrs = WorkReport.query.options(joinedload(WorkReport.technician)).filter(
+        WorkReport.created_at >= d_from, WorkReport.created_at < d_to
+    ).all()
+    for wr in wrs:
+        uid = wr.technician_id
+        hrs = float(wr.time_spent_hours or 0)
+        u = wr.technician or umap.get(uid)
+        nm = (u.display_name or u.username) if u else f'User #{uid}'
+        r = safe_float(getattr(u, 'hourly_rate', None)) or labor_rate
+        by_mechanic[uid]['name'] = nm
+        by_mechanic[uid]['rate'] = r
+        by_mechanic[uid]['hours'] += hrs
+        by_mechanic[uid]['cost'] += hrs * r
+        by_mechanic[uid]['reports'] += 1
+
+    # Также TimeEntry (фактическая урэнрегистрация за месяц, если нет сессий)
+    try:
+        from models import TimeEntry
+        te_rows = TimeEntry.query.options(joinedload(TimeEntry.user)).filter(
+            TimeEntry.date >= first_day.date(), TimeEntry.date < d_to.date()
+        ).all()
+        for te in te_rows:
+            uid = te.user_id
+            u = te.user or umap.get(uid)
+            nm = (u.display_name or u.username) if u else f'User #{uid}'
+            if by_mechanic[uid]['name'] == '—':
+                by_mechanic[uid]['name'] = nm
+    except Exception:
+        pass
+
+    # Списанные запчасти со склада (VoorraadMutatie type='uitgaand')
+    muts = (VoorraadMutatie.query
+            .options(joinedload(VoorraadMutatie.item))
+            .filter(VoorraadMutatie.type == 'uitgaand',
+                    VoorraadMutatie.aangemaakt >= d_from,
+                    VoorraadMutatie.aangemaakt < d_to)
+            .order_by(VoorraadMutatie.aangemaakt.desc()).limit(300).all())
+    parts_by_item = defaultdict(lambda: {'name': '—', 'unit': 'st', 'qty': 0.0, 'unit_price': 0.0, 'total_eur': 0.0, 'moves': 0})
+    tot_wh_parts_eur = 0.0
+    for mu in muts:
+        it = mu.item
+        nm = it.naam if it else f'Item #{mu.item_id}'
+        un = (it.eenheid or 'st') if it else 'st'
+        pr = safe_float(it.prijs) if it else 0.0
+        qty = float(mu.hoeveelheid or 0)
+        cost = qty * (pr or 0.0)
+        parts_by_item[mu.item_id]['name'] = nm
+        parts_by_item[mu.item_id]['unit'] = un
+        parts_by_item[mu.item_id]['qty'] += qty
+        parts_by_item[mu.item_id]['unit_price'] = pr or 0.0
+        parts_by_item[mu.item_id]['total_eur'] += cost
+        parts_by_item[mu.item_id]['moves'] += 1
+        tot_wh_parts_eur += cost
+
+    # TWO и ТО за месяц
+    two_total = TechnicalWorkOrder.query.filter(not_deleted(TechnicalWorkOrder), TechnicalWorkOrder.created_at >= d_from, TechnicalWorkOrder.created_at < d_to).count()
+    two_done = TechnicalWorkOrder.query.filter(not_deleted(TechnicalWorkOrder), TechnicalWorkOrder.status == 'completed', TechnicalWorkOrder.completed_at >= d_from, TechnicalWorkOrder.completed_at < d_to).count()
+    to_done = MaintenancePlan.query.filter(MaintenancePlan.status == 'done', MaintenancePlan.actual_end >= first_day.date(), MaintenancePlan.actual_end < d_to.date()).count()
+    to_recs = MaintenanceRecord.query.filter(MaintenanceRecord.date_performed >= d_from, MaintenanceRecord.date_performed < d_to).count()
+
+    machine_rows = sorted(
+        [{**v, 'downtime_h': round(v['downtime_h'], 1), 'downtime_cost': round(v['downtime_cost'], 2),
+          'labor_h': round(v['labor_h'], 1), 'parts_cost': round(v['parts_cost'], 2), 'total_cost': round(v['total_cost'], 2)}
+         for v in by_machine.values()],
+        key=lambda x: (-x['total_cost'], -x['faults'])
+    )
+    mechanic_rows = sorted(
+        [{**v, 'hours': round(v['hours'], 2), 'cost': round(v['cost'], 2), 'rate': round(v['rate'], 2)}
+         for v in by_mechanic.values()],
+        key=lambda x: (-x['hours'], -x['reports'])
+    )
+    parts_rows = sorted(
+        [{**v, 'qty': round(v['qty'], 2), 'unit_price': round(v['unit_price'], 2), 'total_eur': round(v['total_eur'], 2)}
+         for v in parts_by_item.values()],
+        key=lambda x: (-x['total_eur'], -x['qty'])
+    )
+    reason_rows = sorted(
+        [{'name': v['name'], 'count': v['count'], 'repeat': v['repeat'], 'downtime_h': round(v['downtime_h'], 1), 'machines_count': len(v['machines'])}
+         for v in by_reason.values()],
+        key=lambda x: -x['count']
+    )
+
+    return {
+        'year': year, 'month': month, 'month_label': first_day.strftime('%m-%Y'),
+        'kpis': {
+            'faults_total': tot_faults, 'faults_closed': closed_faults,
+            'faults_crit': crit_faults, 'faults_repeat': repeat_faults,
+            'downtime_h': round(tot_downtime_h, 1),
+            'downtime_cost': round(tot_downtime_cost, 2),
+            'labor_h': round(tot_labor_h, 1),
+            'labor_cost': round(tot_labor_cost, 2),
+            'parts_fault_cost': round(tot_parts_fault_cost, 2),
+            'wh_parts_eur': round(tot_wh_parts_eur, 2),
+            'total_damage_eur': round(tot_downtime_cost + tot_labor_cost + tot_parts_fault_cost, 2),
+            'two_total': two_total, 'two_done': two_done,
+            'to_done': to_done + to_recs,
+            'labor_rate': labor_rate,
+        },
+        'machine_rows': machine_rows,
+        'mechanic_rows': mechanic_rows,
+        'parts_rows': parts_rows,
+        'reason_rows': reason_rows,
+    }
+
+
+@bp.route('/reports/monthly-director')
+@login_required
+@role_required('admin', 'director')
+def monthly_director_report():
+    today = now_local()
+    year = safe_int(request.args.get('year'), today.year) or today.year
+    month = safe_int(request.args.get('month'), today.month) or today.month
+    if month < 1 or month > 12:
+        month = today.month
+    data = _compute_monthly_director(year, month)
+    return render_template('monthly_director_report.html', **data, today=today)
+
+
+@bp.route('/reports/monthly-director/export.xlsx')
+@login_required
+@role_required('admin', 'director')
+def monthly_director_xlsx():
+    import openpyxl
+    from openpyxl.styles import Font, PatternFill
+
+    today = now_local()
+    year = safe_int(request.args.get('year'), today.year) or today.year
+    month = safe_int(request.args.get('month'), today.month) or today.month
+    if month < 1 or month > 12:
+        month = today.month
+    data = _compute_monthly_director(year, month)
+    k = data['kpis']
+
+    wb = openpyxl.Workbook()
+    hdr_fill = PatternFill('solid', fgColor='1A1A2E')
+    hdr_font = Font(bold=True, color='FFFFFF')
+
+    ws = wb.active
+    ws.title = 'Samenvatting'
+    ws.append([f'Maandrapport Directie — ProMaster ({data["month_label"]})'])
+    ws['A1'].font = Font(bold=True, size=14)
+    for label, val in [
+        ('Storingen totaal', k['faults_total']), ('Afgerond / gesloten', k['faults_closed']),
+        ('Kritieke storingen', k['faults_crit']), ('Herhaalde storingen (<14d)', k['faults_repeat']),
+        ('Stilstand (uren)', k['downtime_h']), ('Kosten stilstand (EUR)', k['downtime_cost']),
+        ('Arbeidsuren monteurs', k['labor_h']), ('Arbeidskosten monteurs (EUR)', k['labor_cost']),
+        ('Onderdelen bij storingen (EUR)', k['parts_fault_cost']),
+        ('Magazijnverbruik onderdelen (EUR)', k['wh_parts_eur']),
+        ('Totale economische schade (EUR)', k['total_damage_eur']),
+        ('TWO totaal / afgerond', f"{k['two_total']} / {k['two_done']}"),
+        ('Onderhoud (TO) uitgevoerd', k['to_done']),
+    ]:
+        ws.append([label, val])
+    ws.column_dimensions['A'].width = 36
+    ws.column_dimensions['B'].width = 20
+
+    ws_m = wb.create_sheet('Machines & Schade')
+    ws_m.append(['Machine', 'Storingen', 'Herhaald (<14d)', 'Stilstand (u)', 'Stilstand EUR', 'Arbeid (u)', 'Onderdelen EUR', 'Totaal schade EUR'])
+    for c in ws_m[1]: c.fill = hdr_fill; c.font = hdr_font
+    for r in data['machine_rows']:
+        ws_m.append([r['name'], r['faults'], r['repeat'], r['downtime_h'], r['downtime_cost'], r['labor_h'], r['parts_cost'], r['total_cost']])
+    for col in ws_m.columns: ws_m.column_dimensions[col[0].column_letter].width = 18
+
+    ws_u = wb.create_sheet('Uren Monteurs')
+    ws_u.append(['Monteur', 'Rapporten', 'Uren', 'Tarief EUR/u', 'Kosten EUR'])
+    for c in ws_u[1]: c.fill = hdr_fill; c.font = hdr_font
+    for r in data['mechanic_rows']:
+        ws_u.append([r['name'], r['reports'], r['hours'], r['rate'], r['cost']])
+    for col in ws_u.columns: ws_u.column_dimensions[col[0].column_letter].width = 20
+
+    ws_p = wb.create_sheet('Verbruikte Onderdelen')
+    ws_p.append(['Onderdeel', 'Aantal', 'Eenheid', 'Stukprijs EUR', 'Totaal EUR', 'Mutaties'])
+    for c in ws_p[1]: c.fill = hdr_fill; c.font = hdr_font
+    for r in data['parts_rows']:
+        ws_p.append([r['name'], r['qty'], r['unit'], r['unit_price'], r['total_eur'], r['moves']])
+    for col in ws_p.columns: ws_p.column_dimensions[col[0].column_letter].width = 22
+
+    ws_r = wb.create_sheet('Storingsoorzaken')
+    ws_r.append(['Oorzaak', 'Aantal', 'Herhaald', 'Stilstand (u)', 'Machines'])
+    for c in ws_r[1]: c.fill = hdr_fill; c.font = hdr_font
+    for r in data['reason_rows']:
+        ws_r.append([r['name'], r['count'], r['repeat'], r['downtime_h'], r['machines_count']])
+    for col in ws_r.columns: ws_r.column_dimensions[col[0].column_letter].width = 26
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    fname = f'maandrapport_directie_{year}_{month:02d}.xlsx'
+    return send_file(buf, mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                     as_attachment=True, download_name=fname)
+
+
+@bp.route('/reports/monthly-director/export.pdf')
+@login_required
+@role_required('admin', 'director')
+def monthly_director_pdf():
+    from utils import ensure_fpdf, find_pdf_font
+    today = now_local()
+    year = safe_int(request.args.get('year'), today.year) or today.year
+    month = safe_int(request.args.get('month'), today.month) or today.month
+    if month < 1 or month > 12:
+        month = today.month
+    data = _compute_monthly_director(year, month)
+    k = data['kpis']
+
+    FPDF = ensure_fpdf().FPDF
+    font_path = find_pdf_font()
+    uni = bool(font_path)
+    def t(s):
+        s = '' if s is None else str(s).replace('—', '-').replace('–', '-')
+        return s if uni else s.encode('latin-1', 'replace').decode('latin-1')
+
+    pdf = FPDF(orientation='P', unit='mm', format='A4')
+    pdf.set_auto_page_break(auto=True, margin=14)
+    fn = 'AppFont' if uni else 'Helvetica'
+    if uni:
+        try:
+            pdf.add_font('AppFont', '', font_path)
+            pdf.add_font('AppFont', 'B', font_path)
+        except Exception:
+            uni = False; fn = 'Helvetica'
+    pdf.add_page()
+    pdf.set_font(fn, 'B', 15)
+    pdf.cell(0, 9, t(f'MAANDRAPPORT DIRECTIE - ProMaster ({data["month_label"]})'), new_x='LMARGIN', new_y='NEXT')
+    pdf.set_font(fn, '', 9)
+    pdf.cell(0, 5, t(f'Gegenereerd op: {today.strftime("%d-%m-%Y %H:%M")}'), new_x='LMARGIN', new_y='NEXT')
+    pdf.ln(3)
+
+    # 1. KPI Samenvatting
+    pdf.set_font(fn, 'B', 11)
+    pdf.cell(0, 7, t('1. KERNCIJFERS'), new_x='LMARGIN', new_y='NEXT')
+    pdf.set_font(fn, '', 9)
+    pdf.cell(95, 6, t(f"Storingen totaal: {k['faults_total']} (afgerond: {k['faults_closed']})"), border=1)
+    pdf.cell(95, 6, t(f"Kritiek: {k['faults_crit']} | Herhaald (<14d): {k['faults_repeat']}"), border=1); pdf.ln()
+    pdf.cell(95, 6, t(f"Stilstand: {k['downtime_h']}u (EUR {k['downtime_cost']:.2f})"), border=1)
+    pdf.cell(95, 6, t(f"Arbeid monteurs: {k['labor_h']}u (EUR {k['labor_cost']:.2f})"), border=1); pdf.ln()
+    pdf.cell(95, 6, t(f"Onderdelen storingen: EUR {k['parts_fault_cost']:.2f}"), border=1)
+    pdf.cell(95, 6, t(f"Magazijnverbruik: EUR {k['wh_parts_eur']:.2f}"), border=1); pdf.ln()
+    pdf.set_font(fn, 'B', 10)
+    pdf.cell(190, 7, t(f"TOTALE ECONOMISCHE SCHADE: EUR {k['total_damage_eur']:.2f}   |   TWO: {k['two_done']}/{k['two_total']}   |   TO uitgevoerd: {k['to_done']}"), border=1, fill=False); pdf.ln()
+    pdf.ln(4)
+
+    # 2. Machines & Schade
+    pdf.set_font(fn, 'B', 11)
+    pdf.cell(0, 7, t('2. STILOOPSTAND & SCHADE PER MACHINE'), new_x='LMARGIN', new_y='NEXT')
+    pdf.set_font(fn, 'B', 8); pdf.set_fill_color(26, 26, 46); pdf.set_text_color(255)
+    for title, w in [('Machine', 62), ('Stor.', 18), ('Herh.', 18), ('Stilstand', 28), ('Arbeid u', 26), ('Schade EUR', 38)]:
+        pdf.cell(w, 6, t(title), border=1, fill=True)
+    pdf.ln(); pdf.set_text_color(30); pdf.set_font(fn, '', 8)
+    for r in data['machine_rows'][:15]:
+        pdf.cell(62, 6, t(r['name'][:30]), border=1)
+        pdf.cell(18, 6, t(r['faults']), border=1)
+        pdf.cell(18, 6, t(r['repeat']), border=1)
+        pdf.cell(28, 6, t(f"{r['downtime_h']}u"), border=1)
+        pdf.cell(26, 6, t(f"{r['labor_h']}u"), border=1)
+        pdf.cell(38, 6, t(f"EUR {r['total_cost']:.2f}"), border=1); pdf.ln()
+    pdf.ln(4)
+
+    # 3. Uren Monteurs
+    pdf.set_font(fn, 'B', 11)
+    pdf.cell(0, 7, t('3. UREN MONTEURS'), new_x='LMARGIN', new_y='NEXT')
+    pdf.set_font(fn, 'B', 8); pdf.set_fill_color(26, 26, 46); pdf.set_text_color(255)
+    for title, w in [('Monteur', 75), ('Rapporten', 30), ('Uren', 35), ('Kosten EUR', 50)]:
+        pdf.cell(w, 6, t(title), border=1, fill=True)
+    pdf.ln(); pdf.set_text_color(30); pdf.set_font(fn, '', 8)
+    for r in data['mechanic_rows'][:15]:
+        pdf.cell(75, 6, t(r['name'][:32]), border=1)
+        pdf.cell(30, 6, t(r['reports']), border=1)
+        pdf.cell(35, 6, t(f"{r['hours']}u"), border=1)
+        pdf.cell(50, 6, t(f"EUR {r['cost']:.2f}"), border=1); pdf.ln()
+    pdf.ln(4)
+
+    # 4. Verbruikte onderdelen (top 12)
+    if data['parts_rows']:
+        pdf.set_font(fn, 'B', 11)
+        pdf.cell(0, 7, t('4. VERBRUIKTE ONDERDELEN (TOP 12)'), new_x='LMARGIN', new_y='NEXT')
+        pdf.set_font(fn, 'B', 8); pdf.set_fill_color(26, 26, 46); pdf.set_text_color(255)
+        for title, w in [('Onderdeel', 95), ('Hoev.', 30), ('Stukprijs', 30), ('Totaal EUR', 35)]:
+            pdf.cell(w, 6, t(title), border=1, fill=True)
+        pdf.ln(); pdf.set_text_color(30); pdf.set_font(fn, '', 8)
+        for r in data['parts_rows'][:12]:
+            pdf.cell(95, 6, t(r['name'][:44]), border=1)
+            pdf.cell(30, 6, t(f"{r['qty']} {r['unit']}"), border=1)
+            pdf.cell(30, 6, t(f"EUR {r['unit_price']:.2f}"), border=1)
+            pdf.cell(35, 6, t(f"EUR {r['total_eur']:.2f}"), border=1); pdf.ln()
+
+    raw = bytes(pdf.output())
+    fname = f'maandrapport_directie_{year}_{month:02d}.pdf'
+    return send_file(io.BytesIO(raw), mimetype='application/pdf', download_name=fname)

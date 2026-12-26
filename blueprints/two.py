@@ -17,7 +17,7 @@ from utils import (role_required, safe_commit, safe_int, safe_float, safe_date,
                    is_work_date, WORK_SHIFT_TYPES, OFF_SHIFT_TYPES, get_day_shift,
                    is_working_shift_type,
                    get_belgian_holidays, save_uploaded_file, log_audit, create_notification,
-                   add_work_report)
+                   add_work_report, auto_deduct_parts_and_reorder, not_deleted)
 from security import director_only
 from models import now_local
 
@@ -98,6 +98,21 @@ def close_linked_twos(fault_id):
         if two.status not in ('completed', 'cancelled'):
             two.status = 'completed'
             two.completed_at = now_local()
+        if not two.parts_deducted and two.parts_used and two.parts_used.strip().startswith('['):
+            try:
+                res = auto_deduct_parts_and_reorder(
+                    two.parts_used,
+                    machine_id=two.machine_id,
+                    fault_id=fault_id,
+                    source='from_two',
+                    ref_label=f'{two.number}',
+                    auto_reorder=True,
+                    commit=False,
+                )
+                if res['deducted']:
+                    two.parts_deducted = True
+            except Exception:
+                pass
 
 def _load_machine_to_checklist(machine_id, period=None):
     """Чек-лист ТО для машины из machine_to_checklist (по виду обслуживания)."""
@@ -134,7 +149,7 @@ def two_list():
         selectinload(TechnicalWorkOrder.photos),
         selectinload(TechnicalWorkOrder.assignments).joinedload(TWOAssignment.section),
         selectinload(TechnicalWorkOrder.assignments).joinedload(TWOAssignment.machine),
-    )
+    ).filter(not_deleted(TechnicalWorkOrder))
     if status_f:
         q = q.filter(TechnicalWorkOrder.status == status_f)
     uid = resolve_user_id()
@@ -577,7 +592,11 @@ def two_detail(two_id):
         if two.created_by != uid:
             flash(_('Access denied. Insufficient rights.'), 'error')
             return redirect(url_for('two.two_list'))
-    return render_template('two_detail.html', two=two)
+    from models import VoorraadItem
+    wh_items = (VoorraadItem.query.filter(not_deleted(VoorraadItem))
+                .order_by(VoorraadItem.naam).limit(300).all()
+                if current_user.has_role('admin', 'director', 'technician') else [])
+    return render_template('two_detail.html', two=two, warehouse_items=wh_items)
 
 @bp.route('/two/<int:two_id>/checklist/add', methods=['POST'])
 @login_required
@@ -687,6 +706,79 @@ def two_submit(two_id):
     return redirect(url_for('two.two_detail', two_id=two.id))
 
 
+def _apply_two_parts_and_deduct(two, form_data, uid):
+    """Обновить parts_used в TWO и сквозным образом списать запчасти со склада (+автозаказ при низком остатке)."""
+    import json as _json
+    from models import VoorraadItem
+    text_parts = (form_data.get('parts_used') or '').strip()
+    wh_json = (form_data.get('warehouse_parts_json') or '').strip()
+    do_deduct = (form_data.get('auto_deduct_parts') or '1') != '0'
+    auto_requests = []
+    deducted = []
+
+    if wh_json and wh_json not in ('', '[]'):
+        try:
+            parsed = _json.loads(wh_json)
+            if isinstance(parsed, list) and parsed:
+                names_txt = []
+                for p in parsed:
+                    wi = db.session.get(VoorraadItem, safe_int(p.get('part_id')))
+                    nm = (wi.naam if wi else p.get('name') or 'Onderdeel')
+                    un = (wi.eenheid if wi else 'st')
+                    qty = safe_float(p.get('quantity'), 1) or 1
+                    names_txt.append(f'{nm} ×{qty:g} {un}')
+                summary = ', '.join(names_txt)
+                if text_parts and summary not in text_parts:
+                    two.parts_used = f'{text_parts}\n{summary}'
+                elif summary:
+                    two.parts_used = summary
+                if do_deduct and not two.parts_deducted:
+                    res = auto_deduct_parts_and_reorder(
+                        parsed,
+                        machine_id=two.machine_id,
+                        fault_id=two.fault_id,
+                        requester_id=uid,
+                        source='from_two',
+                        ref_label=two.number or f'TWO #{two.id}',
+                        auto_reorder=True,
+                        commit=False,
+                    )
+                    deducted = res['deducted']
+                    auto_requests = res['auto_requests']
+                    if deducted:
+                        two.parts_deducted = True
+                        added_cost = 0.0
+                        for d in deducted:
+                            wi = db.session.get(VoorraadItem, d['part_id'])
+                            if wi and wi.prijs:
+                                added_cost += float(wi.prijs) * float(d['qty'] or 0)
+                        if added_cost > 0 and two.fault:
+                            two.fault.parts_cost = float(two.fault.parts_cost or 0) + added_cost
+        except Exception as _pe:
+            current_app.logger.warning('two parts parse/deduct: %s', _pe)
+    elif text_parts:
+        two.parts_used = text_parts
+        if do_deduct and not two.parts_deducted and text_parts.startswith('['):
+            try:
+                res = auto_deduct_parts_and_reorder(
+                    text_parts,
+                    machine_id=two.machine_id,
+                    fault_id=two.fault_id,
+                    requester_id=uid,
+                    source='from_two',
+                    ref_label=two.number or f'TWO #{two.id}',
+                    auto_reorder=True,
+                    commit=False,
+                )
+                deducted = res['deducted']
+                auto_requests = res['auto_requests']
+                if deducted:
+                    two.parts_deducted = True
+            except Exception:
+                pass
+    return deducted, auto_requests
+
+
 @bp.route('/two/<int:two_id>/signature', methods=['POST'])
 @login_required
 @role_required('admin', 'director', 'technician')
@@ -707,7 +799,7 @@ def two_add_signature(two_id):
         two.completed_at = now_local()
         two.result = request.form.get('result') or two.result
         two.notes = request.form.get('notes') or two.notes
-        two.parts_used = request.form.get('parts_used') or two.parts_used
+        deducted, auto_reqs = _apply_two_parts_and_deduct(two, request.form, resolve_user_id())
         ts_raw = (request.form.get('time_spent_hours') or '').strip()
         if ts_raw != '':
             ts = safe_float(ts_raw)
@@ -724,6 +816,10 @@ def two_add_signature(two_id):
             flash(_('Save failed'), 'error')
             return redirect(url_for('two.two_detail', two_id=two_id))
         flash(_('Signature saved'), 'success')
+        if deducted:
+            flash(f"📦 {len(deducted)} onderdeel(en) afgeschreven van magazijn.", 'info')
+        if auto_reqs:
+            flash(f"🛒 Automatische bestelaanvraag aangemaakt (lage voorraad): {', '.join(a['part_name'] for a in auto_reqs)}", 'warning')
         # Подпись = работа принята: связанная заявка тоже закрывается
         if two.fault_id:
             try:
@@ -931,7 +1027,7 @@ def two_complete(two_id):
     two.completed_at = now_local()
     two.result = request.form.get('result', two.result)
     two.notes = request.form.get('notes', two.notes)
-    two.parts_used = request.form.get('parts_used', two.parts_used)
+    deducted, auto_reqs = _apply_two_parts_and_deduct(two, request.form, resolve_user_id())
     ts = safe_float(request.form.get('time_spent_hours'))
     if ts is not None:
         two.time_spent_hours = ts
@@ -952,14 +1048,101 @@ def two_complete(two_id):
     log_audit('complete', 'two', two.id, two.number)
     # Механику в телефон: TWO закрыт
     _notify_two_users(two, 'TWO closed', f"{two.number} — {(two.description or '')[:120]}")
+    if deducted:
+        flash(f"📦 {len(deducted)} onderdeel(en) afgeschreven van magazijn.", 'info')
+    if auto_reqs:
+        flash(f"🛒 Automatische bestelaanvraag aangemaakt (lage voorraad): {', '.join(a['part_name'] for a in auto_reqs)}", 'warning')
     flash(_('TWO completed'), 'success')
     return redirect(url_for('two.two_detail', two_id=two.id))
+
+
+@bp.route('/two/<int:two_id>/request-part', methods=['POST'])
+@login_required
+@role_required('admin', 'director', 'technician')
+def two_request_part(two_id):
+    """Создать заявку поставщику (PurchaseRequest) прямо из карточки TWO."""
+    from models import PurchaseRequest, VoorraadItem
+    two = TechnicalWorkOrder.query.get_or_404(two_id)
+    data = request.get_json(silent=True) if request.is_json else request.form
+    item_id = safe_int((data or {}).get('warehouse_item_id'))
+    part_name = ((data or {}).get('part_name') or '').strip()
+    part_catalog = ((data or {}).get('part_catalog') or '').strip()
+    unit = ((data or {}).get('unit') or 'st').strip()[:20]
+    qty = safe_float((data or {}).get('quantity'), 1) or 1
+    urgency = ((data or {}).get('urgency') or 'normal').strip()
+    reason = ((data or {}).get('reason') or '').strip()
+
+    wi = db.session.get(VoorraadItem, item_id) if item_id else None
+    if wi:
+        part_name = part_name or wi.naam
+        part_catalog = part_catalog or (wi.supplier_part_number or '')
+        unit = wi.eenheid or unit
+    if not part_name:
+        if request.is_json:
+            return jsonify({'error': 'Part name required'}), 400
+        flash(_('Part name is required'), 'error')
+        return redirect(url_for('two.two_detail', two_id=two.id))
+    uid = resolve_user_id()
+    if uid is None:
+        adm = User.query.filter_by(role='admin', is_active_user=True).first()
+        uid = adm.id if adm else 1
+    pr = PurchaseRequest(
+        fault_id=two.fault_id,
+        machine_id=two.machine_id or (two.fault.machine_id if two.fault else None),
+        warehouse_item_id=wi.id if wi else None,
+        requester_id=uid,
+        machine_serial=(two.machine.serial_number or '') if two.machine else '',
+        fault_number=two.number or '',
+        fault_description=(two.description or '')[:200],
+        part_name=part_name[:200],
+        part_catalog=part_catalog[:100],
+        quantity=max(0.1, float(qty)),
+        unit=unit,
+        urgency=urgency if urgency in ('low', 'normal', 'high', 'critical') else 'normal',
+        reason=reason or f'Aangevraagd bij {two.number}',
+        source='from_two',
+        status='pending',
+    )
+    db.session.add(pr)
+    if not safe_commit():
+        if request.is_json:
+            return jsonify({'error': 'Save failed'}), 500
+        flash(_('Save failed'), 'error')
+        return redirect(url_for('two.two_detail', two_id=two.id))
+    log_audit('create', 'purchase_request', pr.id, f'{pr.part_name} x{pr.quantity} vanuit {two.number}')
+    try:
+        admins = User.query.filter(User.role.in_(('admin', 'director')), User.is_active_user == True).all()
+        from logs import create_notifications
+        create_notifications([{
+            'user_id': a.id,
+            'title': 'Nieuwe bestelaanvraag vanuit TWO',
+            'message': f'{two.number}: {pr.part_name} x{pr.quantity} {pr.unit}',
+            'type': 'warning',
+            'link': url_for('purchase.purchase_request_detail', request_id=pr.id),
+        } for a in admins])
+    except Exception:
+        pass
+    if request.is_json:
+        return jsonify({'ok': True, 'id': pr.id})
+    flash(_('Purchase request created'), 'success')
+    return redirect(url_for('two.two_detail', two_id=two.id))
+
 
 @bp.route('/two/<int:two_id>/delete', methods=['POST'])
 @login_required
 @role_required('admin')
 def two_delete(two_id):
     two = TechnicalWorkOrder.query.get_or_404(two_id)
+    if request.args.get('hard') != '1' and request.form.get('hard') != '1':
+        two.is_deleted = True
+        two.deleted_at = now_local()
+        two.deleted_by = resolve_user_id()
+        if not safe_commit():
+            flash(_('Save failed'), 'error')
+            return redirect(url_for('two.two_list'))
+        log_audit('soft_delete', 'two', two.id, two.number)
+        flash(_('TWO moved to trash (can be restored)'), 'info')
+        return redirect(url_for('two.two_list'))
     db.session.delete(two)
     if not safe_commit():
         flash(_('Save failed'), 'error')

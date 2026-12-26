@@ -80,6 +80,9 @@
             <div class="sb-group-items" data-module-items="machines">
             {% if has_access('machines') %}
             <a href="/machines" class="sb-item {% if request.endpoint == 'machines.machines_list' %}active{% endif %}" style="padding-left:32px"><span class="sb-icon" style="font-size:14px">⚙️</span>{{ _('Machines') }}</a>
+            {% if current_user.has_role('admin', 'director', 'technician') %}
+            <a href="/reliability" class="sb-item {% if request.endpoint and request.endpoint.startswith('reliability.') %}active{% endif %}" style="padding-left:48px;font-size:12px"><span class="sb-icon" style="font-size:14px">📊</span>Machinebetrouwbaarheid</a>
+            {% endif %}
             <a href="/machines/scan" class="sb-item {% if request.endpoint == 'machines.machine_scan_page' %}active{% endif %}" style="padding-left:48px;font-size:12px"><span class="sb-icon" style="font-size:14px">📷</span>{{ _('Scan Machines') }}</a>
             {% if current_user.has_role('admin', 'technician', 'director') %}
             <a href="/machines/passwords" class="sb-item {% if request.endpoint == 'machines.passwords_list' %}active{% endif %}" style="padding-left:48px;font-size:12px"><span class="sb-icon" style="font-size:14px">🔐</span>{{ _('Passwords') }}</a>
@@ -230,6 +233,7 @@
             <div class="sb-group-items">
             {% if has_access('reports') or current_user.has_role('admin', 'director') %}
             <a href="/reports" class="sb-item {% if request.endpoint in ['reports.reports', 'reports.report_period', 'reports.report_worker'] %}active{% endif %}"><span class="sb-icon">📊</span>{{ _('Reports') }}</a>
+            <a href="/reliability" class="sb-item {% if request.endpoint and request.endpoint.startswith('reliability.') %}active{% endif %}"><span class="sb-icon">🩺</span>Machinebetrouwbaarheid</a>
             <a href="/damage" class="sb-item {% if request.endpoint and request.endpoint.startswith('damage.') %}active{% endif %}"><span class="sb-icon">💶</span>{{ _('Economic damage') }}</a>
             <a href="/archive" class="sb-item {% if 'archive' in (request.endpoint or '') %}active{% endif %}"><span class="sb-icon">📦</span>{{ _('Archive') }}</a>
             {% endif %}
@@ -255,6 +259,7 @@
             {% if has_access('users') %}
             <a href="/users" class="sb-item {% if 'user' in (request.endpoint or '') and 'profile' not in (request.endpoint or '') %}active{% endif %}"><span class="sb-icon">👥</span>{{ _('Users') }}</a>
             {% endif %}
+            <a href="/trash" class="sb-item {% if request.endpoint and request.endpoint.startswith('trash.') %}active{% endif %}"><span class="sb-icon">🗑</span>Prullenbak{% if trash_count %}<span style="margin-left:auto;background:#e74c3c;color:#fff;font-size:10px;font-weight:700;padding:1px 6px;border-radius:10px">{{ trash_count }}</span>{% endif %}</a>
             <a href="/qr/scan" class="sb-item {% if 'qr' in (request.endpoint or '') %}active{% endif %}"><span class="sb-icon">📷</span>QR</a>
             </div>
             {% endif %}

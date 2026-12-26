@@ -843,7 +843,12 @@ class VoorraadItem(db.Model):
     last_replacement = db.Column(db.Date)
     next_replacement = db.Column(db.Date)
     aangemaakt = db.Column(db.DateTime, default=now_local)
+    # Мягкое удаление (корзина для админа)
+    is_deleted = db.Column(db.Boolean, default=False, index=True)
+    deleted_at = db.Column(db.DateTime)
+    deleted_by = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=True)
     contractor = db.relationship('Contractor', backref='warehouse_items')
+    deleter = db.relationship('User', foreign_keys=[deleted_by])
     mutaties = db.relationship('VoorraadMutatie', backref='item', lazy=True, cascade='all, delete-orphan')
     reservations = db.relationship('WarehouseReservation', backref='item', lazy=True, cascade='all, delete-orphan')
 
@@ -1124,6 +1129,19 @@ fault_technicians = db.Table('fault_technicians',
     db.Column('technician_id', db.Integer, db.ForeignKey('user.id'), primary_key=True)
 )
 
+class FaultReason(db.Model):
+    """Справочник причин и узлов поломок."""
+    __tablename__ = 'fault_reason'
+    id = db.Column(db.Integer, primary_key=True)
+    code = db.Column(db.String(40), unique=True, nullable=False, index=True)
+    name_nl = db.Column(db.String(120), nullable=False)
+    name_ru = db.Column(db.String(120), nullable=False)
+    category = db.Column(db.String(40), default='mechanical', index=True)
+    is_active = db.Column(db.Boolean, default=True)
+    sort_order = db.Column(db.Integer, default=100)
+    created_at = db.Column(db.DateTime, default=now_local)
+
+
 class FaultReport(db.Model):
     __tablename__ = 'fault_report'
     id = db.Column(db.Integer, primary_key=True)
@@ -1142,6 +1160,11 @@ class FaultReport(db.Model):
     reporter_name = db.Column(db.String(200))  # actual person when not the logged-in filer
     technician_id = db.Column(db.Integer, db.ForeignKey('user.id'), index=True)  # primary technician (legacy)
     contractor_id = db.Column(db.Integer, db.ForeignKey('contractor.id'), index=True)
+    # Классификация причины поломки и повторность (<14 дней)
+    reason_id = db.Column(db.Integer, db.ForeignKey('fault_reason.id'), nullable=True, index=True)
+    reason_note = db.Column(db.String(200))
+    is_repeat = db.Column(db.Boolean, default=False, index=True)
+    parent_fault_id = db.Column(db.Integer, db.ForeignKey('fault_report.id'), nullable=True, index=True)
     created_at = db.Column(db.DateTime, default=now_local, index=True)
     accepted_at = db.Column(db.DateTime)
     resolved_at = db.Column(db.DateTime)
@@ -1156,10 +1179,17 @@ class FaultReport(db.Model):
     pause_comment = db.Column(db.Text)
     pause_started_at = db.Column(db.DateTime)
     pause_until = db.Column(db.Date)
+    # Мягкое удаление (корзина для админа)
+    is_deleted = db.Column(db.Boolean, default=False, index=True)
+    deleted_at = db.Column(db.DateTime)
+    deleted_by = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=True)
     reporter = db.relationship('User', foreign_keys=[reporter_id], back_populates='fault_reports')
     technician = db.relationship('User', foreign_keys=[technician_id])
     lead_technician = db.relationship('User', foreign_keys=[lead_technician_id])
+    deleter = db.relationship('User', foreign_keys=[deleted_by])
     machine = db.relationship('Machine', foreign_keys=[machine_id], back_populates='fault_reports')
+    reason = db.relationship('FaultReason', foreign_keys=[reason_id])
+    parent_fault = db.relationship('FaultReport', remote_side='FaultReport.id', foreign_keys=[parent_fault_id])
     photos = db.relationship('FaultPhoto', backref='fault_report', lazy=True, cascade='all, delete-orphan')
     videos = db.relationship('FaultVideo', backref='fault_report', lazy=True, cascade='all, delete-orphan')
     work_report = db.relationship('WorkReport', backref='fault_report', lazy=True, cascade='all, delete-orphan')
@@ -1277,6 +1307,7 @@ class WorkReport(db.Model):
     technician_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
     work_description = db.Column(db.Text, nullable=False)
     parts_used = db.Column(db.Text)
+    parts_deducted = db.Column(db.Boolean, default=False)
     time_spent_hours = db.Column(db.Float, default=0)
     created_at = db.Column(db.DateTime, default=now_local)
     photos = db.relationship('WorkReportPhoto', backref='work_report', lazy=True, cascade='all, delete-orphan')
@@ -1324,12 +1355,17 @@ class TechnicalWorkOrder(db.Model):
     # Results
     result = db.Column(db.Text)  # what was done / result
     parts_used = db.Column(db.Text)  # JSON
+    parts_deducted = db.Column(db.Boolean, default=False)
     time_spent_hours = db.Column(db.Float, default=0)
 
     # Meta
     created_by = db.Column(db.Integer, db.ForeignKey('user.id'))
     created_at = db.Column(db.DateTime, default=now_local)
     notes = db.Column(db.Text)
+    # Мягкое удаление (корзина для админа)
+    is_deleted = db.Column(db.Boolean, default=False, index=True)
+    deleted_at = db.Column(db.DateTime)
+    deleted_by = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=True)
 
     # Relationships
     fault = db.relationship('FaultReport', backref='work_orders')
@@ -1337,6 +1373,7 @@ class TechnicalWorkOrder(db.Model):
     section = db.relationship('FactorySection', backref='work_orders')
     creator = db.relationship('User', foreign_keys=[created_by])
     approver = db.relationship('User', foreign_keys=[approved_by])
+    deleter = db.relationship('User', foreign_keys=[deleted_by])
     workers = db.relationship('Monteur', secondary=two_workers, backref='work_orders')
     photos = db.relationship('TWOPhoto', backref='two', lazy=True, cascade='all, delete-orphan')
     checklist_items = db.relationship('TWOChecklistItem', backref='two', lazy=True, order_by='TWOChecklistItem.sort_order', cascade='all, delete-orphan')
@@ -1392,7 +1429,8 @@ class PurchaseRequest(db.Model):
     __tablename__ = 'purchase_request'
     id = db.Column(db.Integer, primary_key=True)
     fault_id = db.Column(db.Integer, db.ForeignKey('fault_report.id'))
-    machine_id = db.Column(db.Integer, db.ForeignKey('machine.id'), nullable=False)
+    machine_id = db.Column(db.Integer, db.ForeignKey('machine.id'), nullable=True, index=True)
+    warehouse_item_id = db.Column(db.Integer, db.ForeignKey('warehouse_item.id'), nullable=True, index=True)
     requester_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
     machine_serial = db.Column(db.String(100))
     fault_number = db.Column(db.String(50))
@@ -1403,11 +1441,13 @@ class PurchaseRequest(db.Model):
     unit = db.Column(db.String(20), default='st')
     urgency = db.Column(db.String(20), default='normal')
     reason = db.Column(db.Text)
+    source = db.Column(db.String(30), default='manual', index=True)  # manual | auto_low_stock | from_fault | from_two
     status = db.Column(db.String(20), default='pending', index=True)
     created_at = db.Column(db.DateTime, default=now_local)
     reviewed_at = db.Column(db.DateTime)
     reviewer_id = db.Column(db.Integer, db.ForeignKey('user.id'))
     machine = db.relationship('Machine', backref='purchase_requests')
+    warehouse_item = db.relationship('VoorraadItem', backref='purchase_requests')
     requester = db.relationship('User', foreign_keys=[requester_id], backref='purchase_requests')
     reviewer = db.relationship('User', foreign_keys=[reviewer_id])
 
