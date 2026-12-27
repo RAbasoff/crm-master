@@ -20,13 +20,20 @@ INCLUDE = [
     'license.py',
     'maintenance_jobs.py',
     'github_update.py',
+    'briefing.py', 'daily_backup.py', 'night_optimize.py',
+    'nightly_check.py', 'nightly_smoke.py', 'restore_backup.py',
+    'auto_update.py', 'launcher.py',
     'requirements.txt', 'runtime.txt',
     'blueprints', 'templates', 'translations', 'vendor_fpdf',
 ]
 # static: без uploads (данные компании)
 STATIC_EXCLUDE = {'uploads'}
 
-EXCLUDE_DIRS = {'__pycache__', '.git', 'node_modules', 'instance', 'backups'}
+EXCLUDE_DIRS = {
+    '__pycache__', '.git', 'node_modules', 'instance', 'backups',
+    'work', 'СЕРВЕР', 'история_сессий', 'ВОССТАНОВЛЕНИЕ',
+    'presentations', 'docs', 'dist', 'installer', '_archive',
+}
 
 
 def copy_tree(src: Path, dst: Path, exclude_dirs=(), static_skip=None):

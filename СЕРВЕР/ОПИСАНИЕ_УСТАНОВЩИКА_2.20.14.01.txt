@@ -1,0 +1,85 @@
+ProMaster Server 2.20.14.01 — описание установщика и обновления сервера
+=====================================================================
+Дата: 27.12.2026
+Актуальная версия: 2.20.14.01
+Предыдущая версия: 2.20.13.01 (26.12.2026), последний EXE-установщик был от 05.12.2026 (2.20.3.05).
+
+ФАЙЛЫ В ПАПКЕ СЕРВЕР:
+1. ProMaster_Server_Update_2.20.14.01.exe (≈5,82 МБ) — быстрое обновление УЖЕ установленного
+   сервера C:\ProMasterServer в один клик (без удаления базы, фото и бэкапов).
+2. ProMaster_Server_Setup_2.20.14.01.exe  (≈5,82 МБ) — полная установка на новый сервер ИЛИ
+   безопасное обновление существующего сервера (автоматически открывает порт 8080 в брандмауэре,
+   создаёт ярлык и автозапуск вместе с Windows).
+
+ВЕРСИЯ: третья группа поднята (2.20.13.01 → 2.20.14.01) по правилам владельца:
+заметные изменения склада, сканирования QR/штрихкодов и этикеток, которые должны дойти
+до всех ПК и телефонов (PWA Service Worker promaster-v21, sw.js?v=15).
+
+ЧТО НОВОГО В ВЕРСИИ 2.20.14.01 (подробно — в ЧТО_НОВОГО_2.20.14.01.txt):
+- Полностью восстановлено и открыто отображение всех данных склада: 212 позиций, 40 категорий
+  (включая Sensoren, Uniek onderdeel voor VEMAG) и 59 групп (включая все организации/сервис-партнёры).
+- Чёткое разделение склада на Magazijn Techniek (MT) и Planning-magazijn (CM / Inkomende frigo)
+  без скрытия и удаления существующих данных.
+- Полностью исправлено и расширено сканирование QR-кодов и штрихкодов на всех сканерах
+  (/warehouse/scan, встроенный сканер /warehouse, общий /qr/scan, универсальный сканер):
+  товары W00001…, локации LOC:MT-…, артикулы SPN (в т.ч. списки кодов через пробел/запятую),
+  серийные номера, штрихкоды EAN/UPC, GS1/DataMatrix, многострочные заводские QR-этикетки,
+  очистка служебных символов сканеров и поддержка форматов 1D/2D в камере телефона.
+- Новый интерфейс склада: MT-locaties & bakken, карточка Artikelpas, печать QR-этикеток в
+  реальных физических размерах (50×30, 60×40, 70×35, 100×50, 148×105 мм и пресеты),
+  быстрое сканирование и перемещение, нидерландские переводы.
+- Исправления в расчёте надёжности станков (Vulbus 1/2, повторяющееся ТО, динамический износ ножей).
+- Обновлённая синхронизация локальной и боевой базы данных (СЕРВЕР/sync_pa_local.py) с автобэкапом
+  и защитой от потери данных.
+
+ПОРЯДОК ОБНОВЛЕНИЯ СУЩЕСТВУЮЩЕГО СЕРВЕРА WINDOWS (C:\ProMasterServer):
+  1. Запустить ProMaster_Server_Update_2.20.14.01.exe от имени администратора.
+  2. Установщик сам найдёт папку C:\ProMasterServer, АВТОМАТИЧЕСКИ сделает резервную копию
+     базы данных в C:\ProMasterServer\backups\werkplaats_before_update_2.20.14.01_ГГГГММДД_ЧЧММ.db,
+     остановит запущенный ProMaster Server и обновит только файлы программы.
+  3. В конце оставить галочку «Запустить ProMaster Server (2.20.14.01)».
+  4. Проверить версию в нижней части левого меню — должно быть 2.20.14.01.
+
+ЧТО ВНУТРИ УСТАНОВЩИКА (419 файлов рантайма, без базы и без секретов):
+  - Все модули CRM: app.py, models.py, schema.py, config.py (2.20.14.01), utils.py, security.py,
+    logs.py, logs_util.py, pdf_utils.py, push.py, notify.py, wsgi.py, run_server.py, license.py,
+    maintenance_jobs.py, github_update.py, briefing.py, daily_backup.py, night_optimize.py,
+    nightly_check.py, nightly_smoke.py, restore_backup.py, auto_update.py, launcher.py;
+  - Все разделы blueprints/ (включая warehouse.py, warehouse_helpers.py, api.py, qr.py, reliability.py);
+  - Все шаблоны templates/ (включая warehouse*.html, qr_scan.html, universal_scanner.html);
+  - Статика static/ (без static/uploads: sw.js promaster-v21, whats_new.json, JS, CSS, шрифты, иконки);
+  - Нидерландские переводы translations/nl/LC_MESSAGES/messages.mo и .po;
+  - PDF-библиотека vendor_fpdf/;
+  - install.bat, install_server.sh, update_from_github.bat, README_SERVER.txt, .env.example.
+
+ЧТО НЕ УДАЛЯЕТСЯ ПРИ ОБНОВЛЕНИИ И ПЕРЕУСТАНОВКЕ:
+  instance\werkplaats.db (база данных), static\uploads (фото и видео), backups (резервные копии), .env.
+
+
+=====================================================================
+ProMaster Server 2.20.14.01 — beschrijving van installatie en serverupdate
+=====================================================================
+Datum: 27-12-2026
+Huidige versie: 2.20.14.01
+Vorige versie: 2.20.13.01 (26-12-2026), vorige server-installer was van 05-12-2026 (2.20.3.05).
+
+BESTANDEN IN DE MAP SERVER:
+1. ProMaster_Server_Update_2.20.14.01.exe (≈5,82 MB) — snelle update van een reeds
+   geïnstalleerde server C:\ProMasterServer met één klik (database, foto's en back-ups blijven behouden).
+2. ProMaster_Server_Setup_2.20.14.01.exe  (≈5,82 MB) — volledige installatie op een nieuwe server
+   of veilige update van een bestaande server (opent poort 8080 in de firewall, maakt snelkoppeling
+   en Windows-autostart).
+
+VERSIE: de derde groep is verhoogd (2.20.13.01 → 2.20.14.01) — merkbare updates voor magazijn,
+QR/barcodescanning en labels die op alle pc's en telefoons moeten doorkomen (PWA promaster-v21).
+
+UPDATEVOLGORDE VOOR EEN BESTAANDE WINDOWS-SERVER (C:\ProMasterServer):
+  1. Voer ProMaster_Server_Update_2.20.14.01.exe uit als administrator.
+  2. Het programma vindt C:\ProMasterServer, maakt automatisch een back-up van de database in
+     C:\ProMasterServer\backups\werkplaats_before_update_2.20.14.01_JJJJMMDD_UUMM.db,
+     stopt de draaiende server en werkt alleen de programmabestanden bij.
+  3. Laat op het einde «Запустить ProMaster Server (2.20.14.01)» aangevinkt.
+  4. Controleer het versienummer linksonder in het menu: 2.20.14.01.
+
+WAT NIET WORDT VERWIJDERD:
+  instance\werkplaats.db (database), static\uploads (foto's/video's), backups (back-ups), .env.

@@ -1,88 +1,264 @@
 <!DOCTYPE html>
-<html>
+<html lang="nl">
 <head>
     <meta charset="UTF-8">
-    <title>{{ _('Warehouse Labels') }}</title>
+    <title>Artikellabels afdrukken — Magazijn</title>
     <style>
         * { margin: 0; padding: 0; box-sizing: border-box; }
-        body { font-family: Arial, sans-serif; }
-        @media print {
-            .no-print { display: none !important; }
-            body { margin: 0; }
-            .page-break { page-break-after: always; }
-        }
+        body { font-family: 'Segoe UI', Arial, sans-serif; background: #f1f5f9; color: #0f172a; }
         .toolbar {
-            padding: 16px; background: #f0f0f0; text-align: center;
-            position: sticky; top: 0; z-index: 100;
+            background: #1e293b; color: #fff; padding: 12px 18px;
+            display: flex; gap: 10px; align-items: center; flex-wrap: wrap;
+            position: sticky; top: 0; z-index: 50;
         }
-        .toolbar button {
-            padding: 10px 24px; font-size: 16px; cursor: pointer;
-            border: none; border-radius: 8px; margin: 0 8px;
+        .toolbar a, .toolbar button {
+            padding: 7px 14px; border: none; border-radius: 7px; font-size: 13px;
+            cursor: pointer; text-decoration: none; font-weight: 600;
         }
-        .btn-print { background: #3498db; color: white; }
+        .btn-print { background: #2563eb; color: #fff; }
+        .btn-back { background: #475569; color: #fff; }
+        .toolbar label { font-size: 12px; color: #cbd5e1; display: inline-flex; align-items: center; gap: 5px; }
+        .toolbar select, .toolbar input[type="number"] {
+            padding: 6px 8px; border-radius: 6px; border: 1px solid #475569;
+            background: #0f172a; color: #fff; font-size: 13px;
+        }
+        .summary-bar {
+            max-width: 1120px; margin: 12px auto 0; padding: 0 16px;
+            display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap;
+            font-size: 13px; color: #475569;
+        }
         .labels-grid {
-            display: flex; flex-wrap: wrap; gap: 8px;
-            padding: 16px; justify-content: center;
+            display: flex; flex-wrap: wrap; gap: 10px; padding: 14px 16px 30px;
+            max-width: 1120px; margin: 0 auto;
         }
+
         .label {
-            width: 200px; border: 2px solid #333; border-radius: 8px;
-            padding: 10px; text-align: center; page-break-inside: avoid;
-            background: white;
+            background: #fff; border: 1.5px solid #1e293b; border-radius: 7px;
+            overflow: hidden; page-break-inside: avoid; break-inside: avoid;
+            display: flex; flex-direction: column;
         }
-        .label-name {
-            font-size: 13px; font-weight: 700; margin-bottom: 4px;
-            white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        .label-stripe { height: 6px; width: 100%; background: var(--accent, #475569); }
+        .label-body {
+            display: flex; align-items: center; gap: 9px; padding: 8px 10px; flex: 1;
         }
-        .label-location {
-            font-size: 10px; color: #666; margin-bottom: 6px;
-            background: #f0f0f0; padding: 2px 6px; border-radius: 4px;
-        }
-        .label-category {
-            font-size: 9px; color: #888; margin-bottom: 6px;
-        }
+        .label-qr-col { text-align: center; flex-shrink: 0; }
+        .label-qr-col img { display: block; border-radius: 3px; }
         .label-code {
-            margin: 6px 0;
+            font-family: 'Consolas', 'Courier New', monospace;
+            font-size: 10px; font-weight: 700; color: #334155; margin-top: 2px;
         }
-        .label-code img {
-            max-width: 100%; height: auto;
+        .label-info { min-width: 0; flex: 1; }
+        .label-name {
+            font-weight: 800; color: #0f172a; line-height: 1.2; margin-bottom: 3px;
+            display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
         }
-        .label-id {
-            font-size: 10px; color: #888; font-family: monospace;
+        .label-badges { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 4px; }
+        .label-type-pill {
+            display: inline-block; font-size: 10px; font-weight: 700;
+            padding: 1px 6px; border-radius: 8px;
+            color: var(--accent, #334155); background: var(--accent-bg, #f1f5f9);
         }
-        .label-qr {
-            margin: 4px 0;
+        .label-cat-pill {
+            display: inline-block; font-size: 10px; color: #475569;
+            background: #f1f5f9; padding: 1px 6px; border-radius: 8px;
         }
-        .label-qr img {
-            width: 80px; height: 80px;
+        .label-meta {
+            font-family: 'Consolas', 'Courier New', monospace;
+            font-size: 11px; color: #1e293b; line-height: 1.35;
+        }
+        .label-meta .row-spn { font-weight: 700; }
+        .label-meta .row-sn { font-weight: 800; color: #0f172a; }
+        .label-loc {
+            display: inline-block; margin-top: 4px; font-size: 11px; font-weight: 800;
+            background: #0f172a; color: #fff; padding: 1px 7px; border-radius: 4px;
+        }
+        .label-barcode {
+            border-top: 1px dashed #cbd5e1; padding: 4px 8px; text-align: center; background: #fff;
+        }
+        .label-barcode img { max-width: 100%; height: 42px; object-fit: contain; }
+
+        /* 4 fysieke formaten (mm) op scherm */
+        .fmt-klein .label { width: 205px; }
+        .fmt-klein .label-body { padding: 6px 8px; gap: 7px; }
+        .fmt-klein .label-qr-col img { width: 62px; height: 62px; }
+        .fmt-klein .label-name { font-size: 12px; }
+        .fmt-klein .label-meta { font-size: 10px; }
+
+        .fmt-compact .label { width: 245px; }
+        .fmt-compact .label-qr-col img { width: 74px; height: 74px; }
+        .fmt-compact .label-name { font-size: 13px; }
+
+        .fmt-standaard .label, .fmt-both .label { width: 310px; }
+        .fmt-standaard .label-qr-col img, .fmt-both .label-qr-col img { width: 92px; height: 92px; }
+        .fmt-standaard .label-name, .fmt-both .label-name { font-size: 15px; }
+
+        .fmt-groot .label { width: 390px; }
+        .fmt-groot .label-body { padding: 12px 14px; gap: 14px; }
+        .fmt-groot .label-qr-col img { width: 120px; height: 120px; }
+        .fmt-groot .label-name { font-size: 18px; }
+        .fmt-groot .label-meta { font-size: 13px; }
+        .fmt-groot .label-loc { font-size: 13px; }
+
+        .empty-state {
+            max-width: 600px; margin: 40px auto; background: #fff; border-radius: 10px;
+            padding: 36px; text-align: center; color: #64748b;
+        }
+
+        @media print {
+            * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+            body { background: #fff; margin: 0; padding: 5mm; }
+            .no-print { display: none !important; }
+            .labels-grid { padding: 0; max-width: none; gap: 3.5mm; display: flex; flex-wrap: wrap; }
+            .label { border: 1.2px solid #111; border-radius: 2mm; break-inside: avoid; page-break-inside: avoid; }
+
+            .fmt-klein .label { width: 50mm; min-height: 30mm; }
+            .fmt-klein .label-stripe { height: 1.5mm; }
+            .fmt-klein .label-body { padding: 1.5mm 2mm; gap: 2mm; }
+            .fmt-klein .label-qr-col img { width: 16mm; height: 16mm; }
+            .fmt-klein .label-name { font-size: 8.5pt; }
+            .fmt-klein .label-meta { font-size: 6.5pt; }
+            .fmt-klein .label-type-pill, .fmt-klein .label-cat-pill, .fmt-klein .label-loc { font-size: 6pt; }
+
+            .fmt-compact .label { width: 65mm; min-height: 38mm; }
+            .fmt-compact .label-stripe { height: 1.8mm; }
+            .fmt-compact .label-body { padding: 2mm 2.5mm; gap: 2.5mm; }
+            .fmt-compact .label-qr-col img { width: 21mm; height: 21mm; }
+            .fmt-compact .label-name { font-size: 10pt; }
+            .fmt-compact .label-meta { font-size: 7.5pt; }
+            .fmt-compact .label-type-pill, .fmt-compact .label-cat-pill, .fmt-compact .label-loc { font-size: 6.5pt; }
+
+            .fmt-standaard .label, .fmt-both .label { width: 80mm; min-height: 50mm; }
+            .fmt-standaard .label-stripe, .fmt-both .label-stripe { height: 2mm; }
+            .fmt-standaard .label-body, .fmt-both .label-body { padding: 3mm 3.5mm; gap: 3.5mm; }
+            .fmt-standaard .label-qr-col img, .fmt-both .label-qr-col img { width: 27mm; height: 27mm; }
+            .fmt-standaard .label-name, .fmt-both .label-name { font-size: 12pt; }
+            .fmt-standaard .label-meta, .fmt-both .label-meta { font-size: 9pt; }
+            .fmt-standaard .label-type-pill, .fmt-standaard .label-cat-pill, .fmt-standaard .label-loc,
+            .fmt-both .label-type-pill, .fmt-both .label-cat-pill, .fmt-both .label-loc { font-size: 8pt; }
+
+            .fmt-groot .label { width: 100mm; min-height: 65mm; }
+            .fmt-groot .label-stripe { height: 2.5mm; }
+            .fmt-groot .label-body { padding: 4mm 5mm; gap: 5mm; }
+            .fmt-groot .label-qr-col img { width: 38mm; height: 38mm; }
+            .fmt-groot .label-name { font-size: 15pt; }
+            .fmt-groot .label-meta { font-size: 10.5pt; }
+            .fmt-groot .label-type-pill, .fmt-groot .label-cat-pill, .fmt-groot .label-loc { font-size: 9pt; }
         }
     </style>
 </head>
 <body>
     <div class="toolbar no-print">
-        <button class="btn-print" onclick="window.print()">{{ _('Print') }}</button>
-        <button onclick="window.close()" style="background:#eee">{{ _('Close') }}</button>
-        <span style="margin-left:16px;color:#888">{{ _('Labels') }}: {{ items|length }}</span>
+        <button class="btn-print" onclick="window.print()">🖨️ Afdrukken</button>
+        <a href="/warehouse/locations" class="btn-back">← Locaties</a>
+        <a href="/warehouse" class="btn-back">📦 Magazijn</a>
+
+        <label>Formaat (mm):
+            <select onchange="updateParam('format', this.value)">
+                {% for fk, fp in size_specs.items() %}
+                <option value="{{ fk }}" {% if fmt == fk %}selected{% endif %}>{{ fp.label }}</option>
+                {% endfor %}
+                <option value="both" {% if fmt == 'both' %}selected{% endif %}>Standaard + streepjesbarcode</option>
+            </select>
+        </label>
+
+        <label>Bak / Locatie:
+            <select onchange="applyFilter('locatie', this.value)">
+                <option value="">Alle locaties</option>
+                {% for l in locations %}
+                <option value="{{ l }}" {% if locatie.lower() == l.lower() %}selected{% endif %}>📍 {{ l }}</option>
+                {% endfor %}
+            </select>
+        </label>
+
+        {% if not ids %}
+        <label>Categorie:
+            <select onchange="applyFilter('categorie', this.value)">
+                <option value="">Alle categorieën</option>
+                {% for c in categories %}
+                <option value="{{ c }}" {% if categorie.lower() == c.lower() %}selected{% endif %}>{{ c }}</option>
+                {% endfor %}
+            </select>
+        </label>
+        {% endif %}
+
+        <label><input type="checkbox" {% if use_color %}checked{% endif %} onchange="updateParam('color', this.checked ? '1' : '0')"> Kleurmarkering</label>
+        <label><input type="checkbox" {% if show_sn %}checked{% endif %} onchange="updateParam('show_sn', this.checked ? '1' : '0')"> Serienummer</label>
+        <label>Kopieën: <input type="number" min="1" max="20" value="{{ copies }}" style="width:58px" onchange="updateParam('copies', this.value)"></label>
     </div>
 
-    <div class="labels-grid">
-        {% for item in items %}
-        <div class="label">
-            <div class="label-name">{{ item.naam }}</div>
-            {% if item.locatie %}
-            <div class="label-location">📍 {{ item.locatie }}</div>
-            {% endif %}
-            {% if item.categorie %}
-            <div class="label-category">{{ item.categorie }}</div>
-            {% endif %}
-            <div class="label-qr">
-                <img src="/api/warehouse/qr/{{ item.id }}" alt="QR">
+    <div class="summary-bar no-print">
+        <div>
+            <strong>{{ item_count }}</strong> {{ 'artikel' if item_count == 1 else 'artikelen' }} ({{ labels|length }} {{ 'etiket' if labels|length == 1 else 'etiketten' }})
+            {% if locatie %}· Locatie: <strong>📍 {{ locatie }}</strong>{% endif %}
+            {% if categorie %}· Categorie: <strong>{{ categorie }}</strong>{% endif %}
+            {% if ids %}· Selectie ({{ ids.split(',')|length }} geselecteerd){% endif %}
+        </div>
+        <div>
+            {% if fmt in size_specs %}Fysiek formaat: <strong>{{ size_specs[fmt].mm }}</strong>{% endif %}
+        </div>
+    </div>
+
+    {% if labels %}
+    <div class="labels-grid fmt-{{ fmt }}">
+        {% for lb in labels %}
+        {% set it = lb.item %}
+        <div class="label" style="--accent: {{ it.accent_color if use_color else '#334155' }}; --accent-bg: {{ it.accent_bg if use_color else '#f1f5f9' }}">
+            {% if use_color %}<div class="label-stripe"></div>{% endif %}
+            <div class="label-body">
+                <div class="label-qr-col">
+                    <img src="data:image/png;base64,{{ lb.qr_b64 }}" alt="{{ it.qr_code }}">
+                    <div class="label-code">{{ it.qr_code }}</div>
+                </div>
+                <div class="label-info">
+                    <div class="label-name">{{ it.naam }}</div>
+                    <div class="label-badges">
+                        {% if use_color %}
+                        <span class="label-type-pill">{{ it.type_label }}</span>
+                        {% elif it.categorie %}
+                        <span class="label-cat-pill">{{ it.categorie }}</span>
+                        {% endif %}
+                        {% if use_color and it.categorie and it.categorie|lower not in it.type_label|lower %}
+                        <span class="label-cat-pill">{{ it.categorie }}</span>
+                        {% endif %}
+                    </div>
+                    <div class="label-meta">
+                        {% if it.clean_spn %}<div class="row-spn">Art: {{ it.clean_spn }}</div>{% endif %}
+                        {% if show_sn and it.clean_sn %}<div class="row-sn">S/N: {{ it.clean_sn }}</div>{% endif %}
+                        {% if it.clean_bc and it.clean_bc != it.clean_spn %}<div>BC: {{ it.clean_bc }}</div>{% endif %}
+                    </div>
+                    {% if it.clean_loc %}
+                    <div class="label-loc">📍 {{ it.clean_loc }}</div>
+                    {% endif %}
+                </div>
             </div>
-            <div class="label-code">
-                <img src="/api/warehouse/barcode/{{ item.id }}" alt="Barcode">
+            {% if lb.bar_b64 %}
+            <div class="label-barcode">
+                <img src="data:image/png;base64,{{ lb.bar_b64 }}" alt="Barcode">
             </div>
-            <div class="label-id">W{{ '%05d'|format(item.id) }}</div>
+            {% endif %}
         </div>
         {% endfor %}
     </div>
+    {% else %}
+    <div class="empty-state">
+        <h3>Geen artikelen gevonden voor deze selectie</h3>
+        <p style="margin-top:8px">Kies hierboven een andere locatie of categorie, of voeg eerst artikelen toe.</p>
+    </div>
+    {% endif %}
+
+    <script>
+    function updateParam(key, val) {
+        const u = new URL(window.location.href);
+        u.searchParams.set(key, val);
+        window.location.href = u.toString();
+    }
+    function applyFilter(key, val) {
+        const u = new URL(window.location.href);
+        u.searchParams.delete('ids');
+        if (val) u.searchParams.set(key, val);
+        else u.searchParams.delete(key);
+        window.location.href = u.toString();
+    }
+    </script>
 </body>
 </html>

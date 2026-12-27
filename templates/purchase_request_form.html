@@ -212,8 +212,11 @@ function scanPartQR() {
             })
             .then(r => r.json())
             .then(data => {
-                if (data.found) {
-                    selectPart(data.id, data.name, data.category, data.quantity, data.unit, data.available);
+                if (data.found && data.id) {
+                    const cat = (data.item && data.item.category) ? data.item.category : (data.category || '');
+                    selectPart(data.id, data.name, cat, data.quantity, data.unit, data.available);
+                } else if (data.found && data.result_type === 'location') {
+                    alert('Dit is een locatie-QR (' + (data.locatie || '') + '). Scan een specifiek artikel-QR of kies het artikel uit de lijst.');
                 } else {
                     alert('{{ _("Part not found") }}: ' + decodedText);
                 }

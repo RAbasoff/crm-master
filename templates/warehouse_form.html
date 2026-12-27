@@ -1,126 +1,214 @@
 {% extends "base.html" %}
-{% block title %}{{ _('Edit Item') if item else _('New Item') }} — CRM{% endblock %}
+{% block title %}{{ 'Artikel bewerken' if item else 'Nieuw artikel' }} — Magazijn{% endblock %}
 {% block content %}
-<h1>{{ _('Edit Item') + ': ' + item.naam if item else _('New Item') }}</h1>
+<div class="page-header" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px">
+    <div>
+        <h1 style="margin:0;font-size:22px">{{ '✏️ Artikel bewerken: ' + item.naam if item else '+ Nieuw magazijnartikel' }}</h1>
+        <div style="font-size:12px;color:#64748b;margin-top:2px">Vul de basisgegevens in. Artikelen met dezelfde locatie (bak) kunnen gewoon samen op één locatie blijven staan.</div>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+        {% if item %}
+        <a href="/warehouse/{{ item.id }}" class="btn btn-sm" style="background:#2563eb;color:#fff;text-decoration:none">📋 Artikelpas</a>
+        <a href="/warehouse/labels?ids={{ item.id }}&format=compact" target="_blank" class="btn btn-sm" style="background:#7c3aed;color:#fff;text-decoration:none">🏷️ Label</a>
+        {% endif %}
+        <a href="/warehouse" class="btn btn-sm" style="background:#e2e8f0;color:#1e293b;text-decoration:none">← Magazijn</a>
+    </div>
+</div>
 
 <!-- SCANNER PANEL -->
-<div class="card" style="background:#f0f7ff;border:2px solid #3498db;margin-bottom:16px;padding:16px">
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
-        <h3 style="margin:0;font-size:14px">📷 {{ _('Scan product') }}</h3>
-        <div style="display:flex;gap:6px">
-            <button type="button" class="btn btn-sm" style="background:#3498db;color:white" onclick="toggleScanMode('barcode')">||| {{ _('Barcode') }}</button>
-            <button type="button" class="btn btn-sm" style="background:#27ae60;color:white" onclick="toggleScanMode('ocr')">🔤 {{ _('Scan text') }}</button>
+<div class="card" style="background:#f0f7ff;border:2px solid #2563eb;margin-bottom:16px;padding:14px 16px">
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
+        <div>
+            <strong style="font-size:14px">📷 Barcode / QR scannen</strong>
+            <div style="font-size:12px;color:#475569">Scan de code op de verpakking of op de sensor om art.nummer of barcode automatisch in te vullen.</div>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button type="button" class="btn btn-sm" style="background:#2563eb;color:#fff" onclick="toggleScanMode('barcode')">||| Barcode / QR</button>
+            <button type="button" class="btn btn-sm" style="background:#16a34a;color:#fff" onclick="toggleScanMode('ocr')">🔤 Tekst scannen (OCR)</button>
         </div>
     </div>
-    
-    <!-- Barcode scanner -->
-    <div id="barcodeScanBlock" style="display:none">
-        <div id="formScanner" style="width:100%;max-width:400px;margin:0 auto"></div>
+
+    <div id="barcodeScanBlock" style="display:none;margin-top:12px">
+        <div id="formScanner" style="width:100%;max-width:420px;margin:0 auto"></div>
         <div id="formScanResult" style="margin-top:10px;padding:8px 12px;border-radius:8px;display:none;font-size:13px"></div>
     </div>
-    
-    <!-- OCR scanner -->
-    <div id="ocrScanBlock" style="display:none">
+
+    <div id="ocrScanBlock" style="display:none;margin-top:12px">
         <div style="text-align:center">
-            <video id="ocrVideo" autoplay playsinline style="width:100%;max-width:400px;border-radius:12px;border:2px solid #27ae60"></video>
+            <video id="ocrVideo" autoplay playsinline style="width:100%;max-width:420px;border-radius:10px;border:2px solid #16a34a"></video>
             <canvas id="ocrCanvas" style="display:none"></canvas>
             <div style="margin-top:10px;display:flex;gap:8px;justify-content:center">
-                <button type="button" class="btn btn-sm" style="background:#27ae60;color:white" onclick="captureOCR()">📸 {{ _('Capture & Read') }}</button>
-                <button type="button" class="btn btn-sm" style="background:#eee" onclick="stopOCR()">{{ _('Stop') }}</button>
+                <button type="button" class="btn btn-sm" style="background:#16a34a;color:#fff" onclick="captureOCR()">📸 Vastleggen & herkennen</button>
+                <button type="button" class="btn btn-sm" style="background:#e2e8f0;color:#1e293b" onclick="stopOCR()">Stoppen</button>
             </div>
             <div id="ocrResult" style="margin-top:10px;padding:8px 12px;border-radius:8px;display:none;font-size:13px"></div>
             <div id="ocrProgress" style="margin-top:8px;display:none">
-                <div style="background:#eee;border-radius:8px;height:6px;overflow:hidden">
-                    <div id="ocrProgressBar" style="background:#27ae60;height:100%;width:0%;transition:width 0.3s"></div>
+                <div style="background:#e2e8f0;border-radius:8px;height:6px;overflow:hidden">
+                    <div id="ocrProgressBar" style="background:#16a34a;height:100%;width:0%;transition:width 0.3s"></div>
                 </div>
-                <small style="color:#888" id="ocrStatus">{{ _('Recognizing text...') }}</small>
+                <small style="color:#64748b" id="ocrStatus">Herkennen…</small>
             </div>
         </div>
     </div>
 </div>
 
-<div class="card">
+<div class="card" style="padding:18px">
     <form method="POST">
+        <input type="hidden" name="next" value="{{ request.args.get('next', '') }}">
+
         <div class="form-row">
-            <div class="form-group"><label>{{ _('Name') }} *</label><input type="text" name="naam" id="fieldNaam" value="{{ item.naam if item else '' }}" required></div>
-            <div class="form-group"><label>{{ _('Type') }}</label>
+            <div class="form-group" style="flex:2">
+                <label style="font-weight:700">Naam / Omschrijving *</label>
+                <input type="text" name="naam" id="fieldNaam" value="{{ item.naam if item else '' }}" required placeholder="Bijv. Inductieve sensor IFM IFM204">
+            </div>
+            <div class="form-group" style="flex:1">
+                <label style="font-weight:700">Type</label>
                 <select name="consumable_type" id="consumableType" onchange="toggleConsumableFields()">
-                    <option value="">{{ _('— Select type —') }}</option>
-                    <option value="part" {% if item and item.consumable_type=='part' %}selected{% endif %}>⚙️ {{ _('Spare part') }}</option>
-                    <option value="consumable" {% if item and item.consumable_type=='consumable' %}selected{% endif %}>📦 {{ _('Consumable') }}</option>
-                    <option value="tool" {% if item and item.consumable_type=='tool' %}selected{% endif %}>🔧 {{ _('Tool') }}</option>
-                    <option value="material" {% if item and item.consumable_type=='material' %}selected{% endif %}>🧵 {{ _('Material') }}</option>
-                    <option value="chemical" {% if item and item.consumable_type=='chemical' %}selected{% endif %}>🧪 {{ _('Chemical') }}</option>
-                    <option value="electrical" {% if item and item.consumable_type=='electrical' %}selected{% endif %}>⚡ {{ _('Electrical') }}</option>
-                    <option value="filter" {% if item and item.consumable_type=='filter' %}selected{% endif %}>🔧 {{ _('Filter') }}</option>
-                    <option value="oil" {% if item and item.consumable_type=='oil' %}selected{% endif %}>🛢️ {{ _('Oil') }}</option>
-                    <option value="grease" {% if item and item.consumable_type=='grease' %}selected{% endif %}>🧴 {{ _('Grease') }}</option>
-                    <option value="coolant" {% if item and item.consumable_type=='coolant' %}selected{% endif %}>💧 {{ _('Coolant') }}</option>
-                    <option value="packaging" {% if item and item.consumable_type=='packaging' %}selected{% endif %}>📦 {{ _('Packaging') }}</option>
-                    <option value="other" {% if item and item.consumable_type=='other' %}selected{% endif %}>📋 {{ _('Other') }}</option>
+                    <option value="">— Kies type —</option>
+                    {% for k, lbl in type_labels_nl.items() %}
+                    <option value="{{ k }}" {% if item and item.consumable_type == k %}selected{% endif %}>{{ lbl }}</option>
+                    {% endfor %}
                 </select>
             </div>
-            <div class="form-group"><label>{{ _('Category') }}</label><input type="text" name="categorie" id="fieldCategorie" value="{{ item.categorie if item else '' }}" placeholder="{{ _('Parts, consumables...') }}"></div>
+            <div class="form-group" style="flex:1">
+                <label style="font-weight:700">Categorie</label>
+                <input type="text" name="categorie" id="fieldCategorie" list="catList"
+                       value="{{ item.categorie if item else '' }}" placeholder="Bijv. Sensoren, Pneumatica…">
+                <datalist id="catList">
+                    {% for c in categories %}
+                    <option value="{{ c }}">
+                    {% endfor %}
+                </datalist>
+            </div>
         </div>
+
+        <!-- Locatie / Bak + live inhoud van deze bak -->
+        <div class="card" style="background:#f8fafc;border:1px solid #cbd5e1;padding:14px;margin:12px 0 16px">
+            <div class="form-row">
+                <div class="form-group" style="flex:1">
+                    <label style="font-weight:700">📍 Locatie / Bak (MT — Magazijn Techniek) *</label>
+                    <input type="text" name="locatie" id="fieldLocatie" list="locList"
+                           value="{{ item.locatie if item else (form_data.get('locatie') if form_data else (prefill_locatie or 'MT-')) }}"
+                           oninput="scheduleBoxPreview()"
+                           required
+                           placeholder="Bijv. MT-03-1, MT-Kast 1, MT-Lade 04…">
+                    <datalist id="locList">
+                        {% for loc in locations %}
+                        <option value="{{ loc }}">
+                        {% endfor %}
+                    </datalist>
+                    <small style="color:#64748b">Bij voorkeur met voorvoegsel <strong>MT</strong> (Magazijn Techniek). Meerdere artikelen kunnen op dezelfde locatie staan.</small>
+                </div>
+                <div class="form-group" style="flex:1">
+                    <label style="font-weight:700">Model / Artikelnummer (SPN)</label>
+                    <input type="text" name="supplier_part_number" id="fieldSPN"
+                           value="{{ item.supplier_part_number if item and item.supplier_part_number else (form_data.get('supplier_part_number') if form_data else (prefill_barcode or '')) }}"
+                           placeholder="Bijv. IFM204 / 6ES7214-1AG40">
+                </div>
+            </div>
+            <div class="form-row">
+                <div class="form-group" style="flex:1">
+                    <label style="font-weight:700">Serienummer (S/N)</label>
+                    <input type="text" name="serial_number" id="fieldSN"
+                           value="{{ item.serial_number if item and item.serial_number else (form_data.get('serial_number') if form_data else '') }}"
+                           placeholder="Bijv. 2419A08 (optioneel)">
+                </div>
+                <div class="form-group" style="flex:1">
+                    <label style="font-weight:700">Barcode / Eigen QR-code</label>
+                    <input type="text" name="barcode" id="fieldBarcode"
+                           value="{{ item.barcode if item and item.barcode else (form_data.get('barcode') if form_data else '') }}"
+                           placeholder="Bijv. fabrieksbarcode op doos of sensor">
+                </div>
+            </div>
+            <div id="boxPreview" style="display:none;margin-top:8px;padding:10px 12px;background:#fff;border:1px solid #e2e8f0;border-radius:8px;font-size:12px"></div>
+        </div>
+
         <div class="form-row">
-            <div class="form-group"><label>Supplier Part Number</label><input type="text" name="supplier_part_number" id="fieldSPN" value="{{ item.supplier_part_number if item and item.supplier_part_number else (prefill_barcode or '') }}" placeholder="e.g. 6ES7214-1AG40-0XB0"></div>
-            <div class="form-group"><label>{{ _('Group') }} ({{ _('manufacturer / supplier') }})</label>
+            <div class="form-group" style="flex:1">
+                <label>Groep (fabrikant / leverancier)</label>
                 <select name="group_id" id="fieldGroup">
-                    <option value="">{{ _('No group') }}</option>
+                    <option value="">Geen groep</option>
                     {% for g in groups %}
                     <option value="g_{{ g.id }}" {% if item and item.group_id == g.id %}selected{% endif %}>{{ g.name }}{% if g.manufacturer %} ({{ g.manufacturer }}){% endif %}</option>
                     {% endfor %}
                     {% if contractors %}
-                    <optgroup label="── {{ _('Suppliers') }} ──">
-                    {% for c in contractors %}
-                    <option value="c_{{ c.id }}" {% if item and item.contractor_id == c.id %}selected{% endif %}>📦 {{ c.company_name }}{% if c.contact_person %} ({{ c.contact_person }}){% endif %}</option>
-                    {% endfor %}
+                    <optgroup label="── Leveranciers ──">
+                        {% for c in contractors %}
+                        <option value="c_{{ c.id }}" {% if item and item.contractor_id == c.id %}selected{% endif %}>📦 {{ c.company_name }}{% if c.contact_person %} ({{ c.contact_person }}){% endif %}</option>
+                        {% endfor %}
                     </optgroup>
                     {% endif %}
                 </select>
             </div>
+            <div class="form-group" style="flex:1">
+                <label>Eenheid</label>
+                <input type="text" name="eenheid" value="{{ item.eenheid if item else 'st' }}" placeholder="st, m, kg…">
+            </div>
         </div>
+
+        <div class="form-row">
+            <div class="form-group">
+                <label>Hoeveelheid</label>
+                <input type="number" name="hoeveelheid" value="{{ item.hoeveelheid if item else 0 }}" step="0.1">
+            </div>
+            <div class="form-group">
+                <label>Minimumvoorraad</label>
+                <input type="number" name="minimum" value="{{ item.minimum if item else 0 }}" step="1">
+            </div>
+            <div class="form-group">
+                <label>Prijs (€)</label>
+                <input type="number" name="prijs" value="{{ item.prijs if item else 0 }}" step="0.01">
+            </div>
+        </div>
+
         <div class="form-group">
-            <label>{{ _('Description') }}</label>
-            <textarea name="description" id="fieldDesc" rows="3" placeholder="{{ _('Item description...') }}">{{ item.description if item else '' }}</textarea>
+            <label>Omschrijving / Notities</label>
+            <textarea name="description" id="fieldDesc" rows="3" placeholder="Extra specificaties, spanning, bereik, compatibiliteit…">{{ item.description if item else '' }}</textarea>
         </div>
-        <div class="form-row">
-            <div class="form-group"><label>{{ _('Unit') }}</label><input type="text" name="eenheid" value="{{ item.eenheid if item else 'st' }}" placeholder="st, m, kg..."></div>
-            <div class="form-group"><label>{{ _('Quantity') }}</label><input type="number" name="hoeveelheid" value="{{ item.hoeveelheid if item else 0 }}" step="0.1"></div>
-        </div>
-        <div class="form-row">
-            <div class="form-group"><label>{{ _('Minimum') }}</label><input type="number" name="minimum" value="{{ item.minimum if item else 0 }}" step="1"></div>
-            <div class="form-group"><label>{{ _('Price') }} (€)</label><input type="number" name="prijs" value="{{ item.prijs if item else 0 }}" step="0.01"></div>
-        </div>
-        <div class="form-group"><label>{{ _('Location') }}</label><input type="text" name="locatie" value="{{ item.locatie if item else '' }}" placeholder="{{ _('Shelf 1, rack 3...') }}"></div>
-        
-        <!-- CONSUMABLE FIELDS -->
-        <div class="card" id="consumableCard" style="background:#f0fff0;margin:16px 0;padding:16px">
-            <h3 style="font-size:14px;margin-bottom:12px">🔧 {{ _('Machine Consumables') }} ({{ _('Filters, Oils, etc.') }})</h3>
+
+        <!-- CONSUMABLE / SENSOR EXTRA VELDEN -->
+        <div class="card" id="consumableCard" style="background:#f0fdf4;border:1px solid #bbf7d0;margin:14px 0;padding:14px">
+            <h3 style="font-size:14px;margin-bottom:10px">🔧 Extra specificaties (sensor / verbruiksartikel)</h3>
             <div class="form-row">
-                <div class="form-group"><label>{{ _('Subtype') }}</label>
-                    <input type="text" name="consumable_subtype" value="{{ item.consumable_subtype if item and item.consumable_subtype else '' }}" placeholder="{{ _('Air filter, oil filter, hydraulic oil...') }}">
+                <div class="form-group">
+                    <label>Subtype / Uitvoering</label>
+                    <input type="text" name="consumable_subtype" value="{{ item.consumable_subtype if item and item.consumable_subtype else '' }}" placeholder="Bijv. Inductief M18, Optisch laser, Luchtfilter…">
                 </div>
-                <div class="form-group"><label>{{ _('Volume') }}</label><input type="text" name="volume" value="{{ item.volume if item and item.volume else '' }}" placeholder="5L, 10kg, 1L..."></div>
+                <div class="form-group">
+                    <label>Maat / Volume</label>
+                    <input type="text" name="volume" value="{{ item.volume if item and item.volume else '' }}" placeholder="Bijv. M18, 24V DC, 5L…">
+                </div>
             </div>
             <div class="form-row">
-                <div class="form-group"><label>{{ _('Compatible Machines') }}</label><input type="text" name="compatible_machines" value="{{ item.compatible_machines if item and item.compatible_machines else '' }}" placeholder="{{ _('CNC-001, Press-002...') }}"></div>
-                <div class="form-group"><label>{{ _('Replacement Interval') }}</label><input type="text" name="replacement_interval" value="{{ item.replacement_interval if item and item.replacement_interval else '' }}" placeholder="500 hours, monthly, yearly..."></div>
+                <div class="form-group">
+                    <label>Compatibele machines</label>
+                    <input type="text" name="compatible_machines" value="{{ item.compatible_machines if item and item.compatible_machines else '' }}" placeholder="Bijv. Vulbus 1, Oktopus MAX [1]…">
+                </div>
+                <div class="form-group">
+                    <label>Vervangingsinterval</label>
+                    <input type="text" name="replacement_interval" value="{{ item and item.replacement_interval or '' }}" placeholder="Bijv. 500 uur, maandelijks…">
+                </div>
             </div>
             <div class="form-row">
-                <div class="form-group"><label>{{ _('Last Replacement') }}</label><input type="date" name="last_replacement" value="{{ item.last_replacement.strftime('%Y-%m-%d') if item and item.last_replacement else '' }}"></div>
-                <div class="form-group"><label>{{ _('Next Replacement') }}</label><input type="date" name="next_replacement" value="{{ item.next_replacement.strftime('%Y-%m-%d') if item and item.next_replacement else '' }}"></div>
+                <div class="form-group">
+                    <label>Laatste vervanging</label>
+                    <input type="date" name="last_replacement" value="{{ item.last_replacement.strftime('%Y-%m-%d') if item and item.last_replacement else '' }}">
+                </div>
+                <div class="form-group">
+                    <label>Volgende vervanging</label>
+                    <input type="date" name="next_replacement" value="{{ item.next_replacement.strftime('%Y-%m-%d') if item and item.next_replacement else '' }}">
+                </div>
             </div>
         </div>
-        
-        <div style="display:flex;gap:8px;align-items:center">
-            <button type="submit" class="btn btn-primary">{{ _('Save') }}</button>
-            <a href="/warehouse" class="btn" style="background:#eee">{{ _('Cancel') }}</a>
+
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <button type="submit" class="btn btn-primary">💾 Opslaan</button>
+            <a href="{{ '/warehouse/' ~ item.id if item else '/warehouse' }}" class="btn" style="background:#e2e8f0;color:#1e293b;text-decoration:none">Annuleren</a>
         </div>
     </form>
     {% if item and current_user.has_role('admin') %}
-    <form method="POST" action="/warehouse/{{ item.id }}/delete" style="margin-top:-36px;text-align:right" onsubmit="return confirm('{{ _('Delete this item?') }}')">
-        <button type="submit" class="btn btn-danger">🗑️ {{ _('Delete') }}</button>
+    <form method="POST" action="/warehouse/{{ item.id }}/delete" style="margin-top:16px;text-align:right" onsubmit="return confirm('Artikel {{ item.naam|e }} verwijderen?')">
+        <button type="submit" class="btn btn-danger btn-sm">🗑 Verwijderen</button>
     </form>
     {% endif %}
 </div>
@@ -130,18 +218,64 @@
 <script>
 let formScanner = null;
 let ocrStream = null;
+let boxTimer = null;
+const EDIT_ID = {{ item.id if item else 'null' }};
 
 function toggleConsumableFields() {
     const sel = document.getElementById('consumableType');
     const card = document.getElementById('consumableCard');
     if (!card || !sel) return;
     const t = sel.value;
-    const show = t && ['filter', 'oil', 'grease', 'coolant', 'consumable'].includes(t);
-    card.style.display = show ? 'block' : 'none';
+    card.style.display = (t && ['sensor', 'filter', 'oil', 'grease', 'coolant', 'consumable'].includes(t)) ? 'block' : 'none';
 }
 toggleConsumableFields();
 
-// === BARCODE SCANNER ===
+function escHtml(v) {
+    const d = document.createElement('div');
+    d.textContent = String(v || '');
+    return d.innerHTML;
+}
+function whFetchJson(url, opts) {
+    if (typeof window.csrfFetch === 'function') return window.csrfFetch(url, opts);
+    opts = opts || {};
+    opts.headers = opts.headers || {};
+    const m = document.querySelector('meta[name="csrf-token"]');
+    if (m && m.content) opts.headers['X-CSRFToken'] = m.content;
+    return fetch(url, opts);
+}
+
+function scheduleBoxPreview() {
+    clearTimeout(boxTimer);
+    boxTimer = setTimeout(loadBoxPreview, 250);
+}
+
+function loadBoxPreview() {
+    const inp = document.getElementById('fieldLocatie');
+    const box = document.getElementById('boxPreview');
+    const loc = (inp.value || '').trim();
+    if (!loc) { box.style.display = 'none'; return; }
+    let url = '/warehouse/api/box-items?locatie=' + encodeURIComponent(loc);
+    if (EDIT_ID) url += '&exclude_id=' + EDIT_ID;
+    fetch(url).then(r => r.json()).then(d => {
+        if (!d.items || !d.items.length) {
+            box.style.display = 'block';
+            box.innerHTML = '📍 <strong>' + escHtml(d.locatie) + '</strong> is momenteel leeg (nieuwe locatie).';
+            return;
+        }
+        let h = '📍 Al aanwezig in <strong>' + escHtml(d.locatie) + '</strong> (' + d.items.length + '):<div style="margin-top:6px;display:flex;flex-wrap:wrap;gap:6px">';
+        d.items.forEach(it => {
+            let sub = it.spn ? ' · Art: ' + escHtml(it.spn) : '';
+            if (it.serial_number) sub += ' · S/N: ' + escHtml(it.serial_number);
+            h += '<a href="/warehouse/' + it.id + '" target="_blank" style="text-decoration:none;color:#0f172a;background:#f8fafc;border-left:3px solid ' + escHtml(it.accent_color) + ';padding:4px 8px;border-radius:5px;border-top:1px solid #e2e8f0;border-right:1px solid #e2e8f0;border-bottom:1px solid #e2e8f0">' +
+                 '<strong>' + escHtml(it.name) + '</strong><span style="color:#64748b">' + sub + ' (' + Number(it.quantity).toLocaleString('nl-BE') + ' ' + escHtml(it.unit) + ')</span></a>';
+        });
+        h += '</div>';
+        box.innerHTML = h;
+        box.style.display = 'block';
+    }).catch(() => { box.style.display = 'none'; });
+}
+loadBoxPreview();
+
 function toggleScanMode(mode) {
     if (mode === 'barcode') {
         const block = document.getElementById('barcodeScanBlock');
@@ -152,14 +286,14 @@ function toggleScanMode(mode) {
             startFormScanner();
         } else {
             block.style.display = 'none';
-            if (formScanner) { formScanner.stop(); formScanner = null; }
+            if (formScanner) { formScanner.stop().catch(()=>{}); formScanner = null; }
         }
     } else if (mode === 'ocr') {
         const block = document.getElementById('ocrScanBlock');
         if (block.style.display === 'none') {
             block.style.display = 'block';
             document.getElementById('barcodeScanBlock').style.display = 'none';
-            if (formScanner) { formScanner.stop(); formScanner = null; }
+            if (formScanner) { formScanner.stop().catch(()=>{}); formScanner = null; }
             startOCR();
         } else {
             block.style.display = 'none';
@@ -176,68 +310,79 @@ function startFormScanner() {
             { facingMode: "environment" },
             {
                 fps: 10,
-                qrbox: function(vw, vh) { let s = Math.floor(Math.min(vw, vh) * 0.9); return { width: Math.max(s, 300), height: Math.floor(s * 0.5) }; },
-                aspectRatio: 1.5,
+                qrbox: function(vw, vh) { let s = Math.floor(Math.min(vw, vh) * 0.9); return { width: Math.max(s, 280), height: Math.floor(s * 0.55) }; },
                 formatsToSupport: [
                     Html5QrcodeSupportedFormats.QR_CODE,
-                    Html5QrcodeSupportedFormats.CODE_128, Html5QrcodeSupportedFormats.CODE_39,
-                    Html5QrcodeSupportedFormats.EAN_13, Html5QrcodeSupportedFormats.EAN_8,
-                    Html5QrcodeSupportedFormats.UPC_A, Html5QrcodeSupportedFormats.UPC_E,
+                    Html5QrcodeSupportedFormats.DATA_MATRIX,
+                    Html5QrcodeSupportedFormats.CODE_128,
+                    Html5QrcodeSupportedFormats.CODE_39,
+                    Html5QrcodeSupportedFormats.EAN_13,
+                    Html5QrcodeSupportedFormats.EAN_8,
+                    Html5QrcodeSupportedFormats.UPC_A,
+                    Html5QrcodeSupportedFormats.UPC_E,
                     Html5QrcodeSupportedFormats.ITF
                 ]
             },
             function(text) {
-                document.getElementById('formScanResult').style.display = 'block';
-                document.getElementById('formScanResult').style.background = '#fff3cd';
-                document.getElementById('formScanResult').textContent = 'Searching: ' + text + '...';
-                
-                // Fill SPN field with scanned code
-                document.getElementById('fieldSPN').value = text;
-                
-                // Search existing item by barcode
-                csrfFetch('/api/warehouse/scan', {
+                if (formScanner) { formScanner.stop().catch(()=>{}); formScanner = null; }
+                const res = document.getElementById('formScanResult');
+                res.style.display = 'block';
+                res.style.background = '#fff3cd';
+                res.textContent = 'Zoeken: ' + text + '…';
+
+                whFetchJson('/api/warehouse/scan', {
                     method: 'POST',
                     headers: {'Content-Type': 'application/json'},
                     body: JSON.stringify({code: text})
-                }).then(function(r) { return r.json(); }).then(function(d) {
-                    if (d.found) {
-                        document.getElementById('formScanResult').style.background = '#f0fff0';
-                        document.getElementById('formScanResult').innerHTML = '✓ <strong>' + d.name + '</strong> — {{ _("Item exists") }}. <a href="/warehouse/' + d.id + '/edit">{{ _("Edit") }}</a>';
-                        // Auto-fill fields
-                        document.getElementById('fieldNaam').value = d.name;
-                        if (d.category) document.getElementById('fieldCategorie').value = d.category;
+                }).then(r => r.json()).then(d => {
+                    if (d.found && d.result_type === 'location') {
+                        document.getElementById('fieldLocatie').value = d.locatie;
+                        loadBoxPreview();
+                        res.style.background = '#e0f2fe';
+                        res.innerHTML = '📍 Bak herkend: <strong>' + escHtml(d.locatie) + '</strong> (' + d.count + ' artikelen) — locatie ingevuld.';
+                    } else if (d.found && d.result_type === 'item') {
+                        const it = d.item;
+                        res.style.background = '#f0fdf4';
+                        res.innerHTML = '✓ Bestaand artikel gevonden: <strong>' + escHtml(it.name) + '</strong>' +
+                            (it.location ? ' (📍 ' + escHtml(it.location) + ')' : '') +
+                            ' — <a href="/warehouse/' + it.id + '/edit">Bewerken</a> | <a href="/warehouse/' + it.id + '">Artikelpas</a>';
+                        if (!document.getElementById('fieldNaam').value) document.getElementById('fieldNaam').value = it.name;
+                        if (!document.getElementById('fieldSPN').value && it.spn) document.getElementById('fieldSPN').value = it.spn;
+                        if (!document.getElementById('fieldSN').value && it.serial_number) document.getElementById('fieldSN').value = it.serial_number;
+                        if (!document.getElementById('fieldBarcode').value && it.barcode) document.getElementById('fieldBarcode').value = it.barcode;
+                        if (!document.getElementById('fieldLocatie').value && it.location) { document.getElementById('fieldLocatie').value = it.location; loadBoxPreview(); }
                     } else {
-                        document.getElementById('formScanResult').style.background = '#e8f5e9';
-                        document.getElementById('formScanResult').textContent = '✓ SPN: ' + text + ' — {{ _("Fill in name and save") }}';
+                        document.getElementById('fieldSPN').value = text;
+                        document.getElementById('fieldBarcode').value = text;
+                        res.style.background = '#e8f5e9';
+                        res.textContent = '✓ Code ingevuld als Art.nr / Barcode: ' + text;
                     }
                 });
-                
-                if (formScanner) { formScanner.stop(); formScanner = null; }
             },
             function() {}
         ).catch(function(err) {
-            document.getElementById('formScanResult').style.display = 'block';
-            document.getElementById('formScanResult').style.background = '#fdf0f0';
-            document.getElementById('formScanResult').textContent = 'Camera error: ' + err;
+            const res = document.getElementById('formScanResult');
+            res.style.display = 'block';
+            res.style.background = '#fef2f2';
+            res.textContent = 'Camera fout: ' + err;
         });
-    }, 300);
+    }, 250);
 }
 
-// === OCR SCANNER ===
 async function startOCR() {
     try {
         ocrStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } } });
         document.getElementById('ocrVideo').srcObject = ocrStream;
     } catch(err) {
         document.getElementById('ocrResult').style.display = 'block';
-        document.getElementById('ocrResult').style.background = '#fdf0f0';
-        document.getElementById('ocrResult').textContent = 'Camera error: ' + err.message;
+        document.getElementById('ocrResult').style.background = '#fef2f2';
+        document.getElementById('ocrResult').textContent = 'Camera fout: ' + err.message;
     }
 }
 
 function stopOCR() {
     if (ocrStream) {
-        ocrStream.getTracks().forEach(function(t) { t.stop(); });
+        ocrStream.getTracks().forEach(t => t.stop());
         ocrStream = null;
     }
     document.getElementById('ocrVideo').srcObject = null;
@@ -248,86 +393,49 @@ async function captureOCR() {
     const canvas = document.getElementById('ocrCanvas');
     canvas.width = video.videoWidth;
     canvas.height = video.videoHeight;
-    const ctx = canvas.getContext('2d');
-    ctx.drawImage(video, 0, 0);
-    
-    // Pre-process: enhance contrast without destroying text
-    const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-    const data = imgData.data;
-    // Find min/max brightness
-    let min = 255, max = 0;
-    for (let i = 0; i < data.length; i += 4) {
-        const gray = data[i] * 0.299 + data[i+1] * 0.587 + data[i+2] * 0.114;
-        if (gray < min) min = gray;
-        if (gray > max) max = gray;
-    }
-    // Stretch contrast
-    const range = max - min || 1;
-    for (let i = 0; i < data.length; i += 4) {
-        const gray = data[i] * 0.299 + data[i+1] * 0.587 + data[i+2] * 0.114;
-        const val = Math.min(255, Math.max(0, ((gray - min) / range) * 255));
-        data[i] = val;
-        data[i+1] = val;
-        data[i+2] = val;
-    }
-    ctx.putImageData(imgData, 0, 0);
-    
+    canvas.getContext('2d').drawImage(video, 0, 0);
     document.getElementById('ocrProgress').style.display = 'block';
-    document.getElementById('ocrProgressBar').style.width = '10%';
-    document.getElementById('ocrStatus').textContent = '{{ _("Recognizing text...") }}';
-    
+    document.getElementById('ocrProgressBar').style.width = '15%';
+    document.getElementById('ocrStatus').textContent = 'Herkennen…';
     try {
         const worker = await Tesseract.createWorker('eng+rus', 1, {
-            logger: function(m) {
-                if (m.progress) {
-                    document.getElementById('ocrProgressBar').style.width = Math.round(m.progress * 100) + '%';
-                    document.getElementById('ocrStatus').textContent = m.status || '{{ _("Processing...") }}';
-                }
+            logger: m => {
+                if (m.progress) document.getElementById('ocrProgressBar').style.width = Math.round(m.progress * 100) + '%';
             }
         });
-        
         const result = await worker.recognize(canvas);
         await worker.terminate();
-        
         document.getElementById('ocrProgressBar').style.width = '100%';
-        let text = result.data.text.trim();
-        text = text.replace(/\n{3,}/g, '\n\n');
-        
+        let text = (result.data.text || '').trim().replace(/\n{3,}/g, '\n\n');
+        const box = document.getElementById('ocrResult');
+        box.style.display = 'block';
         if (text) {
-            document.getElementById('ocrResult').style.display = 'block';
-            document.getElementById('ocrResult').style.background = '#e8f5e9';
-            document.getElementById('ocrResult').innerHTML = '<strong>{{ _("Recognized") }}:</strong><br><pre style="white-space:pre-wrap;font-size:12px;background:white;padding:8px;border-radius:6px;margin-top:6px;max-height:150px;overflow-y:auto">' + text + '</pre>' +
-                '<div style="margin-top:8px;display:flex;gap:6px">' +
-                '<button type="button" class="btn btn-sm" style="background:#3498db;color:white" onclick="useOCRText(\'name\')">{{ _("Use as Name") }}</button>' +
-                '<button type="button" class="btn btn-sm" style="background:#27ae60;color:white" onclick="useOCRText(\'desc\')">{{ _("Use as Description") }}</button>' +
-                '<button type="button" class="btn btn-sm" style="background:#e67e22;color:white" onclick="useOCRText(\'spn\')">{{ _("Use as SPN") }}</button>' +
-                '</div>';
             window._ocrText = text;
+            box.style.background = '#e8f5e9';
+            box.innerHTML = '<strong>Herkend:</strong><pre style="white-space:pre-wrap;font-size:12px;background:#fff;padding:8px;border-radius:6px;margin-top:6px;max-height:140px;overflow-y:auto">' + escHtml(text) + '</pre>' +
+                '<div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">' +
+                '<button type="button" class="btn btn-sm" style="background:#2563eb;color:#fff" onclick="useOCRText(\'name\')">Gebruik als naam</button>' +
+                '<button type="button" class="btn btn-sm" style="background:#334155;color:#fff" onclick="useOCRText(\'desc\')">Gebruik als omschrijving</button>' +
+                '<button type="button" class="btn btn-sm" style="background:#16a34a;color:#fff" onclick="useOCRText(\'spn\')">Gebruik als Art.nr</button>' +
+                '</div>';
         } else {
-            document.getElementById('ocrResult').style.display = 'block';
-            document.getElementById('ocrResult').style.background = '#fff5f0';
-            document.getElementById('ocrResult').textContent = '{{ _("No text recognized. Try again.") }}';
+            box.style.background = '#fff5f0';
+            box.textContent = 'Geen tekst herkend. Probeer opnieuw.';
         }
     } catch(err) {
         document.getElementById('ocrResult').style.display = 'block';
-        document.getElementById('ocrResult').style.background = '#fdf0f0';
-        document.getElementById('ocrResult').textContent = 'OCR error: ' + err.message;
+        document.getElementById('ocrResult').style.background = '#fef2f2';
+        document.getElementById('ocrResult').textContent = 'OCR fout: ' + err.message;
     }
-    
     document.getElementById('ocrProgress').style.display = 'none';
 }
 
 function useOCRText(field) {
     const text = window._ocrText || '';
-    // Extract first line for name, full text for description
-    const firstLine = text.split('\n').find(function(l) { return l.trim().length > 2; }) || text.substring(0, 80);
-    
-    if (field === 'name') {
-        document.getElementById('fieldNaam').value = firstLine.trim();
-    } else if (field === 'desc') {
-        document.getElementById('fieldDesc').value = text;
-    } else if (field === 'spn') {
-        // Try to extract model/number pattern
+    const firstLine = text.split('\n').find(l => l.trim().length > 2) || text.substring(0, 80);
+    if (field === 'name') document.getElementById('fieldNaam').value = firstLine.trim();
+    else if (field === 'desc') document.getElementById('fieldDesc').value = text;
+    else if (field === 'spn') {
         const match = text.match(/[A-Z0-9][\w\-]{3,}/i);
         document.getElementById('fieldSPN').value = match ? match[0] : firstLine.trim();
     }

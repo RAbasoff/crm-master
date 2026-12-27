@@ -1,4 +1,24 @@
 {
+  "2.20.14.01": {
+    "nl": [
+      "Magazijn: volledig hersteld overzicht van alle artikelen (212), categorieën en groepen — duidelijk gescheiden in Magazijn Techniek (MT) en Planning-magazijn (CM / Frigo) zonder verborgen gegevens",
+      "QR & barcodes scannen verbeterd: werkt op alle scanners (magazijn, algemene QR-scan, universele scanner) voor artikelen (W00001…), locaties (LOC:MT-…), artikelnummers (SPN), serienummers, streepjescodes, GS1/DataMatrix en fabriekslabels",
+      "Magazijn vernieuwd: MT-locaties & bakken, artikelpas, QR-labels op echt mm-formaat (50×30 tot 148×105 mm), direct scannen & verplaatsen en reparaties in machinebetrouwbaarheid (Vulbus/TO)",
+      "Betrouwbaarheid database: volledige synchronisatie tussen lokale en productiedatabase met automatische back-up en beveiliging tegen gegevensverlies"
+    ],
+    "ru": [
+      "Склад: восстановлен полный доступ ко всем товарам (212), категориям и группам с чётким разделением на Magazijn Techniek (MT) и Planning-magazijn (CM / Frigo) без скрытия данных",
+      "Улучшено сканирование QR и штрихкодов: работает на всех сканерах (склад, общий /qr/scan, универсальный) для товаров (W00001…), локаций (LOC:MT-…), артикулов (SPN), серийных номеров, штрихкодов, GS1/DataMatrix и заводских этикеток",
+      "Новый склад: локации и ящики MT, карточка Artikelpas, QR-этикетки в реальных мм (50×30…148×105), быстрое сканирование и перемещение, исправления в надёжности станков (Vulbus/ТО)",
+      "Надёжность базы данных: полная синхронизация локальной и боевой базы с автобэкапом и защитой от потери данных"
+    ],
+    "en": [
+      "Warehouse: full restored overview of all items (212), categories and groups — cleanly separated into Magazijn Techniek (MT) and Planning warehouse (CM / Frigo) with no hidden data",
+      "QR & barcode scanning improved: works across all scanners (warehouse, /qr/scan, universal scanner) for items (W00001…), locations (LOC:MT-…), part numbers (SPN), serial numbers, barcodes, GS1/DataMatrix and multi-line factory labels",
+      "Updated warehouse workflow: MT locations & bins, Artikelpas, exact mm QR labels (50×30 to 148×105 mm), direct scan & move, and machine reliability fixes (Vulbus/TO)",
+      "Database reliability: full synchronization between local and production databases with automatic backup and data-loss protection"
+    ]
+  },
   "2.20.13.01": {
     "nl": [
       "Nieuw: Machinebetrouwbaarheid (MTBF, gezondheidsscore, top-10 probleemmachines, storingsoorzaken en herhaalde storingen <14 dagen)",

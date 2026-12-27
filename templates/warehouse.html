@@ -1,249 +1,366 @@
 {% extends "base.html" %}
-{% block title %}{{ _('Warehouse') }} — CRM Werkplaats{% endblock %}
+{% block title %}Magazijn — CRM Werkplaats{% endblock %}
 {% block content %}
-<div class="page-header">
-    <h1>{{ _('Warehouse') }}</h1>
-    <a href="/warehouse/qr-codes" class="btn btn-sm" style="background:#2c3e50;color:#fff" target="_blank">&#128247; {{ _('QR codes') }}</a>
+<!-- NIEUW ARTIKEL OPGESLAGEN BANNER (werkt altijd, ongeacht paginanummer) -->
+{% if new_qr_item %}
+<div class="card" style="border-left:4px solid #16a34a;background:#f0fdf4;padding:12px 16px;margin-bottom:14px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
+    <div>
+        <strong>✅ Artikel toegevoegd:</strong> {{ new_qr_item.naam }}
+        {% if new_qr_item.clean_loc %} · Locatie: <strong>📍 {{ new_qr_item.clean_loc }}</strong>{% endif %}
+    </div>
     <div style="display:flex;gap:8px;flex-wrap:wrap">
-        <a href="/" class="btn btn-sm" style="background:#eee">← {{ _('Back') }}</a>
-        <button class="btn btn-sm" id="whScanBtn" style="background:#3498db;color:white" onclick="toggleWhScanner()">📷 {{ _('Scan') }}</button>
-        <a href="/warehouse/movements" class="btn btn-sm" style="background:#2c3e50;color:white">📋 {{ _('Movements') }}</a>
-        <a href="/warehouse/report" class="btn btn-sm" style="background:#3498db;color:white">🔍 {{ _('Search & Reports') }}</a>
-        <a href="/warehouse/groups" class="btn btn-sm" style="background:#2c3e50;color:white">📦 {{ _('Groups') }}</a>
-        <a href="/warehouse/categories" class="btn btn-sm" style="background:#16a085;color:white">🗂️ {{ _('Categories') }}</a>
-{% if current_user.has_role('admin', 'director') %}
-<a href="/warehouse/import" class="btn btn-sm" style="background:#27ae60;color:white">📥 {{ _('Import stock from Excel') }}</a>
+        <a href="/warehouse/labels?ids={{ new_qr_item.id }}&format=compact" target="_blank" class="btn btn-sm" style="background:#7c3aed;color:#fff;text-decoration:none">🏷️ QR-label afdrukken</a>
+        <a href="/warehouse/{{ new_qr_item.id }}" class="btn btn-sm btn-primary" style="text-decoration:none">📋 Open artikelpas</a>
+    </div>
+</div>
 {% endif %}
-        <a href="/warehouse/labels" class="btn btn-sm" style="background:#8e44ad;color:white" target="_blank">🏷️ {{ _('Print all labels') }}</a>
+
+<!-- HEADER: 2 overzichtelijke rijen -->
+<div style="margin-bottom:14px">
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:8px">
+        <div>
+            <h1 style="margin:0;font-size:22px">📦 Magazijn <span style="font-size:13px;background:#0f172a;color:#fff;padding:2px 8px;border-radius:6px;vertical-align:middle">Magazijn Techniek (MT)</span></h1>
+            <div style="font-size:12px;color:#64748b;margin-top:2px">Totaal {{ total_all_count }} artikelen ({{ total_tech_count }} techniek · {{ mt_tech_count }} op MT-locatie · {{ total_factory_count }} planning CM/Frigo) · <a href="/warehouse/categories" style="color:#2563eb;text-decoration:none">Categorieën</a> · <a href="/warehouse/groups" style="color:#2563eb;text-decoration:none">Groepen ({{ groups|length }})</a></div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+            <a href="/warehouse/scan" class="btn btn-sm" style="background:#2563eb;color:#fff;text-decoration:none">📷 Scanner</a>
+            <button class="btn btn-sm" id="whScanBtn" style="background:#0284c7;color:#fff" onclick="toggleWhScanner()">⌨️ Snel scannen</button>
+            <a href="/warehouse/locations" class="btn btn-sm" style="background:#0f766e;color:#fff;text-decoration:none">📍 MT-locaties & bakken</a>
+            <a href="/warehouse/labels?format=compact{% if locatie_filter %}&locatie={{ locatie_filter|urlencode }}{% endif %}{% if category_filter %}&categorie={{ category_filter|urlencode }}{% endif %}" class="btn btn-sm" style="background:#7c3aed;color:#fff;text-decoration:none" target="_blank">🏷️ Artikellabels</a>
+            <a href="/warehouse/qr-codes{% if locatie_filter %}?locatie={{ locatie_filter|urlencode }}{% endif %}" class="btn btn-sm" style="background:#334155;color:#fff;text-decoration:none" target="_blank">🏷️ Locatie-QR</a>
+            {% if can_edit %}
+            <a href="/warehouse/new{% if locatie_filter %}?locatie={{ locatie_filter|urlencode }}{% endif %}" class="btn btn-primary">+ Nieuw artikel</a>
+            {% endif %}
+        </div>
+    </div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;font-size:12px">
+        <a href="/warehouse/movements" class="btn btn-sm" style="background:#f1f5f9;color:#334155;text-decoration:none">📋 Mutaties</a>
+        <a href="/warehouse/report" class="btn btn-sm" style="background:#f1f5f9;color:#334155;text-decoration:none">🔍 Zoeken & rapporten</a>
+        <a href="/warehouse/groups" class="btn btn-sm" style="background:#f1f5f9;color:#334155;text-decoration:none">📦 Groepen</a>
+        <a href="/warehouse/categories" class="btn btn-sm" style="background:#f1f5f9;color:#334155;text-decoration:none">🗂️ Categorieën</a>
+        {% if can_operate() %}
+        <a href="/warehouse/planner-voorraad" class="btn btn-sm" style="background:#fffbeb;color:#92400e;border:1px solid #fcd34d;text-decoration:none">🏭 Magazijn planning (CM / Frigo)</a>
+        <a href="/warehouse/import" class="btn btn-sm" style="background:#f1f5f9;color:#166534;text-decoration:none">📥 Importeren (Excel)</a>
+        {% endif %}
         {% if current_user.has_role('admin') %}
-        <a href="/warehouse/duplicates" class="btn btn-sm" style="background:#e67e22;color:white">🔍 {{ _('Duplicates') }}</a>
-        {% if can_operate() %}<a href="/warehouse/inventory" class="btn btn-sm" style="background:#27ae60;color:white">📋 {{ _('Inventory') }}</a>{% endif %}
+        <a href="/warehouse/duplicates" class="btn btn-sm" style="background:#f1f5f9;color:#c2410c;text-decoration:none">🔍 Duplicaten</a>
+        {% if can_operate() %}<a href="/warehouse/inventory" class="btn btn-sm" style="background:#f1f5f9;color:#1d4ed8;text-decoration:none">📋 Inventarisatie</a>{% endif %}
         {% endif %}
         {% if current_user.has_role('admin', 'director') and logistiek_group_id %}
-        <a href="/warehouse?group={{ logistiek_group_id }}" class="btn btn-sm" style="background:#e67e22;color:white">📦 Logistiek-Oktopus</a>
+        <a href="/warehouse?group={{ logistiek_group_id }}" class="btn btn-sm" style="background:#fff7ed;color:#c2410c;border:1px solid #fdba74;text-decoration:none">📦 Logistiek-Oktopus</a>
         {% endif %}
-        {% if can_operate() %}<a href="/warehouse/new" class="btn btn-primary">+ {{ _('New Item') }}</a>{% endif %}
     </div>
 </div>
 
-<!-- SCANNER BLOCK -->
-<div id="whScannerBlock" style="display:none;margin-bottom:16px;padding:16px;background:#f0f7ff;border-radius:12px;border:2px solid #3498db">
+<!-- INLINE SCANNER BLOK -->
+<div id="whScannerBlock" style="display:none;margin-bottom:14px;padding:14px 16px;background:#f0f7ff;border-radius:10px;border:2px solid #2563eb">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
-        <h3 style="margin:0;font-size:14px">📷 {{ _('Scan Warehouse QR / Barcode') }}</h3>
-        <button type="button" onclick="toggleWhScanner()" style="background:none;border:none;font-size:18px;cursor:pointer;color:#999">✕</button>
+        <div>
+            <strong style="font-size:14px">📷 Scan artikel-QR, barcode, serienummer of bak-QR</strong>
+            <a href="/warehouse/scan" style="font-size:12px;color:#2563eb;margin-left:8px">Volledig scherm →</a>
+        </div>
+        <button type="button" onclick="toggleWhScanner()" style="background:none;border:none;font-size:18px;cursor:pointer;color:#64748b">✕</button>
     </div>
-    <div id="whManualBlock" style="display:none">
-        <input type="text" id="whScanInput" placeholder="{{ _('Scan warehouse barcode or type name/code...') }}"
-            style="width:100%;padding:12px;border:2px solid #3498db;border-radius:8px;font-size:16px;font-family:monospace;outline:none"
-            autocomplete="off">
-        <div style="font-size:11px;color:#888;margin-top:4px">{{ _('Honeywell scanner ready — scan to auto-submit') }}</div>
+    <div id="whManualBlock">
+        <div style="display:flex;gap:8px">
+            <input type="text" id="whScanInput" placeholder="Scan QR/barcode of typ code, S/N of locatie (bijv. Lade 04)…"
+                style="flex:1;padding:10px 12px;border:1px solid #2563eb;border-radius:8px;font-size:15px;font-family:monospace;outline:none"
+                autocomplete="off">
+            <button type="button" class="btn btn-sm btn-primary" onclick="submitInlineScan()">Zoeken</button>
+        </div>
+        <div style="font-size:11px;color:#64748b;margin-top:4px">USB-scanner klaar — werkt ook met typen</div>
     </div>
-    <div id="whScanRegion" style="width:100%;max-width:500px;margin:0 auto"></div>
-    <div id="whScanResult" style="margin-top:10px;padding:8px 12px;border-radius:8px;display:none;font-size:13px"></div>
+    <div id="whScanRegion" style="width:100%;max-width:460px;margin:10px auto 0;display:none"></div>
+    <div id="whScanResult" style="margin-top:10px;padding:10px 12px;border-radius:8px;display:none;font-size:13px;background:#fff;border:1px solid #cbd5e1"></div>
 </div>
+
+<!-- ACTIEVE LOCATIE / BAK BANNER -->
+{% if location_info %}
+<div class="card" style="border-left:4px solid #0f766e;background:#f0fdfa;padding:12px 16px;margin-bottom:14px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
+    <div>
+        <strong style="font-size:16px">📍 Locatie / Bak: {{ location_info.locatie }}</strong>
+        <span style="font-size:13px;color:#475569;margin-left:8px">
+            ({{ location_info.item_count }} {{ 'artikel' if location_info.item_count == 1 else 'artikelen' }} · {{ "%g"|format(location_info.total_qty) }} totaal)
+        </span>
+    </div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap">
+        <a href="/warehouse/locatie/{{ location_info.locatie|urlencode }}" class="btn btn-sm btn-primary" style="text-decoration:none">📋 Bakweergave</a>
+        <a href="/warehouse/labels?locatie={{ location_info.locatie|urlencode }}&format=compact" target="_blank" class="btn btn-sm" style="background:#7c3aed;color:#fff;text-decoration:none">🏷️ Labels deze bak</a>
+        <a href="/warehouse/qr-codes?locatie={{ location_info.locatie|urlencode }}" target="_blank" class="btn btn-sm" style="background:#334155;color:#fff;text-decoration:none">🏷️ Bak QR</a>
+        {% if can_edit %}
+        <a href="/warehouse/new?locatie={{ location_info.locatie|urlencode }}" class="btn btn-sm" style="background:#16a34a;color:#fff;text-decoration:none">+ Artikel in bak</a>
+        {% endif %}
+        <a href="/warehouse" class="btn btn-sm" style="background:#e2e8f0;color:#1e293b;text-decoration:none">✕ Alle locaties</a>
+    </div>
+</div>
+{% endif %}
+
 {% if low_stock %}
-<div class="card" style="border-left:4px solid #e74c3c">
+<div class="card" style="border-left:4px solid #dc2626;margin-bottom:14px">
     <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px">
-        <h2 style="margin:0">⚠️ {{ _('Low Stock') }} ({{ low_stock|length }})</h2>
+        <h2 style="margin:0;font-size:16px">⚠️ Lage voorraad ({{ low_stock|length }})</h2>
         {% if current_user.has_role('admin', 'director') %}
         <div style="display:flex;gap:6px;flex-wrap:wrap">
             <form method="POST" action="/warehouse/auto-reorder" style="display:inline">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <input type="hidden" name="next" value="/warehouse">
-                <button type="submit" class="btn btn-sm" style="background:#e67e22;color:#fff">🤖 Genereer bestelaanvragen</button>
+                <button type="submit" class="btn btn-sm" style="background:#ea580c;color:#fff">🤖 Genereer bestelaanvragen</button>
             </form>
-            <a href="/purchase-requests?source=auto_low_stock" class="btn btn-sm" style="background:#3498db;color:#fff">🛒 Bestelaanvragen</a>
+            <a href="/purchase-requests?source=auto_low_stock" class="btn btn-sm" style="background:#2563eb;color:#fff;text-decoration:none">🛒 Bestelaanvragen</a>
         </div>
         {% endif %}
     </div>
     <div class="table-wrap"><table>
-        <tr><th>{{ _('Name') }}</th><th>{{ _('Quantity') }}</th><th>{{ _('Minimum') }}</th><th></th></tr>
+        <tr><th>Artikel</th><th>Locatie</th><th>Voorraad</th><th>Minimum</th><th></th></tr>
         {% for i in low_stock %}
-        <tr><td>{{ i.naam }}</td><td style="color:#e74c3c;font-weight:bold">{{ i.hoeveelheid }} {{ i.eenheid }}</td><td>{{ i.minimum }}</td>
+        <tr>
+            <td><a href="/warehouse/{{ i.id }}" style="font-weight:600;color:#0f172a;text-decoration:none">{{ i.naam }}</a></td>
+            <td>{% if i.clean_loc %}<a href="/warehouse/locatie/{{ i.clean_loc|urlencode }}" style="color:#2563eb;text-decoration:none">📍 {{ i.clean_loc }}</a>{% else %}—{% endif %}</td>
+            <td style="color:#dc2626;font-weight:bold">{{ "%g"|format(i.hoeveelheid) }} {{ i.eenheid }}</td>
+            <td>{{ "%g"|format(i.minimum) }}</td>
             <td style="white-space:nowrap">
                 {% if current_user.has_role('admin', 'director') %}
-                <a href="/purchase-requests/new?item_id={{ i.id }}" class="btn btn-sm" style="background:#e67e22;color:#fff">🛒 Aanvragen</a>
+                <a href="/purchase-requests/new?item_id={{ i.id }}" class="btn btn-sm" style="background:#ea580c;color:#fff;text-decoration:none">🛒 Aanvragen</a>
                 {% endif %}
-                {% if can_operate() %}<a href="/warehouse/{{ i.id }}/edit" class="btn btn-sm btn-primary">{{ _('Edit') }}</a>{% endif %}
-            </td></tr>
+                {% if can_edit %}<a href="/warehouse/{{ i.id }}/edit" class="btn btn-sm btn-primary" style="text-decoration:none">Bewerken</a>{% endif %}
+            </td>
+        </tr>
         {% endfor %}
     </table></div>
 </div>
 {% endif %}
-<div class="filters" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-    <input type="text" id="whSearch" placeholder="🔍 {{ _('Search by name or SPN...') }}" oninput="filterWarehouse(this.value)"
-        style="padding:8px 12px;border:1px solid #ddd;border-radius:8px;font-size:13px;min-width:200px">
-    <div id="whLiveResults" style="display:none;flex-basis:100%;background:#fff;border:1px solid #ddd;border-radius:8px;padding:8px 12px;max-height:280px;overflow:auto"></div>
-    <select onchange="location.href='/warehouse?categorie='+this.value">
-        <option value="">{{ _('All') }} {{ _('Category') }}</option>
+
+<!-- UNIFIED FILTER BAR (filters wissen elkaar NOOIT uit!) -->
+<form method="GET" action="/warehouse" class="filters" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px">
+    {% if locatie_filter %}<input type="hidden" name="locatie" value="{{ locatie_filter }}">{% endif %}
+    {% if category_filter %}<input type="hidden" name="categorie" value="{{ category_filter }}">{% endif %}
+    {% if group_filter %}<input type="hidden" name="group" value="{{ group_filter }}">{% endif %}
+
+    <div style="position:relative;flex:1;min-width:220px;max-width:360px">
+        <input type="text" id="whSearch" name="q" value="{{ q_text }}" placeholder="🔍 Zoek naam, art.nr, S/N, barcode of locatie…"
+               oninput="filterWarehouse(this.value)" autocomplete="off"
+               style="width:100%;padding:8px 12px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px">
+    </div>
+
+    <select onchange="applyWhFilter('locatie', this.value)" style="padding:8px 10px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px">
+        <option value="">📍 Alle MT-locaties</option>
+        {% for loc in locations %}
+        <option value="{{ loc }}" {% if locatie_filter.lower() == loc.lower() %}selected{% endif %}>📍 {{ loc }}</option>
+        {% endfor %}
+    </select>
+
+    <select onchange="applyWhFilter('categorie', this.value)" style="padding:8px 10px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px">
+        <option value="">Alle categorieën</option>
         {% for c in categories %}
-        <option value="{{ c }}" {% if category_filter==c %}selected{% endif %}>{{ c }}</option>
+        <option value="{{ c }}" {% if category_filter == c %}selected{% endif %}>{{ c }}</option>
         {% endfor %}
     </select>
-    <select onchange="location.href='/warehouse?group='+this.value">
-        <option value="">{{ _('All') }} {{ _('Groups') }}</option>
+
+    <select onchange="applyWhFilter('group', this.value)" style="padding:8px 10px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px">
+        <option value="">Alle groepen ({{ groups|length }})</option>
         {% for g in groups %}
-        <option value="{{ g.id }}" {% if group_filter==g.id %}selected{% endif %}>{{ g.name }}{% if g.manufacturer %} ({{ g.manufacturer }}){% endif %}</option>
+        <option value="{{ g.id }}" {% if group_filter == g.id %}selected{% endif %}>{{ g.name }}{% if g.is_factory %} [Planning]{% elif g.manufacturer %} ({{ g.manufacturer }}){% endif %}</option>
         {% endfor %}
     </select>
-    <span id="whSearchCount" style="font-size:12px;color:#888"></span>
-    <button class="btn btn-sm" style="background:#2c3e50;color:white;margin-left:auto" onclick="printSelectedQR()">🖨️ {{ _('Print QR Selected') }}</button>
-    <button class="btn btn-sm" style="background:#27ae60;color:white" onclick="printTransfer()">📋 {{ _('Transfer to person') }}</button>
-    <span style="display:inline-flex;gap:4px;align-items:center;margin-left:8px">
-        <select id="bulkCatSelect" style="padding:6px 8px;border:1px solid #ddd;border-radius:8px;max-width:160px">
-            <option value="">{{ _('Category') }}…</option>
+
+    <div style="display:inline-flex;border:1px solid #cbd5e1;border-radius:8px;overflow:hidden;font-size:12px">
+        <a href="/warehouse{% if locatie_filter or category_filter or group_filter or q_text %}?{% if locatie_filter %}locatie={{ locatie_filter|urlencode }}&{% endif %}{% if category_filter %}categorie={{ category_filter|urlencode }}&{% endif %}{% if group_filter %}group={{ group_filter }}&{% endif %}{% if q_text %}q={{ q_text|urlencode }}{% endif %}{% endif %}"
+           style="padding:7px 10px;text-decoration:none;font-weight:600;background:{{ '#0f172a;color:#fff' if (not mt_only and scope_f == 'all') else '#fff;color:#334155' }}">
+            Alle ({{ total_all_count }})
+        </a>
+        <a href="/warehouse?scope=technical{% if locatie_filter %}&locatie={{ locatie_filter|urlencode }}{% endif %}{% if category_filter %}&categorie={{ category_filter|urlencode }}{% endif %}{% if group_filter %}&group={{ group_filter }}{% endif %}{% if q_text %}&q={{ q_text|urlencode }}{% endif %}"
+           style="padding:7px 10px;text-decoration:none;font-weight:600;border-left:1px solid #cbd5e1;background:{{ '#2563eb;color:#fff' if (not mt_only and scope_f == 'technical') else '#fff;color:#334155' }}">
+            🔧 Techniek ({{ total_tech_count }})
+        </a>
+        <a href="/warehouse?mt_only=1{% if locatie_filter %}&locatie={{ locatie_filter|urlencode }}{% endif %}{% if category_filter %}&categorie={{ category_filter|urlencode }}{% endif %}{% if group_filter %}&group={{ group_filter }}{% endif %}{% if q_text %}&q={{ q_text|urlencode }}{% endif %}"
+           style="padding:7px 10px;text-decoration:none;font-weight:600;border-left:1px solid #cbd5e1;background:{{ '#0f766e;color:#fff' if mt_only else '#fff;color:#334155' }}">
+            📍 Alleen MT ({{ mt_tech_count }})
+        </a>
+        <a href="/warehouse?scope=factory{% if locatie_filter %}&locatie={{ locatie_filter|urlencode }}{% endif %}{% if category_filter %}&categorie={{ category_filter|urlencode }}{% endif %}{% if group_filter %}&group={{ group_filter }}{% endif %}{% if q_text %}&q={{ q_text|urlencode }}{% endif %}"
+           style="padding:7px 10px;text-decoration:none;font-weight:600;border-left:1px solid #cbd5e1;background:{{ '#d97706;color:#fff' if (not mt_only and scope_f == 'factory') else '#fff;color:#334155' }}">
+            🏭 Planning ({{ total_factory_count }})
+        </a>
+    </div>
+
+    <button type="submit" class="btn btn-sm btn-primary">Zoeken</button>
+    {% if q_text or locatie_filter or category_filter or group_filter or mt_only or scope_f != 'all' %}
+    <a href="/warehouse" class="btn btn-sm" style="background:#fee2e2;color:#991b1b;text-decoration:none">✕ Reset</a>
+    {% endif %}
+    <span id="whSearchCount" style="font-size:12px;color:#64748b"></span>
+</form>
+<div id="whLiveResults" style="display:none;margin-bottom:12px;background:#fff;border:1px solid #cbd5e1;border-radius:8px;padding:10px 12px;max-height:260px;overflow:auto"></div>
+
+<!-- BULK ACTIES -->
+<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:10px">
+    <button class="btn btn-sm" style="background:#7c3aed;color:#fff" onclick="printSelectedQR()">🏷️ Geselecteerde labels</button>
+    <button class="btn btn-sm" style="background:#16a34a;color:#fff" onclick="printTransfer()">📋 Overboeken naar persoon</button>
+    {% if can_edit %}
+    <span style="display:inline-flex;gap:4px;align-items:center">
+        <select id="bulkCatSelect" style="padding:5px 8px;border:1px solid #cbd5e1;border-radius:6px;font-size:12px">
+            <option value="">Categorie…</option>
             {% for c in categories %}<option value="{{ c }}">{{ c }}</option>{% endfor %}
         </select>
-        {% if can_operate() %}
-        <button class="btn btn-sm" style="background:#16a085;color:white" onclick="bulkMoveCategory()">{{ _('Move') }}</button>
-        {% endif %}
+        <button class="btn btn-sm" style="background:#0f766e;color:#fff" onclick="bulkMoveCategory()">Verplaats</button>
     </span>
+    {% endif %}
     {% if current_user.has_role('admin', 'director') %}
-    <button class="btn btn-sm" style="background:#e67e22;color:white" onclick="transferToOktopus()">→ Logistiek</button>
+    <button class="btn btn-sm" style="background:#ea580c;color:#fff" onclick="transferToOktopus()">→ Logistiek-Oktopus</button>
     {% endif %}
 </div>
-<div class="card" style="padding:0">
-    <div class="table-wrap"><table>
-        <tr><th style="width:30px"><input type="checkbox" id="selectAllQR" onclick="toggleAllQR(this)"></th><th>{{ _('Name') }}</th><th>SPN</th><th>{{ _('Category') }}</th><th class="hide-mobile">{{ _('Type') }}</th><th class="hide-mobile">{{ _('Group') }}</th><th class="hide-mobile">{{ _('Location') }}</th><th>{{ _('Quantity') }}</th><th>{{ _('Unit') }}</th>{% if not is_mechanic %}<th class="hide-mobile">{{ _('Price') }}</th>{% endif %}<th style="width:120px"></th></tr>
-        {% for i in items %}
-        <tr class="wh-row" data-name="{{ i.naam|lower }}" data-spn="{{ (i.supplier_part_number or '')|lower }}">
-            <td><input type="checkbox" class="qr-check" data-id="{{ i.id }}" data-name="{{ i.naam }}" data-spn="{{ i.supplier_part_number or '' }}"></td>
-            <td class="wh-name">{{ i.naam }}</td>
-            <td class="wh-spn" style="font-size:11px;color:#888">{{ i.supplier_part_number or '—' }}</td>
-            <td>
-                {% if can_operate() %}
-                <select class="cat-move-sel" data-id="{{ i.id }}" onchange="moveItemCategory(this)"
-                        style="padding:2px 4px;border:1px solid transparent;border-radius:4px;font-size:12px;max-width:120px;background:transparent"
-                        title="{{ _('Move to category') }}">
-                    <option value="" {% if not i.categorie %}selected{% endif %}>—</option>
-                    {% for c in categories %}
-                    <option value="{{ c }}" {% if i.categorie == c %}selected{% endif %}>{{ c }}</option>
-                    {% endfor %}
-                    {% if i.categorie and i.categorie not in categories %}
-                    <option value="{{ i.categorie }}" selected>{{ i.categorie }}</option>
-                    {% endif %}
-                </select>
-                {% else %}
-                {{ i.categorie or '—' }}
-                {% endif %}
-            </td>
-            <td class="hide-mobile" style="font-size:11px">
-                {% set type_labels = {
-                    'part': '⚙️ ' + _('Spare part'),
-                    'consumable': '📦 ' + _('Consumable'),
-                    'tool': '🔧 ' + _('Tool'),
-                    'material': '🧵 ' + _('Material'),
-                    'chemical': '🧪 ' + _('Chemical'),
-                    'electrical': '⚡ ' + _('Electrical'),
-                    'filter': '🔧 ' + _('Filter'),
-                    'oil': '🛢️ ' + _('Oil'),
-                    'grease': '🧴 ' + _('Grease'),
-                    'coolant': '💧 ' + _('Coolant'),
-                    'packaging': '📦 ' + _('Packaging'),
-                    'other': '📋 ' + _('Other')
-                } %}
-                {% if i.consumable_type %}
-                    <span style="background:#e8f5e9;padding:2px 6px;border-radius:4px">{{ type_labels.get(i.consumable_type, i.consumable_type) }}</span>
-                    {% if i.consumable_subtype %}<div style="color:#888;margin-top:2px">{{ i.consumable_subtype }}</div>{% endif %}
-                {% else %}
-                    <span style="color:#e74c3c" title="{{ _('Not set') }}">{{ _('— not set —') }}</span>
-                {% endif %}
-            </td>
-            <td class="hide-mobile">{% if i.group %}<a href="/warehouse?group={{ i.group.id }}" style="color:#3498db">{{ i.group.name }}</a>{% elif i.contractor %}<span style="color:#e67e22">📦 {{ i.contractor.company_name }}</span>{% else %}—{% endif %}</td>
-            <td class="hide-mobile">{% if i.locatie %}📍 {{ i.locatie }}{% else %}—{% endif %}</td>
-            <td style="{% if i.hoeveelheid <= i.minimum %}color:#e74c3c;font-weight:bold{% endif %}">
-                <span id="qty-display-{{ i.id }}">{{ i.hoeveelheid }}</span>
-                {% if can_operate() %}<button class="btn btn-sm" style="background:#f0f2f5;padding:2px 6px;font-size:11px;margin-left:4px" onclick="editQty({{ i.id }})" title="{{ _('Edit quantity') }}">✏️</button>{% endif %}
-            </td>
-            <td>{{ i.eenheid }}</td>
-            {% if not is_mechanic %}
-            <td class="hide-mobile">€{{ "%.2f"|format(i.prijs) }}</td>
-            {% endif %}
-            <td style="white-space:nowrap">
-                <div style="display:inline-flex;gap:2px;flex-wrap:nowrap">
-                {% if not is_mechanic and can_operate() %}
-                <a href="/warehouse/{{ i.id }}/edit" class="btn btn-sm btn-primary" style="padding:3px 5px;font-size:11px">{{ _('Edit') }}</a>
-                <a href="/warehouse/{{ i.id }}/transfer" class="btn btn-sm" style="background:#8e44ad;color:white;padding:3px 5px;font-size:11px" title="{{ _('Transfer') }}">📦</a>
-                <button class="btn btn-sm btn-success" style="padding:3px 5px;font-size:11px" onclick="document.getElementById('mv-{{ i.id }}').style.display='table-row'">+</button>
-                {% endif %}
-                <div class="dropdown" style="display:inline-block;position:relative">
-                    <button class="btn btn-sm" style="background:#6c757d;color:white;padding:3px 5px;font-size:11px" onclick="toggleDrop(this)">⋯</button>
-                    <div class="drop-menu" style="display:none;position:absolute;right:0;top:100%;background:white;border:1px solid #ddd;border-radius:6px;box-shadow:0 4px 12px rgba(0,0,0,.15);z-index:100;min-width:140px;padding:4px 0">
-                        <a href="/api/warehouse/qr/{{ i.id }}" target="_blank" style="display:block;padding:6px 12px;font-size:12px;color:#333;text-decoration:none">📱 QR</a>
-                        <a href="#" onclick="showBarcode('{{ i.id }}', '{{ i.naam }}', '{{ i.supplier_part_number or '' }}');return false" style="display:block;padding:6px 12px;font-size:12px;color:#333;text-decoration:none">||| {{ _('Barcode') }}</a>
-                        <a href="/warehouse/labels?ids={{ i.id }}" target="_blank" style="display:block;padding:6px 12px;font-size:12px;color:#333;text-decoration:none">🏷️ {{ _('Label') }}</a>
-                        {% if not is_mechanic %}
-                        <a href="/warehouse/{{ i.id }}/prices" style="display:block;padding:6px 12px;font-size:12px;color:#333;text-decoration:none">💰 {{ _('Prices') }}</a>
-                        {% if can_operate() %}<form method="POST" action="/warehouse/{{ i.id }}/delete" style="margin:0" onsubmit="return confirm('{{ _('Delete') }} {{ i.naam }}?')">
-                            <button type="submit" style="display:block;width:100%;padding:6px 12px;font-size:12px;color:#e74c3c;background:none;border:none;text-align:left;cursor:pointer">🗑 {{ _('Delete') }}</button>
-                        </form>{% endif %}
-                        {% endif %}
+
+<!-- HOOFDTABEL -->
+<div class="card" style="padding:0;overflow:hidden">
+    <div class="table-wrap">
+        <table style="width:100%">
+            <tr>
+                <th style="width:28px"><input type="checkbox" id="selectAllQR" onclick="toggleAllQR(this)"></th>
+                <th>Artikel / Model / S/N</th>
+                <th>MT-Locatie / Bak</th>
+                <th>Type / Categorie</th>
+                <th class="hide-mobile">Groep</th>
+                <th>Voorraad</th>
+                {% if not is_mechanic %}<th class="hide-mobile">Prijs</th>{% endif %}
+                <th style="width:145px">Acties</th>
+            </tr>
+            {% for i in items %}
+            <tr class="wh-row"
+                data-name="{{ i.naam|lower }}"
+                data-spn="{{ i.clean_spn|lower }}"
+                data-sn="{{ i.clean_sn|lower }}"
+                data-loc="{{ i.clean_loc|lower }}"
+                data-bc="{{ i.clean_bc|lower }}"
+                data-cat="{{ (i.categorie or '')|lower }}"
+                style="border-left:4px solid {{ i.accent_color }}">
+                <td><input type="checkbox" class="qr-check" data-id="{{ i.id }}"></td>
+                <td>
+                    <a href="/warehouse/{{ i.id }}" class="wh-name" style="font-weight:700;color:#0f172a;text-decoration:none;font-size:14px">{{ i.naam }}</a>
+                    <div style="font-size:11px;color:#64748b;margin-top:2px;display:flex;gap:8px;flex-wrap:wrap">
+                        <span style="font-family:monospace">{{ i.qr_code }}</span>
+                        {% if i.clean_spn %}<span class="wh-spn" style="font-family:monospace;color:#334155">Art: <strong>{{ i.clean_spn }}</strong></span>{% endif %}
+                        {% if i.clean_sn %}<span class="wh-sn" style="font-family:monospace;color:#0f172a">S/N: <strong>{{ i.clean_sn }}</strong></span>{% endif %}
                     </div>
-                </div>
-                </div>
-            </td>
-        </tr>
-        <tr id="mv-{{ i.id }}" style="display:none; background:#f8f9fa">
-            <td colspan="6" style="padding:10px">
-                <form method="POST" action="/warehouse/{{ i.id }}/move" style="display:flex; gap:8px; align-items:center; flex-wrap:wrap">
-                    <select name="type" style="padding:8px;border:1px solid #ddd;border-radius:8px"><option value="inkomend">{{ _('Incoming') }}</option><option value="uitgaand">{{ _('Outgoing') }}</option></select>
-                    <input type="number" name="hoeveelheid" step="0.1" min="0.1" placeholder="{{ _('Quantity') }}" style="width:80px;padding:8px;border:1px solid #ddd;border-radius:8px">
-                    <input type="text" name="opmerking" placeholder="{{ _('Comment') }}" style="padding:8px;border:1px solid #ddd;border-radius:8px;flex:1;min-width:100px">
-                    <button type="submit" class="btn btn-sm btn-primary">OK</button>
-                </form>
-            </td>
-        </tr>
-        {% endfor %}
-    </table></div>
+                </td>
+                <td class="wh-loc">
+                    {% if i.clean_loc %}
+                    <a href="/warehouse/locatie/{{ i.clean_loc|urlencode }}" style="display:inline-block;background:{{ '#d97706' if i.is_factory else ('#0f172a' if i.is_mt else '#64748b') }};color:#fff;padding:3px 9px;border-radius:6px;font-size:12px;font-weight:700;text-decoration:none;white-space:nowrap">📍 {{ i.clean_loc }}</a>
+                    {% else %}
+                    <span style="color:#d97706;font-size:11px;background:#fffbeb;padding:2px 6px;border-radius:4px">Geen locatie</span>
+                    {% endif %}
+                </td>
+                <td>
+                    <span style="display:inline-block;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:600;color:{{ i.accent_color }};background:{{ i.accent_bg }}">{{ i.type_label }}</span>
+                    {% if i.categorie %}<div class="wh-cat" style="font-size:11px;color:#475569;margin-top:2px">{{ i.categorie }}</div>{% endif %}
+                </td>
+                <td class="hide-mobile" style="font-size:12px">
+                    {% if i.group %}<a href="/warehouse?group={{ i.group.id }}" style="color:#2563eb;text-decoration:none">{{ i.group.name }}</a>
+                    {% elif i.contractor %}<span style="color:#c2410c">{{ i.contractor.company_name }}</span>
+                    {% else %}—{% endif %}
+                </td>
+                <td style="white-space:nowrap">
+                    <strong id="qty-display-{{ i.id }}" style="font-size:15px;color:{{ '#dc2626' if i.low_stock else '#0f172a' }}">{{ "%g"|format(i.hoeveelheid) }}</strong>
+                    <span style="font-size:12px;color:#64748b">{{ i.eenheid }}</span>
+                    {% if i.low_stock %}<div style="font-size:10px;color:#dc2626">min {{ "%g"|format(i.minimum) }}</div>{% endif %}
+                    {% if can_edit %}<button type="button" class="btn btn-sm" style="background:#f1f5f9;padding:2px 5px;font-size:11px;margin-left:3px" onclick="editQty({{ i.id }})" title="Aantal snel aanpassen">✏️</button>{% endif %}
+                </td>
+                {% if not is_mechanic %}
+                <td class="hide-mobile" style="font-size:12px">€{{ "%.2f"|format(i.prijs or 0) }}</td>
+                {% endif %}
+                <td style="white-space:nowrap">
+                    <div style="display:inline-flex;gap:3px;align-items:center">
+                        <a href="/warehouse/{{ i.id }}" class="btn btn-sm" style="background:#f1f5f9;color:#1e293b;padding:4px 7px;font-size:12px;text-decoration:none" title="Artikelpas">📋</a>
+                        {% if can_edit %}
+                        <a href="/warehouse/{{ i.id }}/edit" class="btn btn-sm btn-primary" style="padding:4px 7px;font-size:12px;text-decoration:none" title="Bewerken">✏️</a>
+                        <button type="button" class="btn btn-sm" style="background:#0f766e;color:#fff;padding:4px 7px;font-size:12px" onclick="toggleQuickMove({{ i.id }})" title="In / Uit boeken">±</button>
+                        {% endif %}
+                        <a href="/warehouse/labels?ids={{ i.id }}&format=compact" target="_blank" class="btn btn-sm" style="background:#7c3aed;color:#fff;padding:4px 7px;font-size:12px;text-decoration:none" title="QR-label afdrukken">🏷️</a>
+                        <div class="dropdown" style="display:inline-block;position:relative">
+                            <button type="button" class="btn btn-sm" style="background:#64748b;color:#fff;padding:4px 7px;font-size:12px" onclick="toggleDrop(this)">⋯</button>
+                            <div class="drop-menu" style="display:none;position:absolute;right:0;top:100%;background:#fff;border:1px solid #cbd5e1;border-radius:8px;box-shadow:0 6px 16px rgba(0,0,0,.14);z-index:100;min-width:160px;padding:4px 0">
+                                <a href="/warehouse/labels?ids={{ i.id }}&format=standard" target="_blank" style="display:block;padding:7px 12px;font-size:12px;color:#1e293b;text-decoration:none">🏷️ Groot label</a>
+                                <a href="/api/warehouse/qr/{{ i.id }}" target="_blank" style="display:block;padding:7px 12px;font-size:12px;color:#1e293b;text-decoration:none">⬇ QR afbeelding</a>
+                                <a href="#" onclick="showBarcode('{{ i.id }}', '{{ i.naam|e }}', '{{ i.clean_bc or i.clean_spn or i.qr_code }}');return false" style="display:block;padding:7px 12px;font-size:12px;color:#1e293b;text-decoration:none">||| Barcode tonen</a>
+                                {% if can_edit %}
+                                <a href="/warehouse/{{ i.id }}/transfer" style="display:block;padding:7px 12px;font-size:12px;color:#1e293b;text-decoration:none">📦 Overboeken naar persoon</a>
+                                {% endif %}
+                                {% if current_user.has_role('admin', 'director') %}
+                                <a href="/warehouse/{{ i.id }}/prices" style="display:block;padding:7px 12px;font-size:12px;color:#1e293b;text-decoration:none">💰 Leveranciersprijzen</a>
+                                {% endif %}
+                                {% if current_user.has_role('admin') %}
+                                <form method="POST" action="/warehouse/{{ i.id }}/delete" style="margin:0" onsubmit="return confirm('{{ _('Delete') }} {{ i.naam|e }}?')">
+                                    <button type="submit" style="display:block;width:100%;padding:7px 12px;font-size:12px;color:#dc2626;background:none;border:none;text-align:left;cursor:pointer">🗑 Verwijderen</button>
+                                </form>
+                                {% endif %}
+                            </div>
+                        </div>
+                    </div>
+                </td>
+            </tr>
+            {% if can_edit %}
+            <tr id="qm-row-{{ i.id }}" style="display:none;background:#f8fafc">
+                <td colspan="8" style="padding:10px 14px">
+                    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+                        <strong style="font-size:13px">Mutatie {{ i.naam }}:</strong>
+                        <select id="qm-type-{{ i.id }}" style="padding:6px 8px;border:1px solid #cbd5e1;border-radius:6px;font-size:13px">
+                            <option value="uitgaand">📤 Uitgaand</option>
+                            <option value="inkomend">📥 Inkomend</option>
+                        </select>
+                        <input type="number" id="qm-qty-{{ i.id }}" value="1" step="0.1" min="0.1" style="width:80px;padding:6px 8px;border:1px solid #cbd5e1;border-radius:6px;font-size:13px">
+                        <input type="text" id="qm-note-{{ i.id }}" placeholder="Opmerking…" style="flex:1;min-width:150px;padding:6px 8px;border:1px solid #cbd5e1;border-radius:6px;font-size:13px">
+                        <button type="button" class="btn btn-sm btn-primary" onclick="saveRowMove({{ i.id }})">Opslaan</button>
+                        <button type="button" class="btn btn-sm" style="background:#e2e8f0;color:#1e293b" onclick="toggleQuickMove({{ i.id }})">Sluiten</button>
+                    </div>
+                </td>
+            </tr>
+            {% endif %}
+            {% endfor %}
+        </table>
+    </div>
 </div>
 
 {% if current_user.has_role('admin', 'director') and oktopus_items %}
-<div class="card" style="padding:0;border-left:4px solid #e67e22">
-    <div style="padding:12px 16px;background:#fff8f0;display:flex;justify-content:space-between;align-items:center">
+<div class="card" style="padding:0;border-left:4px solid #ea580c;margin-top:16px">
+    <div style="padding:12px 16px;background:#fff8f0;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
         <div>
             <h2 style="margin:0;font-size:16px;display:inline">📦 Logistiek — Oktopus ({{ oktopus_items|length }})</h2>
-            {% if oktopus_low %}<span style="color:#e74c3c;font-size:12px;margin-left:8px">⚠ {{ oktopus_low|length }} {{ _('low stock') }}</span>{% endif %}
+            {% if oktopus_low %}<span style="color:#dc2626;font-size:12px;margin-left:8px">⚠ {{ oktopus_low|length }} lage voorraad</span>{% endif %}
         </div>
         <div style="display:flex;gap:6px">
-            <a href="/warehouse?group={{ logistiek_group_id }}" class="btn btn-sm" style="background:#e67e22;color:white">{{ _('Open all') }}</a>
+            <a href="/warehouse?group={{ logistiek_group_id }}" class="btn btn-sm" style="background:#ea580c;color:#fff;text-decoration:none">Alles openen</a>
             <form method="POST" action="/warehouse/transfer-from-oktopus" style="display:inline" id="returnForm">
                 <input type="hidden" name="ids" id="returnIds">
-                {% if can_operate() %}<button type="submit" class="btn btn-sm" style="background:#27ae60;color:white" onclick="returnSelectedFromOktopus()">← {{ _('Return to main') }}</button>{% endif %}
+                {% if can_edit %}<button type="submit" class="btn btn-sm" style="background:#16a34a;color:#fff" onclick="returnSelectedFromOktopus()">← Terug naar hoofd</button>{% endif %}
             </form>
         </div>
     </div>
     <div class="table-wrap"><table>
-        <tr><th style="width:30px"><input type="checkbox" id="selectAllReturn" onclick="toggleAllReturn(this)"></th><th>{{ _('Name') }}</th><th>SPN</th><th>{{ _('Category') }}</th><th>{{ _('Quantity') }}</th><th>{{ _('Unit') }}</th><th>{{ _('Price') }}</th><th></th></tr>
+        <tr><th style="width:28px"><input type="checkbox" id="selectAllReturn" onclick="toggleAllReturn(this)"></th><th>Artikel</th><th>SPN / S/N</th><th>Locatie</th><th>Voorraad</th><th></th></tr>
         {% for i in oktopus_items %}
-        <tr class="wh-row-oktopus" data-name="{{ i.naam|lower }}" data-spn="{{ (i.supplier_part_number or '')|lower }}">
+        <tr class="wh-row-oktopus" data-name="{{ i.naam|lower }}" data-spn="{{ (i.clean_spn ~ ' ' ~ i.clean_sn)|lower }}" data-loc="{{ i.clean_loc|lower }}">
             <td><input type="checkbox" class="return-check" data-id="{{ i.id }}"></td>
-            <td class="wh-name">{{ i.naam }}</td>
-            <td class="wh-spn" style="font-size:11px;color:#888">{{ i.supplier_part_number or '—' }}</td>
-            <td>{{ i.categorie or '—' }}</td>
-            <td style="{% if i.hoeveelheid <= i.minimum %}color:#e74c3c;font-weight:bold{% endif %}">{{ i.hoeveelheid }}</td>
-            <td>{{ i.eenheid }}</td>
-            <td>€{{ "%.2f"|format(i.prijs) }}</td>
+            <td><a href="/warehouse/{{ i.id }}" style="font-weight:600;color:#0f172a;text-decoration:none">{{ i.naam }}</a></td>
+            <td style="font-size:12px;font-family:monospace">{{ i.clean_spn or '—' }}{% if i.clean_sn %} · S/N: {{ i.clean_sn }}{% endif %}</td>
+            <td style="font-size:12px">{{ '📍 ' + i.clean_loc if i.clean_loc else '—' }}</td>
+            <td style="font-weight:bold;color:{{ '#dc2626' if i.low_stock else '#0f172a' }}">{{ "%g"|format(i.hoeveelheid) }} {{ i.eenheid }}</td>
             <td style="white-space:nowrap">
-                {% if can_operate() %}<a href="/warehouse/{{ i.id }}/edit" class="btn btn-sm btn-primary">{{ _('Edit') }}</a>
-                <form method="POST" action="/warehouse/transfer-from-oktopus" style="display:inline">
-                    <input type="hidden" name="ids" value="{{ i.id }}">
-                    <button type="submit" class="btn btn-sm" style="background:#27ae60;color:white;padding:4px 8px" title="{{ _('Return to main warehouse') }}">←</button>
-                </form>{% endif %}
+                <a href="/warehouse/{{ i.id }}" class="btn btn-sm" style="background:#f1f5f9;color:#1e293b;text-decoration:none">📋</a>
+                {% if can_edit %}<a href="/warehouse/{{ i.id }}/edit" class="btn btn-sm btn-primary" style="text-decoration:none">✏️</a>{% endif %}
             </td>
         </tr>
         {% endfor %}
     </table></div>
 </div>
 {% endif %}
-<div id="barcodeModal" style="display:none;position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.7);z-index:1000;justify-content:center;align-items:center">
-    <div style="background:white;border-radius:16px;padding:24px;max-width:420px;width:90%;text-align:center">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
+
+<!-- BARCODE MODAL -->
+<div id="barcodeModal" style="display:none;position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.65);z-index:1000;justify-content:center;align-items:center">
+    <div style="background:#fff;border-radius:14px;padding:22px;max-width:420px;width:90%;text-align:center">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
             <h2 id="barcodeTitle" style="margin:0;font-size:16px"></h2>
-            <button onclick="document.getElementById('barcodeModal').style.display='none'" style="background:none;border:none;font-size:22px;cursor:pointer;color:#999">✕</button>
+            <button onclick="document.getElementById('barcodeModal').style.display='none'" style="background:none;border:none;font-size:22px;cursor:pointer;color:#64748b">✕</button>
         </div>
-        <svg id="barcodeSvg" style="max-width:100%;margin:16px 0"></svg>
-        <div id="barcodeText" style="font-size:13px;color:#888;margin-bottom:12px"></div>
-        <button onclick="printBarcode()" class="btn btn-sm" style="background:#3498db;color:white">🖨️ {{ _('Print') }}</button>
+        <svg id="barcodeSvg" style="max-width:100%;margin:12px 0"></svg>
+        <div id="barcodeText" style="font-size:13px;color:#64748b;margin-bottom:12px"></div>
+        <button onclick="printBarcode()" class="btn btn-sm btn-primary">🖨️ Afdrukken</button>
     </div>
 </div>
 
@@ -251,21 +368,36 @@
 <script src="/static/js/scanner-common.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js"></script>
 <script>
-function showBarcode(id, name, spn) {
-    const code = spn || ('W' + String(id).padStart(5, '0'));
+function escWh(v) {
+    const d = document.createElement('div');
+    d.textContent = String(v || '');
+    return d.innerHTML;
+}
+
+function whFetchJson(url, opts) {
+    if (typeof window.csrfFetch === 'function') return window.csrfFetch(url, opts);
+    opts = opts || {};
+    opts.headers = opts.headers || {};
+    const m = document.querySelector('meta[name="csrf-token"]');
+    if (m && m.content) opts.headers['X-CSRFToken'] = m.content;
+    return fetch(url, opts);
+}
+
+function applyWhFilter(key, val) {
+    const u = new URL(window.location.href);
+    u.searchParams.delete('page');
+    if (val) u.searchParams.set(key, val);
+    else u.searchParams.delete(key);
+    window.location.href = u.toString();
+}
+
+function showBarcode(id, name, code) {
     document.getElementById('barcodeTitle').textContent = name;
     document.getElementById('barcodeText').textContent = code;
     try {
-        JsBarcode('#barcodeSvg', code, {
-            format: 'CODE128',
-            width: 2,
-            height: 80,
-            displayValue: true,
-            fontSize: 14,
-            margin: 10
-        });
+        JsBarcode('#barcodeSvg', code, { format: 'CODE128', width: 2, height: 75, displayValue: true, fontSize: 14, margin: 10 });
     } catch(e) {
-        document.getElementById('barcodeSvg').innerHTML = '<text x="10" y="30" fill="red">Error: ' + e.message + '</text>';
+        document.getElementById('barcodeSvg').innerHTML = '<text x="10" y="30" fill="red">Fout: ' + escWh(e.message) + '</text>';
     }
     document.getElementById('barcodeModal').style.display = 'flex';
 }
@@ -275,20 +407,18 @@ function printBarcode() {
     const name = document.getElementById('barcodeTitle').textContent;
     const code = document.getElementById('barcodeText').textContent;
     const w = window.open('', '_blank');
-    w.document.write('<html><body style="text-align:center;font-family:sans-serif"><h3>' + name + '</h3>' + svg + '<p>' + code + '</p><script>setTimeout(function(){window.print();window.close()},500)<\/script></body></html>');
+    w.document.write('<html><body style="text-align:center;font-family:sans-serif"><h3>' + escWh(name) + '</h3>' + svg + '<p>' + escWh(code) + '</p><script>setTimeout(function(){window.print();window.close()},400)<\/script></body></html>');
     w.document.close();
 }
-
 document.getElementById('barcodeModal').addEventListener('click', function(e) { if (e.target === this) this.style.display = 'none'; });
-</script>
-<script>
+
 let whScanner = null;
 let whActive = false;
 
 function toggleWhScanner() {
     const block = document.getElementById('whScannerBlock');
     if (whActive) {
-        if (whScanner) { whScanner.stop(); whScanner = null; }
+        if (whScanner) { whScanner.stop().catch(()=>{}); whScanner = null; }
         block.style.display = 'none';
         whActive = false;
     } else {
@@ -296,13 +426,10 @@ function toggleWhScanner() {
         whActive = true;
         const mobile = (typeof ScannerCommon !== 'undefined') ? ScannerCommon.isMobile() : false;
         if (mobile) {
-            document.getElementById('whManualBlock').style.display = 'none';
             document.getElementById('whScanRegion').style.display = '';
             startWhScan();
         } else {
-            // PC: external USB scanner types into the input — no camera
             document.getElementById('whScanRegion').style.display = 'none';
-            document.getElementById('whManualBlock').style.display = '';
             const inp = document.getElementById('whScanInput');
             inp.value = '';
             inp.focus();
@@ -318,98 +445,146 @@ function startWhScan() {
             { facingMode: "environment" },
             {
                 fps: 10,
-                qrbox: function(viewfinderWidth, viewfinderHeight) {
-                    let minEdge = Math.min(viewfinderWidth, viewfinderHeight);
-                    let size = Math.floor(minEdge * 0.9);
-                    return { width: Math.max(size, 300), height: Math.floor(size * 0.5) };
+                qrbox: function(vw, vh) {
+                    let s = Math.floor(Math.min(vw, vh) * 0.85);
+                    return { width: Math.max(s, 240), height: Math.max(s, 240) };
                 },
-                aspectRatio: 1.5,
-                disableFlip: false,
                 formatsToSupport: [
-                    Html5QrcodeSupportedFormats.QR_CODE,
-                    Html5QrcodeSupportedFormats.CODE_128,
-                    Html5QrcodeSupportedFormats.CODE_39,
-                    Html5QrcodeSupportedFormats.CODE_93,
-                    Html5QrcodeSupportedFormats.CODABAR,
-                    Html5QrcodeSupportedFormats.EAN_13,
-                    Html5QrcodeSupportedFormats.EAN_8,
-                    Html5QrcodeSupportedFormats.UPC_A,
-                    Html5QrcodeSupportedFormats.UPC_E,
-                    Html5QrcodeSupportedFormats.ITF,
-                    Html5QrcodeSupportedFormats.RSS_14,
-                    Html5QrcodeSupportedFormats.RSS_EXPANDED
+                    Html5QrcodeSupportedFormats.QR_CODE, Html5QrcodeSupportedFormats.DATA_MATRIX,
+                    Html5QrcodeSupportedFormats.CODE_128, Html5QrcodeSupportedFormats.CODE_39,
+                    Html5QrcodeSupportedFormats.CODE_93, Html5QrcodeSupportedFormats.EAN_13,
+                    Html5QrcodeSupportedFormats.EAN_8, Html5QrcodeSupportedFormats.UPC_A,
+                    Html5QrcodeSupportedFormats.UPC_E, Html5QrcodeSupportedFormats.ITF,
+                    Html5QrcodeSupportedFormats.CODABAR, Html5QrcodeSupportedFormats.PDF_417,
+                    Html5QrcodeSupportedFormats.RSS_14, Html5QrcodeSupportedFormats.RSS_EXPANDED
                 ]
             },
             function(text) {
                 whSearch(text);
-                if (whScanner) { whScanner.stop(); whScanner = null; }
-                whActive = false;
+                if (whScanner) { whScanner.stop().catch(()=>{}); whScanner = null; }
             },
             function() {}
         ).catch(function(err) {
-            document.getElementById('whScanResult').style.display = 'block';
-            document.getElementById('whScanResult').style.background = '#fdf0f0';
-            document.getElementById('whScanResult').textContent = 'Camera error: ' + err;
+            const res = document.getElementById('whScanResult');
+            res.style.display = 'block';
+            res.textContent = 'Camera fout: ' + err;
         });
-    }, 300);
+    }, 250);
+}
+
+function submitInlineScan() {
+    const inp = document.getElementById('whScanInput');
+    const code = inp.value.trim();
+    if (code) {
+        inp.value = '';
+        whSearch(code);
+    }
 }
 
 function whSearch(text) {
     if (typeof ScannerCommon !== 'undefined') text = ScannerCommon.normalizeCode(text);
-    document.getElementById('whScanResult').style.display = 'block';
-    document.getElementById('whScanResult').style.background = '#fff3cd';
-    document.getElementById('whScanResult').textContent = 'Searching: ' + text + '...';
+    const box = document.getElementById('whScanResult');
+    box.style.display = 'block';
+    box.innerHTML = '⏳ Zoeken: <strong>' + escWh(text) + '</strong>…';
 
-    // Always search via API (works for SPN, name, QR data)
-    csrfFetch('/api/warehouse/scan', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({code: text}) })
-    .then(function(r) { return r.json(); }).then(function(d) {
-        if (d.found) {
-            document.getElementById('whScanResult').style.background = '#f0fff0';
-            document.getElementById('whScanResult').innerHTML = '<strong>' + d.name + '</strong> — Qty: ' + d.quantity + ' ' + (d.unit || '') + ' — <a href="/warehouse/' + d.id + '/edit">Open</a>';
-            // Highlight row if visible
-            const rows = document.querySelectorAll('table tr');
-            rows.forEach(function(row) {
-                if (row.querySelector('a[href*="/warehouse/' + d.id + '/edit"]')) {
-                    row.style.background = '#fff3cd';
-                    row.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                    setTimeout(function() { row.style.background = ''; }, 3000);
+    whFetchJson('/api/warehouse/scan', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({code: text}) })
+    .then(r => r.json()).then(d => {
+        if (!d.found && d.result_type === 'planner_only') {
+            box.innerHTML = '<div style="color:#92400e;background:#fffbeb;padding:8px 10px;border-radius:6px;border:1px solid #fcd34y">🏭 ' + escWh(d.message) + '</div>';
+        } else if (!d.found && d.result_type === 'machine') {
+            box.innerHTML = '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><strong>⚙️ ' + escWh(d.message || '') + '</strong>' +
+                (d.machine_id ? '<a href="/machines/' + parseInt(d.machine_id) + '" class="btn btn-sm btn-primary" style="text-decoration:none">Open machine</a>' : '') + '</div>';
+        } else if (!d.found) {
+            let h = '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><strong>❓ ' + escWh(text) + '</strong> — ' + escWh(d.hint || 'Niet gevonden') +
+                ' <a href="/warehouse/scan?code=' + encodeURIComponent(text) + '" class="btn btn-sm" style="background:#e2e8f0;color:#1e293b;text-decoration:none">🔍 Uitgebreid zoeken</a>' +
+                ' <a href="/warehouse/new?barcode=' + encodeURIComponent(text) + '" class="btn btn-sm btn-primary" style="text-decoration:none">+ Nieuw artikel</a></div>';
+            if (d.suggestions && d.suggestions.length) {
+                h += '<div style="margin-top:8px;font-size:12px;color:#475569">Mogelijk bedoelt u: ' +
+                     d.suggestions.slice(0, 5).map(s => '<a href="/warehouse/' + s.id + '" style="font-weight:600;color:#2563eb">' + escWh(s.name) + '</a>' + (s.location ? ' (📍 ' + escWh(s.location) + ')' : '')).join(' · ') +
+                     '</div>';
+            }
+            box.innerHTML = h;
+        } else if (d.result_type === 'location') {
+            let h = '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px">';
+            h += '<div><strong>📍 Bak: ' + escWh(d.locatie) + '</strong> (' + d.count + ' ' + (d.count === 1 ? 'artikel' : 'artikelen') + ')</div>';
+            h += '<div style="display:flex;gap:6px;flex-wrap:wrap">' +
+                 '<a href="/warehouse/locatie/' + encodeURIComponent(d.locatie) + '" class="btn btn-sm btn-primary" style="text-decoration:none">Open bak</a>' +
+                 '<a href="/warehouse/labels?locatie=' + encodeURIComponent(d.locatie) + '&format=compact" target="_blank" class="btn btn-sm" style="background:#7c3aed;color:#fff;text-decoration:none">🏷️ Labels bak</a>' +
+                 '</div></div>';
+            if (d.items && d.items.length) {
+                d.items.forEach(function(it) {
+                    h += '<div style="display:flex;justify-content:space-between;padding:4px 0;border-top:1px solid #f1f5f9">' +
+                         '<a href="/warehouse/' + it.id + '" style="color:#0f172a;font-weight:600;text-decoration:none">' + escWh(it.name) + '</a>' +
+                         '<span style="font-weight:700">' + Number(it.quantity).toLocaleString('nl-BE') + ' ' + escWh(it.unit) + '</span></div>';
+                });
+            } else {
+                h += '<div style="color:#64748b">Deze bak is nog leeg.</div>';
+            }
+            box.innerHTML = h;
+        } else if (d.result_type === 'item') {
+            const it = d.item;
+            let h = '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">';
+            h += '<div><strong style="font-size:15px">' + escWh(it.name) + '</strong>';
+            if (it.spn) h += ' · <span style="font-family:monospace">Art: ' + escWh(it.spn) + '</span>';
+            if (it.serial_number) h += ' · <span style="font-family:monospace;font-weight:700">S/N: ' + escWh(it.serial_number) + '</span>';
+            if (it.location) h += ' · <a href="/warehouse/locatie/' + encodeURIComponent(it.location) + '" style="color:#2563eb;font-weight:700;text-decoration:none">📍 ' + escWh(it.location) + '</a>';
+            h += ' · Voorraad: <strong>' + Number(it.quantity).toLocaleString('nl-BE') + ' ' + escWh(it.unit) + '</strong></div>';
+            h += '<div style="display:flex;gap:6px">' +
+                 '<a href="/warehouse/' + it.id + '" class="btn btn-sm btn-primary" style="text-decoration:none">📋 Artikelpas</a>' +
+                 '<a href="/warehouse/labels?ids=' + it.id + '&format=compact" target="_blank" class="btn btn-sm" style="background:#7c3aed;color:#fff;text-decoration:none">🏷️ Label</a></div></div>';
+            box.innerHTML = h;
+            const row = document.querySelector('a[href="/warehouse/' + it.id + '"]');
+            if (row) {
+                const tr = row.closest('tr');
+                if (tr) {
+                    tr.style.background = '#fef08a';
+                    tr.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    setTimeout(() => { tr.style.background = ''; }, 2800);
                 }
+            }
+        } else if (d.result_type === 'multiple') {
+            let h = '<div style="font-weight:700;margin-bottom:6px">' + d.count + ' resultaten voor "' + escWh(d.query) + '":</div>';
+            d.items.forEach(function(it) {
+                h += '<div style="display:flex;justify-content:space-between;padding:4px 0;border-top:1px solid #f1f5f9">' +
+                     '<a href="/warehouse/' + it.id + '" style="color:#0f172a;font-weight:600;text-decoration:none">' + escWh(it.name) + (it.location ? ' 📍 ' + escWh(it.location) : '') + '</a>' +
+                     '<span>' + Number(it.quantity).toLocaleString('nl-BE') + ' ' + escWh(it.unit) + '</span></div>';
             });
-        } else {
-            document.getElementById('whScanResult').style.background = '#fff3cd';
-            document.getElementById('whScanResult').innerHTML =
-                '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">' +
-                '<strong>❓ ' + text + '</strong> — {{ _("Unknown barcode") }}' +
-                '<a href="/warehouse/new?barcode=' + encodeURIComponent(text) + '" class="btn btn-sm" style="background:#27ae60;color:white;text-decoration:none">+ {{ _("Add New") }}</a>' +
-                '<button class="btn btn-sm" style="background:#eee" onclick="document.getElementById(\'whScanResult\').style.display=\'none\'">{{ _("Ignore") }}</button>' +
-                '</div>';
+            box.innerHTML = h;
         }
     }).catch(function(err) {
-        document.getElementById('whScanResult').style.background = '#fdf0f0';
-        document.getElementById('whScanResult').textContent = 'Error: ' + err;
+        box.innerHTML = '<span style="color:#dc2626">Fout: ' + escWh(err) + '</span>';
     });
 }
 
-// USB scanner (keyboard-wedge): types code + Enter into the manual input
 document.getElementById('whScanInput').addEventListener('keydown', function(e) {
-    if (e.key === 'Enter') {
-        e.preventDefault();
-        const code = this.value.trim();
-        if (code) {
-            this.value = '';
-            whSearch(code);
-        }
-        this.focus();
-    }
+    if (e.key === 'Enter') { e.preventDefault(); submitInlineScan(); }
 });
 
-// Button label: camera on phone, USB scanner on PC
-if (!(typeof ScannerCommon !== 'undefined' && ScannerCommon.isMobile())) {
-    document.getElementById('whScanBtn').textContent = '⌨️ {{ _('Scan') }}';
+function toggleQuickMove(id) {
+    const r = document.getElementById('qm-row-' + id);
+    if (!r) return;
+    r.style.display = (r.style.display === 'none' || !r.style.display) ? 'table-row' : 'none';
 }
-</script>
-<style>#whScanRegion{border:2px solid #3498db;border-radius:12px;overflow:hidden}#whScanRegion video{border-radius:10px}</style>
-<script>
+
+function saveRowMove(id) {
+    const type = document.getElementById('qm-type-' + id).value;
+    const qty = parseFloat(document.getElementById('qm-qty-' + id).value);
+    const note = (document.getElementById('qm-note-' + id).value || '').trim();
+    whFetchJson('/api/warehouse/move', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({item_id: id, type: type, quantity: qty, note: note})
+    }).then(r => r.json()).then(d => {
+        if (d.ok) {
+            const el = document.getElementById('qty-display-' + id);
+            if (el) { el.textContent = Number(d.quantity).toLocaleString('nl-BE'); el.style.color = d.low_stock ? '#dc2626' : '#0f172a'; }
+            toggleQuickMove(id);
+        } else {
+            alert(d.error || 'Fout bij opslaan');
+        }
+    });
+}
+
 function editQty(id) {
     const span = document.getElementById('qty-display-' + id);
     const current = span.textContent.trim();
@@ -417,8 +592,8 @@ function editQty(id) {
     const input = document.createElement('input');
     input.type = 'number';
     input.step = '0.1';
-    input.value = current;
-    input.style.cssText = 'width:70px;padding:4px;border:2px solid #5b9cf6;border-radius:6px;font-size:13px;font-weight:bold';
+    input.value = current.replace(',', '.');
+    input.style.cssText = 'width:72px;padding:4px;border:2px solid #2563eb;border-radius:6px;font-size:13px;font-weight:bold';
     span.innerHTML = '';
     span.appendChild(input);
     input.focus();
@@ -426,19 +601,19 @@ function editQty(id) {
     function save() {
         const val = parseFloat(input.value);
         if (isNaN(val)) { span.textContent = current; return; }
-        csrfFetch('/api/warehouse/qty', {
+        whFetchJson('/api/warehouse/qty', {
             method: 'POST',
             headers: {'Content-Type': 'application/json'},
             body: JSON.stringify({item_id: id, quantity: val})
-        }).then(function(r) { return r.json(); }).then(function(d) {
+        }).then(r => r.json()).then(d => {
             if (d.ok) {
-                span.textContent = val;
-                if (d.min_warning) span.style.color = '#e74c3c';
+                span.textContent = Number(val).toLocaleString('nl-BE');
+                span.style.color = d.min_warning ? '#dc2626' : '#0f172a';
             } else {
                 span.textContent = current;
-                alert(d.error || 'Error');
+                alert(d.error || 'Fout');
             }
-        }).catch(function() { span.textContent = current; });
+        }).catch(() => { span.textContent = current; });
     }
     input.addEventListener('keydown', function(e) {
         if (e.key === 'Enter') save();
@@ -447,125 +622,54 @@ function editQty(id) {
     input.addEventListener('blur', save);
 }
 
-function _whHighlight(el, q) {
-    // Сохраняем исходный текст один раз и подсвечиваем совпадения (без учёта регистра)
-    if (!el) return;
-    if (el.dataset.orig === undefined) el.dataset.orig = el.textContent;
-    const orig = el.dataset.orig;
-    if (!q) { el.textContent = orig; return; }
-    const lower = orig.toLowerCase();
-    let html = '', i = 0;
-    while (i < orig.length) {
-        const hit = lower.indexOf(q, i);
-        if (hit < 0) { html += orig.slice(i); break; }
-        html += orig.slice(i, hit) + '<mark class="wh-hl">' + orig.slice(hit, hit + q.length) + '</mark>';
-        i = hit + q.length;
-    }
-    el.innerHTML = html;
-}
-
-function _whHlText(text, q) {
-    if (!q) return text || '';
-    const orig = text || '';
-    const lower = orig.toLowerCase();
-    let html = '', i = 0;
-    while (i < orig.length) {
-        const hit = lower.indexOf(q, i);
-        if (hit < 0) { html += orig.slice(i); break; }
-        html += orig.slice(i, hit) + '<mark class="wh-hl">' + orig.slice(hit, hit + q.length) + '</mark>';
-        i = hit + q.length;
-    }
-    return html;
-}
-
 var _whSearchTimer = null;
 var _whLastQ = '';
 
 function filterWarehouse(query) {
     const q = (query || '').toLowerCase().trim();
     _whLastQ = q;
-    // Мгновенная фильтрация текущей страницы (name ИЛИ SPN, без учёта регистра)
     const rows = document.querySelectorAll('.wh-row, .wh-row-oktopus');
     let visible = 0;
     rows.forEach(function(row) {
-        const name = row.dataset.name || '';
-        const spn = row.dataset.spn || '';
-        const match = !q || name.includes(q) || spn.includes(q);
+        const match = !q ||
+            (row.dataset.name || '').includes(q) ||
+            (row.dataset.spn || '').includes(q) ||
+            (row.dataset.sn || '').includes(q) ||
+            (row.dataset.loc || '').includes(q) ||
+            (row.dataset.bc || '').includes(q) ||
+            (row.dataset.cat || '').includes(q);
         row.style.display = match ? '' : 'none';
-        const next = row.nextElementSibling;
-        if (next && next.id && next.id.startsWith('mv-')) {
-            next.style.display = 'none';
-        }
-        if (match) {
-            visible++;
-            _whHighlight(row.querySelector('.wh-name'), q);
-            _whHighlight(row.querySelector('.wh-spn'), q);
-        }
+        if (match) visible++;
     });
     const countEl = document.getElementById('whSearchCount');
-    if (countEl) countEl.textContent = q ? (visible + ' {{ _("on page") }}') : '';
+    if (countEl) countEl.textContent = q ? (visible + ' op deze pagina') : '';
 
-    // Живой поиск по ВСЕМУ складу (все страницы) с дебаунсом
     clearTimeout(_whSearchTimer);
     const live = document.getElementById('whLiveResults');
-    if (!q) { if (live) live.style.display = 'none'; return; }
+    if (!q) { if (live) { live.style.display = 'none'; live.innerHTML = ''; } return; }
     _whSearchTimer = setTimeout(function() {
         fetch('/api/warehouse/search?q=' + encodeURIComponent(q))
-            .then(function(r) { return r.json(); })
+            .then(r => r.json())
             .then(function(list) {
                 if (_whLastQ !== q || !live) return;
-                // id уже видимых на странице
                 const seen = new Set();
-                document.querySelectorAll('.qr-check[data-id]').forEach(function(cb) {
-                    seen.add(String(cb.dataset.id));
-                });
-                const extra = (list || []).filter(function(it) { return !seen.has(String(it.id)); });
-                if (!extra.length) {
-                    live.style.display = 'none';
-                    live.innerHTML = '';
-                    return;
-                }
-                let html = '<div style="font-size:12px;color:#888;margin-bottom:6px">{{ _("Also found on other pages:") }} ' + extra.length + '</div>';
+                document.querySelectorAll('.qr-check[data-id]').forEach(cb => seen.add(String(cb.dataset.id)));
+                const extra = (list || []).filter(it => !seen.has(String(it.id)));
+                if (!extra.length) { live.style.display = 'none'; live.innerHTML = ''; return; }
+                let html = '<div style="font-size:12px;color:#64748b;margin-bottom:6px">Ook gevonden op andere pagina\'s: ' + extra.length + '</div>';
                 extra.forEach(function(it) {
-                    const low = it.quantity <= 0 ? 'color:#e74c3c' : '';
-                    html += '<div style="display:flex;gap:10px;align-items:center;padding:4px 0;border-top:1px solid #f0f0f0">' +
-                        '<a href="/warehouse/' + it.id + '/edit" style="font-weight:600;color:#2c3e50;text-decoration:none">' + _whHlText(it.name, q) + '</a>' +
-                        '<span style="font-size:11px;color:#888">' + _whHlText(it.spn || '—', q) + '</span>' +
-                        '<span style="margin-left:auto;font-size:12px;' + low + '">' + it.quantity + ' ' + (it.unit || '') + '</span>' +
+                    html += '<div style="display:flex;gap:10px;align-items:center;padding:5px 0;border-top:1px solid #f1f5f9;flex-wrap:wrap">' +
+                        '<a href="/warehouse/' + it.id + '" style="font-weight:700;color:#0f172a;text-decoration:none">' + escWh(it.name) + '</a>' +
+                        (it.location ? '<a href="/warehouse/locatie/' + encodeURIComponent(it.location) + '" style="background:#0f172a;color:#fff;padding:1px 6px;border-radius:4px;font-size:11px;text-decoration:none">📍 ' + escWh(it.location) + '</a>' : '') +
+                        (it.spn ? '<span style="font-size:11px;color:#64748b;font-family:monospace">Art: ' + escWh(it.spn) + '</span>' : '') +
+                        (it.serial_number ? '<span style="font-size:11px;color:#0f172a;font-family:monospace;font-weight:700">S/N: ' + escWh(it.serial_number) + '</span>' : '') +
+                        '<span style="margin-left:auto;font-size:12px;font-weight:700;color:' + (it.low_stock ? '#dc2626' : '#334155') + '">' + Number(it.quantity).toLocaleString('nl-BE') + ' ' + escWh(it.unit) + '</span>' +
                         '</div>';
                 });
                 live.innerHTML = html;
                 live.style.display = 'block';
-            })
-            .catch(function() { if (live) live.style.display = 'none'; });
-    }, 220);
-}
-
-// Show QR print modal after adding new item
-var newQrId = new URLSearchParams(window.location.search).get('new_qr');
-if (newQrId) {
-    var modal = document.getElementById('newQrModal');
-    if (modal) {
-        modal.style.display = 'flex';
-        document.getElementById('newQrContainer').innerHTML = '';
-        new QRCode(document.getElementById('newQrContainer'), {
-            text: window.location.origin + '/warehouse/' + newQrId + '/edit',
-            width: 180, height: 180,
-            colorDark: '#1a1a2e', colorLight: '#ffffff'
-        });
-        // Clean URL
-        window.history.replaceState({}, '', '/warehouse');
-    }
-}
-
-function printNewQr() {
-    var canvas = document.getElementById('newQrContainer').querySelector('canvas');
-    if (!canvas) return;
-    var img = canvas.toDataURL('image/png');
-    var name = document.getElementById('newQrName').textContent;
-    var w = window.open('', '_blank');
-    w.document.write('<html><body style="text-align:center;font-family:sans-serif"><h3>' + name + '</h3><img src="' + img + '" style="width:180px"><script>setTimeout(function(){window.print();window.close()},300)<\/script></body></html>');
-    w.document.close();
+            }).catch(() => { if (live) live.style.display = 'none'; });
+    }, 200);
 }
 
 function toggleAllQR(master) {
@@ -577,26 +681,26 @@ function toggleAllQR(master) {
 
 function printSelectedQR() {
     var checked = document.querySelectorAll('.qr-check:checked');
-    if (!checked.length) { alert('{{ _("Select items first") }}'); return; }
+    if (!checked.length) { alert('Selecteer eerst artikelen'); return; }
     var ids = [];
-    checked.forEach(function(cb) { ids.push(cb.dataset.id); });
-    window.open('/warehouse/labels?ids=' + ids.join(','), '_blank');
+    checked.forEach(cb => ids.push(cb.dataset.id));
+    window.open('/warehouse/labels?ids=' + ids.join(',') + '&format=compact', '_blank');
 }
 
 function printTransfer() {
     var checked = document.querySelectorAll('.qr-check:checked');
-    if (!checked.length) { alert('{{ _("Select items first") }}'); return; }
+    if (!checked.length) { alert('Selecteer eerst artikelen'); return; }
     var ids = [];
-    checked.forEach(function(cb) { ids.push(cb.dataset.id); });
+    checked.forEach(cb => ids.push(cb.dataset.id));
     window.open('/warehouse/transfer-print?ids=' + ids.join(','), '_blank');
 }
 
 function transferToOktopus() {
     var checked = document.querySelectorAll('.qr-check:checked');
-    if (!checked.length) { alert('{{ _("Select items first") }}'); return; }
-    if (!confirm('{{ _("Transfer selected items to Logistiek-Oktopus?") }}')) return;
+    if (!checked.length) { alert('Selecteer eerst artikelen'); return; }
+    if (!confirm('Geselecteerde artikelen overboeken naar Logistiek-Oktopus?')) return;
     var ids = [];
-    checked.forEach(function(cb) { ids.push(cb.dataset.id); });
+    checked.forEach(cb => ids.push(cb.dataset.id));
     var form = document.createElement('form');
     form.method = 'POST';
     form.action = '/warehouse/transfer-to-oktopus';
@@ -610,83 +714,28 @@ function transferToOktopus() {
 }
 
 function toggleAllReturn(master) {
-    document.querySelectorAll('.return-check').forEach(function(cb) {
-        cb.checked = master.checked;
-    });
+    document.querySelectorAll('.return-check').forEach(cb => cb.checked = master.checked);
 }
 
 function returnSelectedFromOktopus() {
     var checked = document.querySelectorAll('.return-check:checked');
-    if (!checked.length) { alert('{{ _("Select items first") }}'); return; }
+    if (!checked.length) { alert('Selecteer eerst artikelen'); return; }
     var ids = [];
-    checked.forEach(function(cb) { ids.push(cb.dataset.id); });
+    checked.forEach(cb => ids.push(cb.dataset.id));
     document.getElementById('returnIds').value = ids.join(',');
-}
-</script>
-
-<!-- New QR Modal -->
-{% if request.args.get('new_qr') %}
-{% set new_item_id = request.args.get('new_qr')|int %}
-{% set new_item = items|selectattr('id','equalto',new_item_id)|first %}
-{% if new_item %}
-<div id="newQrModal" style="display:none;position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.7);z-index:1000;justify-content:center;align-items:center">
-    <div style="background:white;border-radius:16px;padding:24px;max-width:320px;width:90%;text-align:center">
-        <h2 style="margin:0 0 8px;font-size:16px">✅ {{ _('Item added!') }}</h2>
-        <p id="newQrName" style="font-weight:600;margin-bottom:12px">{{ new_item.naam }}</p>
-        <div id="newQrContainer" style="margin:12px 0"></div>
-        <div style="display:flex;gap:8px;justify-content:center;margin-top:16px">
-            <button onclick="printNewQr()" class="btn btn-sm" style="background:#3498db;color:white">🖨️ {{ _('Print QR') }}</button>
-            <button onclick="document.getElementById('newQrModal').style.display='none'" class="btn btn-sm" style="background:#eee">{{ _('Later') }}</button>
-        </div>
-    </div>
-</div>
-<script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
-{% endif %}
-{% endif %}
-{% include '_pagination.html' with context %}
-
-<style>
-@media (max-width: 1200px) {
-    .hide-mobile { display: none !important; }
-}
-mark.wh-hl {
-    background: #ffe066;
-    color: inherit;
-    padding: 0 1px;
-    border-radius: 2px;
-    font-weight: 600;
-}
-</style>
-
-<script>
-function moveItemCategory(sel) {
-    const id = sel.dataset.id;
-    const cat = sel.value;
-    csrfFetch('/warehouse/' + id + '/category', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/x-www-form-urlencoded'},
-        body: 'categorie=' + encodeURIComponent(cat)
-    }).then(function(r) {
-        if (r.redirected || r.ok) { location.reload(); }
-        else { alert('Error'); }
-    }).catch(function() { alert('Error'); });
 }
 
 function bulkMoveCategory() {
     var checked = document.querySelectorAll('.qr-check:checked');
-    if (!checked.length) { alert('{{ _("Select items first") }}'); return; }
+    if (!checked.length) { alert('Selecteer eerst artikelen'); return; }
     var cat = document.getElementById('bulkCatSelect').value;
-    if (!cat && !confirm('{{ _("Clear category for selected items?") }}')) return;
+    if (!cat && !confirm('Categorie wissen voor geselecteerde artikelen?')) return;
     var ids = [];
-    checked.forEach(function(cb) { ids.push(cb.dataset.id); });
+    checked.forEach(cb => ids.push(cb.dataset.id));
     var form = document.createElement('form');
     form.method = 'POST';
     form.action = '/warehouse/categories/bulk-move';
-    function add(n, v) {
-        var i = document.createElement('input');
-        i.type = 'hidden'; i.name = n; i.value = v;
-        form.appendChild(i);
-    }
+    function add(n, v) { var i = document.createElement('input'); i.type = 'hidden'; i.name = n; i.value = v; form.appendChild(i); }
     add('ids', ids.join(','));
     add('categorie', cat);
     var token = document.querySelector('meta[name="csrf-token"]');
@@ -698,15 +747,16 @@ function bulkMoveCategory() {
 function toggleDrop(btn) {
     var menu = btn.nextElementSibling;
     var isOpen = menu.style.display === 'block';
-    // Close all open menus
-    document.querySelectorAll('.drop-menu').forEach(function(m) { m.style.display = 'none'; });
+    document.querySelectorAll('.drop-menu').forEach(m => m.style.display = 'none');
     if (!isOpen) menu.style.display = 'block';
 }
-// Close dropdown when clicking outside
 document.addEventListener('click', function(e) {
     if (!e.target.closest('.dropdown')) {
-        document.querySelectorAll('.drop-menu').forEach(function(m) { m.style.display = 'none'; });
+        document.querySelectorAll('.drop-menu').forEach(m => m.style.display = 'none');
     }
 });
 </script>
+
+{% include '_pagination.html' with context %}
+<style>@media (max-width: 1100px) { .hide-mobile { display: none !important; } }</style>
 {% endblock %}

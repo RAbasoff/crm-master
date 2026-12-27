@@ -2,7 +2,7 @@
 ; Сборка: ISCC.exe server_setup.iss  (из папки СЕРВЕР)
 
 #define MyAppName "ProMaster Server"
-#define MyAppVersion "2.20.13.01"
+#define MyAppVersion "2.20.14.01"
 #define MyAppPublisher "A.B.A.S.O.F.F."
 #define SrcDir "CRM_Server"
 
@@ -26,6 +26,7 @@ UninstallDisplayIcon={app}\app.py
 
 [Languages]
 Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
+Name: "dutch"; MessagesFile: "compiler:Languages\Dutch.isl"
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Files]
@@ -55,6 +56,25 @@ Filename: "notepad.exe"; Parameters: """{app}\README_SERVER.txt"""; Description:
 function InitializeSetup(): Boolean;
 begin
   Result := True;
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  DbPath, BakDir, BakPath, Cmd: String;
+  ResCode: Integer;
+begin
+  Result := '';
+  DbPath := ExpandConstant('{app}\instance\werkplaats.db');
+  BakDir := ExpandConstant('{app}\backups');
+  if FileExists(DbPath) then
+  begin
+    ForceDirectories(BakDir);
+    BakPath := BakDir + '\werkplaats_before_update_' + GetDateTimeString('yyyymmdd_hhnn', #0, #0) + '.db';
+    CopyFile(DbPath, BakPath, True);
+  end;
+  // Остановить только запущенный run_server.py перед обновлением файлов
+  Cmd := '-NoProfile -WindowStyle Hidden -Command "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match ''run_server\.py'' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"';
+  Exec('powershell.exe', Cmd, '', SW_HIDE, ewWaitUntilTerminated, ResCode);
 end;
 
 // Данные (instance, uploads, backups) при удалении НЕ трогаем

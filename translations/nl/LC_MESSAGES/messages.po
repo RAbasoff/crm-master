@@ -10,11 +10,13 @@ msgstr ""
 "POT-Creation-Date: 2026-08-10 18:44+0300\n"
 "PO-Revision-Date: 2026-08-10 18:44+0300\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
-"Language-Team: Dutch <LL@li.org>\n"
 "Language: nl\n"
+"Language-Team: Dutch <LL@li.org>\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=utf-8\n"
 "Content-Transfer-Encoding: 8bit\n"
+"Generated-By: Babel 2.18.0\n"
 
 #: app.py:108
 msgid "Dashboard"
@@ -411,11 +413,10 @@ msgstr "Gekoppelde verantwoordelijke"
 msgid "None"
 msgstr "Geen"
 
-msgid ""
-"Link user to a responsible person to show their sections on the floor plan"
+msgid "Link user to a responsible person to show their sections on the floor plan"
 msgstr ""
-"Koppel gebruiker aan een verantwoordelijke om hun secties op de plattegrond "
-"te tonen"
+"Koppel gebruiker aan een verantwoordelijke om hun secties op de "
+"plattegrond te tonen"
 
 msgid "Login Access"
 msgstr "Toegang inloggen"
@@ -754,6 +755,7 @@ msgstr "Alle lege cilinders archiveren?"
 msgid "No empty cylinders to archive"
 msgstr "Geen lege cilinders om te archiveren"
 
+#, python-format
 msgid "%(count)d cylinders archived"
 msgstr "%(count)d cilinders gearchiveerd"
 
@@ -763,9 +765,11 @@ msgstr "ontvangen"
 msgid "In Work"
 msgstr "In gebruik"
 
+#, python-format
 msgid "%(name)s written off: %(qty)s %(unit)s"
 msgstr "%(name)s afgeschreven: %(qty)s %(unit)s"
 
+#, python-format
 msgid "%(type)s marked as completed"
 msgstr "%(type)s gemarkeerd als voltooid"
 
@@ -832,6 +836,7 @@ msgstr "Werkelijke hoeveelheid"
 msgid "Actual Start"
 msgstr "Werkelijke startdatum"
 
+#: schedule
 msgid "Add"
 msgstr "Toevoegen"
 
@@ -1117,6 +1122,7 @@ msgstr "Terug naar magazijn"
 msgid "Backup DB"
 msgstr "Databaseback-up"
 
+#, python-brace-format
 msgid "Backup created: {}"
 msgstr "Back-up aangemaakt: {}"
 
@@ -1247,8 +1253,7 @@ msgid "Camera not available"
 msgstr "Camera niet beschikbaar"
 
 msgid "Camera not available. Use manual entry or USB scanner."
-msgstr ""
-"Camera niet beschikbaar. Gebruik handmatige invoer of een USB-scanner."
+msgstr "Camera niet beschikbaar. Gebruik handmatige invoer of een USB-scanner."
 
 msgid "Camera requires HTTPS. Use https:// URL"
 msgstr "Camera vereist HTTPS. Gebruik een https://-URL"
@@ -1261,9 +1266,10 @@ msgstr "Kunt niet met uzelf chatten"
 
 msgid "Cannot delete item with movement history. Deactivate instead."
 msgstr ""
-"Kan artikel met mutatiegeschiedenis niet verwijderen. Deactiveer in plaats "
-"daarvan."
+"Kan artikel met mutatiegeschiedenis niet verwijderen. Deactiveer in "
+"plaats daarvan."
 
+#, python-brace-format
 msgid "Cannot delete machine with {} open fault reports"
 msgstr "Kan machine met {} open storingsmeldingen niet verwijderen"
 
@@ -1305,8 +1311,8 @@ msgstr "Chat"
 
 msgid "Check modules each user/Responsible can access. Press Save to apply."
 msgstr ""
-"Controleer welke modules elke gebruiker/verantwoordelijke kan openen. Klik "
-"op Opslaan om toe te passen."
+"Controleer welke modules elke gebruiker/verantwoordelijke kan openen. "
+"Klik op Opslaan om toe te passen."
 
 msgid "Checklist"
 msgstr "Controlelijst"
@@ -1378,6 +1384,7 @@ msgstr "Gesloten"
 msgid "Closing notes"
 msgstr "Afsluitende notities"
 
+#: schedule
 msgid "Color"
 msgstr "Kleur"
 
@@ -1425,8 +1432,8 @@ msgstr "Sluiten bevestigen"
 
 msgid "Confirm that all work is complete before closing this fault report."
 msgstr ""
-"Bevestig dat alle werkzaamheden voltooid zijn voordat u deze storingsmelding"
-" sluit."
+"Bevestig dat alle werkzaamheden voltooid zijn voordat u deze "
+"storingsmelding sluit."
 
 msgid "Confirmed and closed"
 msgstr "Bevestigd en gesloten"
@@ -1493,8 +1500,8 @@ msgstr "Kosten"
 
 msgid "Count actual quantities and compare with system. Click Save to update."
 msgstr ""
-"Tel de werkelijke hoeveelheden en vergelijk met het systeem. Klik op Opslaan"
-" om bij te werken."
+"Tel de werkelijke hoeveelheden en vergelijk met het systeem. Klik op "
+"Opslaan om bij te werken."
 
 msgid "Country"
 msgstr "Land"
@@ -1596,8 +1603,7 @@ msgid "Cylinder marked as empty but log entry failed"
 msgstr "Cilinder gemarkeerd als leeg, maar logvermelding mislukt"
 
 msgid "Cylinder marked as empty. Add a new cylinder to replace it."
-msgstr ""
-"Cilinder gemarkeerd als leeg. Voeg een nieuwe cilinder toe ter vervanging."
+msgstr "Cilinder gemarkeerd als leeg. Voeg een nieuwe cilinder toe ter vervanging."
 
 msgid "Cylinder number / barcode..."
 msgstr "Cilindernummer / barcode..."
@@ -1632,6 +1638,7 @@ msgstr "Datum uitgevoerd"
 msgid "Date from"
 msgstr "Datum van"
 
+#, python-brace-format
 msgid "Date moved from weekend to Monday: {}"
 msgstr "Datum verplaatst van weekend naar maandag: {}"
 
@@ -1729,8 +1736,7 @@ msgid "Delete this item?"
 msgstr "Dit artikel verwijderen?"
 
 msgid "Delete this machine? All maintenance records will be removed."
-msgstr ""
-"Deze machine verwijderen? Alle onderhoudsregistraties worden verwijderd."
+msgstr "Deze machine verwijderen? Alle onderhoudsregistraties worden verwijderd."
 
 msgid "Delete this message?"
 msgstr "Dit bericht verwijderen?"
@@ -1839,6 +1845,7 @@ msgstr "Documenttitel"
 msgid "Document uploaded"
 msgstr "Document geüpload"
 
+#, python-brace-format
 msgid "Document uploaded for {}"
 msgstr "Document geüpload voor {}"
 
@@ -2040,6 +2047,7 @@ msgstr "Apparatuur bijgewerkt"
 msgid "Error"
 msgstr "Fout"
 
+#, python-brace-format
 msgid "Error creating fault report: {}"
 msgstr "Fout bij aanmaken storingsmelding: {}"
 
@@ -2049,6 +2057,7 @@ msgstr "Fout bij laden gegevens"
 msgid "Error saving fault report. Please try again."
 msgstr "Fout bij opslaan storingsmelding. Probeer het opnieuw."
 
+#, python-format
 msgid "Error: %(err)s"
 msgstr "Fout: %(err)s"
 
@@ -2295,6 +2304,7 @@ msgstr "Algemene info"
 msgid "Generate Calendar"
 msgstr "Kalender genereren"
 
+#, python-brace-format
 msgid "Generation error: {}"
 msgstr "Generatiefout: {}"
 
@@ -2387,8 +2397,7 @@ msgstr ""
 "toegewezen aan de geselecteerde monteur"
 
 msgid "If nobody selected — message will be sent to ALL users"
-msgstr ""
-"Als niemand is geselecteerd — bericht wordt naar ALLE gebruikers gestuurd"
+msgstr "Als niemand is geselecteerd — bericht wordt naar ALLE gebruikers gestuurd"
 
 msgid "If none selected, all technicians will be notified"
 msgstr "Als er geen selectie is, worden alle monteurs geïnformeerd"
@@ -2456,6 +2465,7 @@ msgstr "Installatielocatie"
 msgid "Insufficient stock for reservation!"
 msgstr "Onvoldoende voorraad voor reservering!"
 
+#, python-brace-format
 msgid "Insufficient stock! Available: {} {}"
 msgstr "Onvoldoende voorraad! Beschikbaar: {} {}"
 
@@ -2583,18 +2593,18 @@ msgid "Items found"
 msgstr "Artikelen gevonden"
 
 msgid ""
-"Items with identical names (case-insensitive). Consider merging or deleting "
-"duplicates."
+"Items with identical names (case-insensitive). Consider merging or "
+"deleting duplicates."
 msgstr ""
-"Artikelen met identieke namen (hoofdletterongevoelig). Overweeg duplicaten "
-"samen te voegen of te verwijderen."
+"Artikelen met identieke namen (hoofdletterongevoelig). Overweeg "
+"duplicaten samen te voegen of te verwijderen."
 
 msgid ""
 "Items with identical supplier part numbers. These are likely true "
 "duplicates."
 msgstr ""
-"Artikelen met identieke leveranciersartikelnummers. Dit zijn waarschijnlijk "
-"echte duplicaten."
+"Artikelen met identieke leveranciersartikelnummers. Dit zijn "
+"waarschijnlijk echte duplicaten."
 
 msgid "KVK"
 msgstr "KVK"
@@ -2890,6 +2900,7 @@ msgstr "Samenvoegen mislukt"
 msgid "Merge selected TWOs?"
 msgstr "Geselecteerde TWO's samenvoegen?"
 
+#, python-brace-format
 msgid "Merged {} TWOs into {}"
 msgstr "{} TWO's samengevoegd tot {}"
 
@@ -3276,7 +3287,8 @@ msgstr "Nog geen schakelingslogvermeldingen"
 
 msgid "No technicians available. Create users with role \"technician\" first."
 msgstr ""
-"Geen monteurs beschikbaar. Maak eerst gebruikers met de rol \"monteur\" aan."
+"Geen monteurs beschikbaar. Maak eerst gebruikers met de rol \"monteur\" "
+"aan."
 
 msgid "No text recognized. Try again."
 msgstr "Geen tekst herkend. Probeer opnieuw."
@@ -3326,6 +3338,7 @@ msgstr "Geen lid van deze chat"
 msgid "Not clocked in today"
 msgstr "Vandaag niet ingeklokt"
 
+#, python-format
 msgid "Not enough stock. Available: %(qty)s %(unit)s"
 msgstr "Onvoldoende voorraad. Beschikbaar: %(qty)s %(unit)s"
 
@@ -3447,8 +3460,7 @@ msgid "Overtime"
 msgstr "Overuren"
 
 msgid "PDF plan shown as background — match breaker labels to floor points"
-msgstr ""
-"PDF-plattegrond als achtergrond — koppel automaatlabels aan vloerpunten"
+msgstr "PDF-plattegrond als achtergrond — koppel automaatlabels aan vloerpunten"
 
 msgid "Page"
 msgstr "Pagina"
@@ -3759,6 +3771,7 @@ msgstr "Herkend"
 msgid "Recognizing text..."
 msgstr "Tekst herkennen..."
 
+#, python-format
 msgid "Record is being edited by %(user)s. Try again later."
 msgstr "Registratie wordt bewerkt door %(user)s. Probeer het later opnieuw."
 
@@ -3870,6 +3883,7 @@ msgstr "Reservering mislukt. Probeer het opnieuw."
 msgid "Reservation released"
 msgstr "Reservering vrijgegeven"
 
+#, python-brace-format
 msgid "Reserved {} {} for {}"
 msgstr "{} {} gereserveerd voor {}"
 
@@ -3945,6 +3959,7 @@ msgstr "Opslaan mislukt"
 msgid "Save failed. Please try again."
 msgstr "Opslaan mislukt. Probeer het opnieuw."
 
+#, python-brace-format
 msgid "Save failed: {}"
 msgstr "Opslaan mislukt: {}"
 
@@ -4024,12 +4039,11 @@ msgid ""
 "Scanned cylinder will be set as IN USE on the selected side. Current "
 "cylinder on that side will become EMPTY."
 msgstr ""
-"Gescande cilinder wordt op de geselecteerde zijde op IN GEBRUIK gezet. De "
-"huidige cilinder aan die zijde wordt LEEG."
+"Gescande cilinder wordt op de geselecteerde zijde op IN GEBRUIK gezet. De"
+" huidige cilinder aan die zijde wordt LEEG."
 
 msgid "Scanned cylinder → FULL. Other cylinder of same gas → IN USE."
-msgstr ""
-"Gescande cilinder → VOL. Andere cilinder van hetzelfde gas → IN GEBRUIK."
+msgstr "Gescande cilinder → VOL. Andere cilinder van hetzelfde gas → IN GEBRUIK."
 
 msgid "Scanners"
 msgstr "Scanners"
@@ -4071,8 +4085,8 @@ msgid ""
 "Search across all modules: machines, faults, orders, warehouse, clients, "
 "workers"
 msgstr ""
-"Zoek in alle modules: machines, storingen, bestellingen, magazijn, klanten, "
-"monteurs"
+"Zoek in alle modules: machines, storingen, bestellingen, magazijn, "
+"klanten, monteurs"
 
 msgid "Search by barcode or name"
 msgstr "Zoek op barcode of naam"
@@ -4150,11 +4164,11 @@ msgid "Select cabinet"
 msgstr "Selecteer kast"
 
 msgid ""
-"Select departments where work will be performed. Each department has its own"
-" work list."
+"Select departments where work will be performed. Each department has its "
+"own work list."
 msgstr ""
-"Selecteer de afdelingen waar het werk wordt uitgevoerd. Elke afdeling heeft "
-"een eigen werklijst."
+"Selecteer de afdelingen waar het werk wordt uitgevoerd. Elke afdeling "
+"heeft een eigen werklijst."
 
 msgid "Select from warehouse..."
 msgstr "Selecteer uit magazijn..."
@@ -4169,8 +4183,7 @@ msgid "Select machine"
 msgstr "Selecteer machine"
 
 msgid "Select machines for maintenance. Each machine has its own work list."
-msgstr ""
-"Selecteer machines voor onderhoud. Elke machine heeft een eigen werklijst."
+msgstr "Selecteer machines voor onderhoud. Elke machine heeft een eigen werklijst."
 
 msgid "Select material"
 msgstr "Selecteer materiaal"
@@ -4480,11 +4493,11 @@ msgid "This month is already archived"
 msgstr "Deze maand is al gearchiveerd"
 
 msgid ""
-"This will create a User account with role \"technician\" so the worker can "
-"log in and receive notifications."
+"This will create a User account with role \"technician\" so the worker "
+"can log in and receive notifications."
 msgstr ""
-"Dit maakt een gebruikersaccount met de rol \"monteur\" aan, zodat de monteur"
-" kan inloggen en meldingen ontvangt."
+"Dit maakt een gebruikersaccount met de rol \"monteur\" aan, zodat de "
+"monteur kan inloggen en meldingen ontvangt."
 
 msgid "Thursday"
 msgstr "Donderdag"
@@ -4597,6 +4610,7 @@ msgstr "Geselecteerde artikelen overboeken naar Logistiek-Oktopus?"
 msgid "Transfer to person"
 msgstr "Overboeken naar persoon"
 
+#, python-brace-format
 msgid "Transferred {} {} {} to {}"
 msgstr "{} {} {} overgeboekt naar {}"
 
@@ -4836,8 +4850,8 @@ msgstr "Waarom is dit onderdeel nodig?"
 
 msgid "Why was this switch made? e.g. overload on F12, moved to F18"
 msgstr ""
-"Waarom is deze schakeling uitgevoerd? bijv. overbelasting op F12, verplaatst"
-" naar F18"
+"Waarom is deze schakeling uitgevoerd? bijv. overbelasting op F12, "
+"verplaatst naar F18"
 
 msgid "Wiring Diagram"
 msgstr "Bedradingsschema"
@@ -4909,8 +4923,8 @@ msgid ""
 "Work report must be filled before closing. Please create a work report "
 "first."
 msgstr ""
-"Werkrapport moet vóór sluiting worden ingevuld. Maak eerst een werkrapport "
-"aan."
+"Werkrapport moet vóór sluiting worden ingevuld. Maak eerst een "
+"werkrapport aan."
 
 msgid "Work report saved but photo upload failed"
 msgstr "Werkrapport opgeslagen, maar foto-upload mislukt"
@@ -5164,21 +5178,27 @@ msgstr "jaar"
 msgid "you"
 msgstr "u"
 
+#, python-brace-format
 msgid "{} events created, {} skipped"
 msgstr "{} gebeurtenissen aangemaakt, {} overgeslagen"
 
+#, python-brace-format
 msgid "{} groups created"
 msgstr "{} groepen aangemaakt"
 
+#, python-brace-format
 msgid "{} items imported"
 msgstr "{} artikelen geïmporteerd"
 
+#, python-brace-format
 msgid "{} items returned to main warehouse"
 msgstr "{} artikelen teruggezet naar hoofdmagazijn"
 
+#, python-brace-format
 msgid "{} items transferred to Logistiek-Oktopus"
 msgstr "{} artikelen overgeboekt naar Logistiek-Oktopus"
 
+#, python-brace-format
 msgid "{} {} {} — {}"
 msgstr "{} {} {} — {}"
 
@@ -5197,9 +5217,10 @@ msgstr "— Selecteren —"
 msgid "⏹ Stop Camera"
 msgstr "Camera stoppen"
 
+#, python-format
 msgid ""
-"⚠️ This record is being edited by %(user)s (since %(time)s). You cannot edit"
-" it now."
+"⚠️ This record is being edited by %(user)s (since %(time)s). You cannot "
+"edit it now."
 msgstr ""
 "⚠️ Deze registratie wordt bewerkt door %(user)s (sinds %(time)s). U kunt "
 "deze nu niet bewerken."
@@ -5233,7 +5254,8 @@ msgstr "Voeg video's van de storing toe (mp4, mov, avi, webm)"
 
 msgid "Auto-set when section is selected, or set manually"
 msgstr ""
-"Automatisch ingesteld wanneer sectie is geselecteerd, of handmatig instellen"
+"Automatisch ingesteld wanneer sectie is geselecteerd, of handmatig "
+"instellen"
 
 msgid "Back to Machine"
 msgstr "Terug naar machine"
@@ -5314,8 +5336,7 @@ msgid "Logout"
 msgstr "Uitloggen"
 
 msgid "ПРОГРАММА ДОСТУПНА ТОЛЬКО В РАБОЧИЕ ЧАСЫ СОГЛАСНО ВАШЕГО ГРАФИКА"
-msgstr ""
-"HET PROGRAMMA IS ALLEEN BESCHIKBAAR TIJDENS WERKUREN VOLGENS UW SCHEMA"
+msgstr "HET PROGRAMMA IS ALLEEN BESCHIKBAAR TIJDENS WERKUREN VOLGENS UW SCHEMA"
 
 msgid "Work hours"
 msgstr "Werkuren"
@@ -5326,8 +5347,7 @@ msgstr "Uw schema"
 msgid "Work days"
 msgstr "Werkdagen"
 
-msgid ""
-"Access will be restored automatically during your scheduled working hours."
+msgid "Access will be restored automatically during your scheduled working hours."
 msgstr "De toegang wordt automatisch hersteld tijdens uw geplande werktijden."
 
 msgid "Machines in Section"
@@ -5402,6 +5422,7 @@ msgstr "Onderdeel bijgewerkt"
 msgid "Password"
 msgstr "Wachtwoord"
 
+#, python-format
 msgid "Password changed for %(username)s"
 msgstr "Wachtwoord gewijzigd voor %(username)s"
 
@@ -5510,6 +5531,7 @@ msgstr "Di"
 msgid "Upcoming Events"
 msgstr "Aankomende gebeurtenissen"
 
+#, python-format
 msgid "User %(username)s deleted"
 msgstr "Gebruiker %(username)s verwijderd"
 
@@ -5594,6 +5616,7 @@ msgstr "Gemaakt door"
 msgid "PDF export is temporarily unavailable"
 msgstr "PDF-export is tijdelijk niet beschikbaar"
 
+#, python-format
 msgid "PDF export failed: %(err)s"
 msgstr "PDF-export mislukt: %(err)s"
 
@@ -5654,13 +5677,13 @@ msgstr "Staat, volledigheid, opmerkingen..."
 msgid ""
 "The undersigned confirm that the material assets listed above have been "
 "transferred from the Giver to the Receiver in the quantity and condition "
-"indicated in this Act. The Receiver assumes responsibility for the safety "
-"and proper use of the transferred property."
+"indicated in this Act. The Receiver assumes responsibility for the safety"
+" and proper use of the transferred property."
 msgstr ""
 "Ondergetekenden bevestigen dat de bovenstaande materiële activa zijn "
 "overgedragen van de Afgever aan de Ontvanger in de in dit akten vermelde "
-"hoeveelheid en staat. De Ontvanger aanvaardt verantwoordelijkheid voor de "
-"veiligheid en het juiste gebruik van het overgedragen eigendom."
+"hoeveelheid en staat. De Ontvanger aanvaardt verantwoordelijkheid voor de"
+" veiligheid en het juiste gebruik van het overgedragen eigendom."
 
 msgid "signature / full name"
 msgstr "handtekening / naam"
@@ -5761,6 +5784,7 @@ msgstr "Werkend"
 msgid "Defective"
 msgstr "Defect"
 
+#, python-brace-format
 msgid "Status: {}"
 msgstr "Status: {}"
 
@@ -6067,11 +6091,11 @@ msgstr "Dienstsjablonen"
 
 #: schedule
 msgid ""
-"Standard and custom shifts for Werkplanning. Use them when assigning days or"
-" a worker schedule."
+"Standard and custom shifts for Werkplanning. Use them when assigning days"
+" or a worker schedule."
 msgstr ""
-"Standaard- en eigen diensten voor Werkplanning. Gebruik ze bij het toewijzen"
-" van dagen of een werknemersrooster."
+"Standaard- en eigen diensten voor Werkplanning. Gebruik ze bij het "
+"toewijzen van dagen of een werknemersrooster."
 
 #: schedule
 msgid "Add shift"
@@ -6117,14 +6141,6 @@ msgstr "Naam, begin en einde zijn verplicht"
 msgid "Edit shifts"
 msgstr "Diensten bewerken"
 
-#: schedule
-msgid "Color"
-msgstr "Kleur"
-
-#: schedule
-msgid "Add"
-msgstr "Toevoegen"
-
 #: schedule_saturdays
 msgid "Weekday"
 msgstr "Weekdag"
@@ -6135,16 +6151,16 @@ msgstr "Dienst"
 
 #: schedule_saturdays
 msgid ""
-"Working Saturdays are set by the head of technical service or admin. Choose "
-"a worker and mark the Saturdays."
+"Working Saturdays are set by the head of technical service or admin. "
+"Choose a worker and mark the Saturdays."
 msgstr ""
 "Werkzaterdagen worden ingesteld door het hoofd technische dienst of "
 "beheerder. Kies een medewerker en markeer de zaterdagen."
 
 #: schedule_saturdays
 msgid ""
-"Working Saturdays are set by the head of technical service or admin. Your "
-"assigned Saturdays are shown below."
+"Working Saturdays are set by the head of technical service or admin. Your"
+" assigned Saturdays are shown below."
 msgstr ""
 "Werkzaterdagen worden ingesteld door het hoofd technische dienst of "
 "beheerder. Je toegewezen zaterdagen staan hieronder."
@@ -6186,6 +6202,7 @@ msgid "Work already started on this fault"
 msgstr "Werk is al gestart voor deze melding"
 
 #: faults work-timer
+#, python-brace-format
 msgid "Finish work on fault #{} before starting another"
 msgstr "Beëindig werk op melding #{} voordat je een andere start"
 
@@ -6671,11 +6688,11 @@ msgid "Send test message"
 msgstr "Testbericht verzenden"
 
 msgid ""
-"The message will be sent to all users. Each user receives a popup, sound and"
-" vibration."
+"The message will be sent to all users. Each user receives a popup, sound "
+"and vibration."
 msgstr ""
-"Het bericht wordt naar alle gebruikers verzonden. Elke gebruiker krijgt een "
-"pop-up, geluid en trilling."
+"Het bericht wordt naar alle gebruikers verzonden. Elke gebruiker krijgt "
+"een pop-up, geluid en trilling."
 
 msgid "User language (auto)"
 msgstr "Taal gebruiker (auto)"
@@ -6753,11 +6770,11 @@ msgid "Work items"
 msgstr "Werkzaamheden"
 
 msgid ""
-"Dates are proposed automatically — edit as needed. Machines with plans use "
-"real dates; empty quarters are spread evenly."
+"Dates are proposed automatically — edit as needed. Machines with plans "
+"use real dates; empty quarters are spread evenly."
 msgstr ""
-"Data zijn automatisch voorgesteld — pas aan waar nodig. Machines met plannen"
-" gebruiken echte data; lege kwartalen zijn gelijkmatig verdeeld."
+"Data zijn automatisch voorgesteld — pas aan waar nodig. Machines met "
+"plannen gebruiken echte data; lege kwartalen zijn gelijkmatig verdeeld."
 
 msgid "Click to view changes"
 msgstr "Klik om wijzigingen te bekijken"
@@ -6771,480 +6788,480 @@ msgstr "Updates worden actief na herstart van de app"
 msgid "Update"
 msgstr "Bijwerken"
 
-#: static/js/base-app.js:0
+#: static/js/base-app.js
 msgid "The program will be restarted"
 msgstr "Het programma wordt opnieuw opgestart"
 
-#: static/js/base-app.js:0
+#: static/js/base-app.js
 msgid "Restart now"
 msgstr "Nu herstarten"
 
-#: templates/base.html:0
+#: templates/base.html
 msgid "Due in"
 msgstr "Nog"
 
-#: templates/maintenance_calendar.html:0
+#: templates/maintenance_calendar.html
 msgid "Work on a weekend? Set only if necessary."
 msgstr "Werk in het weekend? Alleen als het nodig is."
 
-#: templates/maintenance_plan_form.html:0
+#: templates/maintenance_plan_form.html
 msgid "Select from several lists at once — one plan is created per item."
 msgstr ""
 "Selecteer uit meerdere lijsten tegelijk — per punt wordt een eigen plan "
 "gemaakt."
 
-#: templates/equipment_mule_list.html:0
+#: templates/equipment_mule_list.html
 msgid "Mule list"
 msgstr "Mule-lijst"
 
-#: templates/equipment_mule_list.html:0
+#: templates/equipment_mule_list.html
 msgid "Device composition"
 msgstr "Apparaatsamenstelling"
 
-#: templates/equipment_mule_list.html:0
+#: templates/equipment_mule_list.html
 msgid "Movement history"
 msgstr "Verplaatsingsgeschiedenis"
 
-#: templates/equipment_mule_list.html:0
+#: templates/equipment_mule_list.html
 msgid "Installed on"
 msgstr "Geïnstalleerd op"
 
-#: templates/equipment_mule_list.html:0
+#: templates/equipment_mule_list.html
 msgid "Check the options to add to print and PDF"
 msgstr "Vink opties aan om toe te voegen aan print en PDF"
 
-#: templates/equipment_mule_list.html:0
+#: templates/equipment_mule_list.html
 msgid "History is built from Mule maintenance records: date — machine."
 msgstr "Geschiedenis komt uit Mule-onderhoudsrecords: datum — machine."
 
-#: templates/gas/dashboard.html:0
+#: templates/gas/dashboard.html
 msgid "Stop camera"
 msgstr "Camera stoppen"
 
-#: templates/map_editor.html:0
+#: templates/map_editor.html
 msgid "Mechanics"
 msgstr "Monteurs"
 
-#: templates/map_editor.html:0
+#: templates/map_editor.html
 msgid "none"
 msgstr "geen"
 
-#: templates/map_editor.html:0
+#: templates/map_editor.html
 msgid "no restrictions"
 msgstr "geen beperkingen"
 
-#: templates/air/map_3d.html:0
+#: templates/air/map_3d.html
 msgid "Overview"
 msgstr "Overzicht"
 
-#: templates/air/map_3d.html:0
+#: templates/air/map_3d.html
 msgid "Walls"
 msgstr "Muren"
 
-#: templates/air/map_3d.html:0
+#: templates/air/map_3d.html
 msgid "Ceiling"
 msgstr "Plafond"
 
-#: templates/air/map_3d.html:0
+#: templates/air/map_3d.html
 msgid "Passages"
 msgstr "Doorgangen"
 
-#: templates/air/map_3d.html:0
+#: templates/air/map_3d.html
 msgid "Reset view"
 msgstr "Weergave resetten"
 
-#: templates/air/map_3d.html:0
+#: templates/air/map_3d.html
 msgid "Top view"
 msgstr "Bovenaanzicht"
 
-#: templates/air/map_3d.html:0
+#: templates/air/map_3d.html
 msgid "Loading"
 msgstr "Laden"
 
-#: templates/air/map_3d.html:0
+#: templates/air/map_3d.html
 msgid "Factory Map"
 msgstr "Fabriekskaart"
 
-#: templates/air/map_3d.html:0
+#: templates/air/map_3d.html
 msgid "Drag to rotate, wheel to zoom, right-drag to pan."
 msgstr "Slepen — draaien, scrollen — zoomen, rechts slepen — verplaatsen."
 
-#: templates/_pagination.html:0
+#: templates/_pagination.html
 msgid "mm"
 msgstr "mm"
 
-#: templates/_pagination.html:0
+#: templates/_pagination.html
 msgid "kW"
 msgstr "kW"
 
-#: templates/_pagination.html:0
+#: templates/_pagination.html
 msgid "m3h"
 msgstr "m³/u"
 
-#: templates/_pagination.html:0
+#: templates/_pagination.html
 msgid "lmin"
 msgstr "l/min"
 
-#: templates/_pagination.html:0
+#: templates/_pagination.html
 msgid "First"
 msgstr "Naar begin"
 
-#: templates/air/map_3d.html:0
+#: templates/air/map_3d.html
 msgid "Edit tools"
 msgstr "Gereedschap"
 
-#: templates/air/map_3d.html:0
+#: templates/air/map_3d.html
 msgid "Opening"
 msgstr "Opening"
 
-#: templates/air/map_3d.html:0
+#: templates/air/map_3d.html
 msgid "Gate"
 msgstr "Poort"
 
-#: templates/air/map_3d.html:0
+#: templates/air/map_3d.html
 msgid "Pipe"
 msgstr "Leiding"
 
-#: templates/air/map_3d.html:0
+#: templates/air/map_3d.html
 msgid "Hose"
 msgstr "Slang"
 
-#: templates/air/map_3d.html:0
+#: templates/air/map_3d.html
 msgid "Thickness"
 msgstr "Dikte"
 
-#: templates/air/map_3d.html:0
+#: templates/air/map_3d.html
 msgid "Pipe height"
 msgstr "Leidinghoogte"
 
-#: templates/air/map_3d.html:0
+#: templates/air/map_3d.html
 msgid "Clear all"
 msgstr "Alles wissen"
 
-#: templates/air/map_3d.html:0
+#: templates/air/map_3d.html
 msgid "Nothing selected"
 msgstr "Niets geselecteerd"
 
-#: templates/air/map_3d.html:0
+#: templates/air/map_3d.html
 msgid "Click an object to edit its size"
 msgstr "Klik op een object — maat aanpassen"
 
-#: templates/air/map_3d.html:0
+#: templates/air/map_3d.html
 msgid "Click 1 — wall start, click 2 — wall end"
 msgstr "Klik 1 — muur begin, klik 2 — muur eind"
 
-#: templates/air/map_3d.html:0
+#: templates/air/map_3d.html
 msgid "Click on a drawn wall to cut a doorway"
 msgstr "Klik op een getekende muur — deuropening"
 
-#: templates/air/map_3d.html:0
+#: templates/air/map_3d.html
 msgid "Click on the floor to place a gate"
 msgstr "Klik op de vloer — poort plaatsen"
 
-#: templates/air/map_3d.html:0
+#: templates/air/map_3d.html
 msgid "Click pipe points, double-click to finish"
 msgstr "Klik — leidingpunten, dubbelklik — klaar"
 
-#: templates/air/map_3d.html:0
+#: templates/air/map_3d.html
 msgid "Click hose points, double-click to finish"
 msgstr "Klik — slangpunten, dubbelklik — klaar"
 
-#: templates/air/map_3d.html:0
+#: templates/air/map_3d.html
 msgid "Click near a pipe to place a valve"
 msgstr "Klik bij een leiding — kraan plaatsen"
 
-#: templates/air/map_3d.html:0
+#: templates/air/map_3d.html
 msgid "Click the wall end"
 msgstr "Klik het muureinde"
 
-#: templates/air/map_3d.html:0
+#: templates/air/map_3d.html
 msgid "Rotation"
 msgstr "Rotatie"
 
-#: templates/air/map_3d.html:0
+#: templates/air/map_3d.html
 msgid "Move"
 msgstr "Verplaatsen"
 
-#: templates/air/map_3d.html:0
+#: templates/air/map_3d.html
 msgid "Drag an object to move it"
 msgstr "Sleep een object om te verplaatsen"
 
-#: templates/air/map_3d.html:0
+#: templates/air/map_3d.html
 msgid "Zoom in"
 msgstr "Inzoomen"
 
-#: templates/air/map_3d.html:0
+#: templates/air/map_3d.html
 msgid "Zoom out"
 msgstr "Uitzoomen"
 
-#: templates/air/map_3d.html:0
+#: templates/air/map_3d.html
 msgid "Pan mode"
 msgstr "Verplaatsmodus"
 
-#: templates/air/map_3d.html:0
+#: templates/air/map_3d.html
 msgid "Door"
 msgstr "Deur"
 
-#: templates/air/map_3d.html:0
+#: templates/air/map_3d.html
 msgid "Window"
 msgstr "Raam"
 
-#: templates/air/map_3d.html:0
+#: templates/air/map_3d.html
 msgid "Click on a wall to install a door"
 msgstr "Klik op een muur — deur plaatsen"
 
-#: templates/air/map_3d.html:0
+#: templates/air/map_3d.html
 msgid "Click on a wall to install a window"
 msgstr "Klik op een muur — raam plaatsen"
 
-#: templates/air_map.html:0
+#: templates/air_map.html
 msgid "Finish line"
 msgstr "Lijn voltooien"
 
-#: templates/air_map.html:0
+#: templates/air_map.html
 msgid "Finish"
 msgstr "Voltooien"
 
-#: templates/air_map.html:0
+#: templates/air_map.html
 msgid "Draft from map restored"
 msgstr "Concept van kaart hersteld"
 
-#: templates/air_map.html:0
+#: templates/air_map.html
 msgid "points"
 msgstr "punten"
 
-#: templates/tool_wear.html:0
+#: templates/tool_wear.html
 msgid "Document added"
 msgstr "Document toegevoegd"
 
-#: templates/tool_wear.html:0
+#: templates/tool_wear.html
 msgid "Delete document?"
 msgstr "Document verwijderen?"
 
-#: templates/tool_wear.html:0
+#: templates/tool_wear.html
 msgid "Knife replacement 90%"
 msgstr "Mesvervanging 90%"
 
-#: templates/tool_wear.html:0
+#: templates/tool_wear.html
 msgid "Invalid file"
 msgstr "Ongeldig bestand"
 
-#: templates/tool_wear.html:0
+#: templates/tool_wear.html
 msgid "Sharpening documents"
 msgstr "Slijtdocumenten"
 
-#: templates/tool_wear.html:0
+#: templates/tool_wear.html
 msgid ""
-"One act covers all knives. Upload after receiving sharpened knives from the "
-"contractor."
+"One act covers all knives. Upload after receiving sharpened knives from "
+"the contractor."
 msgstr ""
 "Eén act voor alle messen. Upload na ontvangst van geslepen messen van de "
 "aannemer."
 
-#: templates/tool_wear.html:0
+#: templates/tool_wear.html
 msgid "Date received"
 msgstr "Ontvangstdatum"
 
-#: templates/tool_wear.html:0
+#: templates/tool_wear.html
 msgid "Uploaded"
 msgstr "Geüpload"
 
-#: templates/tool_wear.html:0
+#: templates/tool_wear.html
 msgid "No documents yet"
 msgstr "Nog geen documenten"
 
-#: templates/settings.html:0
+#: templates/settings.html
 msgid "Send test notification"
 msgstr "Testmelding versturen"
 
-#: templates/settings.html:0
+#: templates/settings.html
 msgid "Test notification sent"
 msgstr "Testmelding verstuurd"
 
-#: templates/settings.html:0
+#: templates/settings.html
 msgid "Test notification"
 msgstr "Testmelding"
 
-#: templates/air/map_3d.html:0
-msgid ""
-"Click to set points (right angles, snaps to pipes), double-click to finish"
+#: templates/air/map_3d.html
+msgid "Click to set points (right angles, snaps to pipes), double-click to finish"
 msgstr ""
-"Klik om punten te zetten (rechte hoeken, koppelt aan leidingen), dubbelklik "
-"om te voltooien"
+"Klik om punten te zetten (rechte hoeken, koppelt aan leidingen), "
+"dubbelklik om te voltooien"
 
-#: templates/air/map_3d.html:0
+#: templates/air/map_3d.html
 msgid "Compressor"
 msgstr "Compressor"
 
-#: templates/air/map_3d.html:0
+#: templates/air/map_3d.html
 msgid "Drop"
 msgstr "Omlaag"
 
-#: templates/air/map_3d.html:0
+#: templates/air/map_3d.html
 msgid "Click on a pipe to drop it down to the height field level"
 msgstr "Klik op een leiding om hem naar het hoogteveld te laten zakken"
 
-#: templates/damage_report.html:0
+#: templates/damage_report.html
 msgid "Economic damage"
 msgstr "Economische schade"
 
-#: templates/damage_report.html:0
+#: templates/damage_report.html
 msgid "Downtime cost"
 msgstr "Kosten stilstand"
 
-#: templates/damage_report.html:0
+#: templates/damage_report.html
 msgid "Labor cost"
 msgstr "Arbeidskosten"
 
-#: templates/damage_report.html:0
+#: templates/damage_report.html
 msgid "Parts and materials"
 msgstr "Onderdelen en materialen"
 
-#: templates/damage_report.html:0
+#: templates/damage_report.html
 msgid "Loss per hour"
 msgstr "Verlies €/uur"
 
-#: templates/damage_report.html:0
+#: templates/damage_report.html
 msgid "Mechanic rate"
 msgstr "Monteurtarief €/uur"
 
-#: templates/damage_report.html:0
+#: templates/damage_report.html
 msgid "Total damage"
 msgstr "Totale schade"
 
-#: templates/damage_report.html:0
+#: templates/damage_report.html
 msgid "Downtime"
 msgstr "Stilstand"
 
-#: templates/damage_report.html:0
+#: templates/damage_report.html
 msgid "per hour"
 msgstr "per uur"
 
-#: templates/damage_report.html:0
+#: templates/damage_report.html
 msgid "Top machines by damage"
 msgstr "Top machines op schade"
 
-#: templates/damage_report.html:0
+#: templates/damage_report.html
 msgid "Labor hours"
 msgstr "Arbeidsuren"
 
-#: templates/damage_report.html:0
+#: templates/damage_report.html
 msgid "Damage calculation"
 msgstr "Berekening economische schade"
 
-#: templates/damage_report.html:0
+#: templates/damage_report.html
 msgid "Settings saved"
 msgstr "Instellingen opgeslagen"
 
-#: templates/damage_report.html:0
+#: templates/damage_report.html
 msgid "No data for this period"
 msgstr "Geen gegevens voor deze periode"
 
-#: templates/monteurs.html:0
+#: templates/monteurs.html
 msgid "Hourly rate"
 msgstr "Tarief €/uur"
 
-#: templates/air/map_3d.html:0
+#: templates/air/map_3d.html
 msgid "Ball valve"
 msgstr "Kogelkraan"
 
-#: templates/air/map_3d.html:0
+#: templates/air/map_3d.html
 msgid "Click to install a pressure regulator with gauge"
 msgstr "Klik om drukregelaar met manometer te plaatsen"
 
-#: templates/air/map_3d.html:0
+#: templates/air/map_3d.html
 msgid "Click to install a ball valve"
 msgstr "Klik om kogelkraan te plaatsen"
 
-#: templates/warehouse.html:0
+#: templates/warehouse.html
 msgid "QR codes"
 msgstr "QR-codes"
 
-#: templates/warehouse.html:0
+#: templates/warehouse.html
 msgid "addresses"
 msgstr "adressen"
 
-#: templates/air/map_3d.html:0
+#: templates/air/map_3d.html
 msgid "Height equals the pipe - change the height field"
 msgstr "Hoogte is gelijk aan de leiding — wijzig het hoogteveld"
 
-#: templates/air/map_3d.html:0
+#: templates/air/map_3d.html
 msgid "Drop created"
 msgstr "Omlaag gemaakt"
 
-#: templates/air/map_3d.html:0
+#: templates/air/map_3d.html
 msgid "Click on a pipe"
 msgstr "Klik op een leiding"
 
-#: templates/air/map_3d.html:0
+#: templates/air/map_3d.html
 msgid "Install shortcut"
 msgstr "Snelkoppeling installeren"
 
-#: templates/air/map_3d.html:0
+#: templates/air/map_3d.html
 msgid "2-way splitter"
 msgstr "Verdeler 2-weg"
 
-#: templates/air/map_3d.html:0
+#: templates/air/map_3d.html
 msgid "3-way splitter"
 msgstr "Verdeler 3-weg"
 
-#: templates/air/map_3d.html:0
+#: templates/air/map_3d.html
 msgid "Click to install a 2-way splitter"
 msgstr "Klik om 2-weg verdeler te plaatsen"
 
-#: templates/air/map_3d.html:0
+#: templates/air/map_3d.html
 msgid "Click to install a 3-way splitter"
 msgstr "Klik om 3-weg verdeler te plaatsen"
 
-#: templates/air/map_3d.html:0
+#: templates/air/map_3d.html
 msgid "Quick coupling"
 msgstr "Snelkoppeling"
 
-#: templates/air/map_3d.html:0
+#: templates/air/map_3d.html
 msgid "Click to install a quick coupling"
 msgstr "Klik om snelkoppeling te plaatsen"
 
-#: templates/gas/returns.html:0
+#: templates/gas/returns.html
 msgid "Return cylinders to supplier"
 msgstr "Retour cilinders naar leverancier"
 
-#: templates/gas/returns.html:0
+#: templates/gas/returns.html
 msgid ""
-"Empty cylinders are returned first (exchange on delivery). Full ones only if"
-" not enough empties."
+"Empty cylinders are returned first (exchange on delivery). Full ones only"
+" if not enough empties."
 msgstr ""
-"Eerst worden lege cilinders geretourneerd (ruil bij levering). Volle alleen "
-"als er niet genoeg lege zijn."
+"Eerst worden lege cilinders geretourneerd (ruil bij levering). Volle "
+"alleen als er niet genoeg lege zijn."
 
-#: templates/gas/returns.html:0
+#: templates/gas/returns.html
+#, python-format
 msgid "returned %(n)d empty to supplier"
 msgstr "%(n)d lege retour naar leverancier"
 
-#: templates/air/map_3d.html:0
+#: templates/air/map_3d.html
 msgid "Machines by workshop"
 msgstr "Machines per afdeling"
 
-#: templates/air/map_3d.html:0
+#: templates/air/map_3d.html
 msgid "General map"
 msgstr "Algemene kaart"
 
-#: templates/air/map_3d.html:0
+#: templates/air/map_3d.html
 msgid "Hidden on this map — click to show"
 msgstr "Verborgen op deze kaart — klik om te tonen"
 
-#: templates/air/map_3d.html:0
+#: templates/air/map_3d.html
 msgid "Show machine list"
 msgstr "Machinellijst tonen"
 
-#: templates/air/map_3d.html:0
+#: templates/air/map_3d.html
 msgid "Visible on this map"
 msgstr "Zichtbaar op deze kaart"
 
-#: templates/air/map_3d.html:0
+#: templates/air/map_3d.html
 msgid "Disabled"
 msgstr "Uitgeschakeld"
 
-#: templates/air/map_3d.html:0
+#: templates/air/map_3d.html
 msgid "Rotate 90°"
 msgstr "Draai 90°"
 
@@ -7320,157 +7337,155 @@ msgstr "Wachtend (rechts)"
 msgid "Photos from fault"
 msgstr "Foto's van de melding"
 
-#: templates/equipment_mule_card.html:0
+#: templates/equipment_mule_card.html
 msgid "Mule (select — data filled automatically)"
 msgstr "Mule (kiezen — gegevens worden automatisch ingevuld)"
 
-#: templates/equipment_mule_card.html:0
+#: templates/equipment_mule_card.html
 msgid "Select Mule"
 msgstr "Kies mule"
 
-#: templates/equipment_mule_card.html:0
+#: templates/equipment_mule_card.html
 msgid "Mule data is entered once — then just pick it from the list."
 msgstr "Mule-gegevens eenmaal invoeren — daarna kies je uit de lijst."
 
-#: templates/equipment_mule_card.html:0
+#: templates/equipment_mule_card.html
 msgid "No parts attached to this mule"
 msgstr "Geen onderdelen gekoppeld aan deze mule"
 
-#: templates/equipment_mule_card.html:0
+#: templates/equipment_mule_card.html
 msgid "attach them in the mule card"
 msgstr "koppel ze in de mule-kaart"
 
-#: templates/equipment_mule_card.html:0
+#: templates/equipment_mule_card.html
 msgid "Parts attached to this mule"
 msgstr "Onderdelen van deze mule"
 
-#: templates/equipment_mule_card.html:0
+#: templates/equipment_mule_card.html
 msgid "Select a mule above to see its standard parts"
 msgstr "Kies hierboven een mule om de vaste onderdelen te zien"
 
-#: templates/equipment_mule_card.html:0
+#: templates/equipment_mule_card.html
 msgid "Mule card"
 msgstr "Mule-kaart"
 
-#: templates/equipment_mule_card.html:0
+#: templates/equipment_mule_card.html
 msgid "OH checklist"
 msgstr "OH-checklist"
 
-#: templates/equipment_mule_card.html:0
+#: templates/equipment_mule_card.html
 msgid "OH for this month"
 msgstr "OH van deze maand"
 
-#: templates/equipment_mule_card.html:0
+#: templates/equipment_mule_card.html
 msgid "Passport"
 msgstr "Paspoort"
 
-#: templates/equipment_mule_card.html:0
+#: templates/equipment_mule_card.html
 msgid "Last OH"
 msgstr "Laatste OH"
 
-#: templates/equipment_mule_card.html:0
+#: templates/equipment_mule_card.html
 msgid "Next OH"
 msgstr "Volgende OH"
 
-#: templates/equipment_mule_card.html:0
+#: templates/equipment_mule_card.html
 msgid "Standard parts of this mule — one click adds them to the OH form."
 msgstr "Vaste onderdelen van deze mule — één klik zet ze in het OH-formulier."
 
-#: templates/equipment_mule_card.html:0
+#: templates/equipment_mule_card.html
 msgid "Detach this part?"
 msgstr "Onderdeel loskoppelen?"
 
-#: templates/equipment_mule_card.html:0
+#: templates/equipment_mule_card.html
 msgid "Attach"
 msgstr "Koppelen"
 
-#: templates/equipment_mule_card.html:0
+#: templates/equipment_mule_card.html
 msgid "OH history"
 msgstr "OH-geschiedenis"
 
-#: templates/equipment_mule_card.html:0
+#: templates/equipment_mule_card.html
 msgid "Previous"
 msgstr "Vorige"
 
-#: templates/equipment_mule_card.html:0
+#: templates/equipment_mule_card.html
 msgid "mules done this month"
 msgstr "mules deze maand gedaan"
 
-#: templates/equipment_mule_card.html:0
+#: templates/equipment_mule_card.html
 msgid "OH records this month"
 msgstr "OH-registraties deze maand"
 
-#: templates/equipment_mule_card.html:0
-msgid ""
-"A mule counts as done if it has at least one OH record dated this month."
-msgstr ""
-"Een mule telt als gedaan als er minstens één OH-registratie deze maand is."
+#: templates/equipment_mule_card.html
+msgid "A mule counts as done if it has at least one OH record dated this month."
+msgstr "Een mule telt als gedaan als er minstens één OH-registratie deze maand is."
 
-#: templates/equipment_mule_card.html:0
+#: templates/equipment_mule_card.html
 msgid "Part name required"
 msgstr "Onderdeelnaam verplicht"
 
-#: templates/equipment_mule_card.html:0
+#: templates/equipment_mule_card.html
 msgid "Part attached to mule"
 msgstr "Onderdeel gekoppeld aan mule"
 
-#: templates/equipment_mule_card.html:0
+#: templates/equipment_mule_card.html
 msgid "Part detached"
 msgstr "Onderdeel losgekoppeld"
 
-#: templates/two_detail.html:0
+#: templates/two_detail.html
 msgid "Gallery"
 msgstr "Galerij"
 
-#: templates/planning.html:0
+#: templates/planning.html
 msgid "Purchases"
 msgstr "Inkoop"
 
-#: templates/planning.html:0
+#: templates/planning.html
 msgid "Shipments"
 msgstr "Verzending"
 
-#: templates/planning.html:0
+#: templates/planning.html
 msgid "Week"
 msgstr "Week"
 
-#: templates/planning.html:0
+#: templates/planning.html
 msgid "Code"
 msgstr "Code"
 
-#: templates/planning.html:0
+#: templates/planning.html
 msgid "Transport"
 msgstr "Transport"
 
-#: templates/planning.html:0
+#: templates/planning.html
 msgid "Work order"
 msgstr "Werkorder"
 
-#: templates/planning.html:0
+#: templates/planning.html
 msgid "purchase"
 msgstr "inkoop"
 
-#: templates/planning.html:0
+#: templates/planning.html
 msgid "production"
 msgstr "productie"
 
-#: templates/planning.html:0
+#: templates/planning.html
 msgid "shipment"
 msgstr "verzending"
 
-#: templates/planning.html:0
+#: templates/planning.html
 msgid "raw material"
 msgstr "grondstof"
 
-#: templates/planning.html:0
+#: templates/planning.html
 msgid "distribution to machines"
 msgstr "verdeling naar machines"
 
-#: templates/planning.html:0
+#: templates/planning.html
 msgid "free"
 msgstr "vrij"
 
-#: templates/planning.html:0
+#: templates/planning.html
 msgid ""
 "Green = purchases, blue = production per machine, orange = shipments "
 "(LaadKaai)."
@@ -7478,27 +7493,27 @@ msgstr ""
 "Groen = inkoop, blauw = productie per machine, oranje = verzending "
 "(LaadKaai)."
 
-#: templates/planning_load.html:0
+#: templates/planning_load.html
 msgid "Machine load"
 msgstr "Machinebelasting"
 
-#: templates/planning_load.html:0
+#: templates/planning_load.html
 msgid "Breakdown"
 msgstr "Storing"
 
-#: templates/planning_load.html:0
+#: templates/planning_load.html
 msgid "Maintenance (TO)"
 msgstr "Onderhoud (TO)"
 
-#: templates/planning_load.html:0
+#: templates/planning_load.html
 msgid "Overload"
 msgstr "Overbelast"
 
-#: templates/planning_load.html:0
+#: templates/planning_load.html
 msgid "Duplicate plan"
 msgstr "Dubbel plan"
 
-#: templates/planning_load.html:0
+#: templates/planning_load.html
 msgid ""
 "Hours are entered in the production plan; a day turns red on conflicts "
 "(breakdown / TO / overload / duplicate plan)."
@@ -7506,52 +7521,52 @@ msgstr ""
 "Uren vul je in bij het productieplan; een dag wordt rood bij conflicten "
 "(storing / TO / overbelast / dubbel plan)."
 
-#: templates/planning.html:0
+#: templates/planning.html
 msgid "Smart hints"
 msgstr "Slimme tips"
 
-#: templates/planning.html:0
+#: templates/planning.html
 msgid "Purchase suggestions"
 msgstr "Inkoopsuggesties"
 
-#: templates/planning.html:0
+#: templates/planning.html
 msgid "Plan purchase"
 msgstr "Inkoop plannen"
 
-#: templates/planning.html:0
+#: templates/planning.html
 msgid "Write off raw material"
 msgstr "Grondstof afboeken"
 
-#: templates/planning.html:0
+#: templates/planning.html
 msgid "Availability"
 msgstr "Beschikbaarheid"
 
-#: templates/planning.html:0
+#: templates/planning.html
 msgid "Shortage"
 msgstr "Tekort"
 
-#: templates/planning.html:0
+#: templates/planning.html
 msgid "not in stock"
 msgstr "niet op voorraad"
 
-#: templates/planning.html:0
+#: templates/planning.html
 msgid "Warehouse item"
 msgstr "Magazijnartikel"
 
-#: templates/planning.html:0
+#: templates/planning.html
 msgid "suggested by min stock level"
 msgstr "aanbevolen op basis van voorraadniveau"
 
-#: templates/planning_load.html:0
+#: templates/planning_load.html
 msgid "Red cell = plan on a day with a conflict."
 msgstr "Rode cel = planning op een dag met een conflict."
 
 msgid ""
-"Visible only to administrators, mechanics, director and head of technical "
-"service. Do not share outside."
+"Visible only to administrators, mechanics, director and head of technical"
+" service. Do not share outside."
 msgstr ""
-"Alleen zichtbaar voor beheerders, monteurs, directeur en hoofd technische "
-"dienst. Niet buiten delen."
+"Alleen zichtbaar voor beheerders, monteurs, directeur en hoofd technische"
+" dienst. Niet buiten delen."
 
 msgid "has a day off in lieu"
 msgstr "heeft compensatieverlof"
@@ -7568,6 +7583,7 @@ msgstr "Herinnering sturen aan"
 msgid "Something went wrong"
 msgstr "Er is iets misgegaan"
 
+#, python-brace-format
 msgid "Reminder sent to {}"
 msgstr "Herinnering gestuurd naar {}"
 
@@ -7578,19 +7594,19 @@ msgid "A subscription can only be created by the phone itself"
 msgstr "Een inschrijving kan alleen door de telefoon zelf worden aangemaakt."
 
 msgid ""
-"The reminder puts a message in the program; the person then opens the app on"
-" the phone and taps once — the subscription is created automatically."
+"The reminder puts a message in the program; the person then opens the app"
+" on the phone and taps once — the subscription is created automatically."
 msgstr ""
-"De herinnering zet een bericht in het programma; de persoon opent daarna de "
-"app op de telefoon en tikt één keer — de inschrijving wordt dan automatisch "
-"aangemaakt."
+"De herinnering zet een bericht in het programma; de persoon opent daarna "
+"de app op de telefoon en tikt één keer — de inschrijving wordt dan "
+"automatisch aangemaakt."
 
 msgid ""
-"Open the program on your phone and tap the screen once — notifications will "
-"be enabled automatically."
+"Open the program on your phone and tap the screen once — notifications "
+"will be enabled automatically."
 msgstr ""
-"Open het programma op je telefoon en tik één keer op het scherm — meldingen "
-"worden dan automatisch ingeschakeld."
+"Open het programma op je telefoon en tik één keer op het scherm — "
+"meldingen worden dan automatisch ingeschakeld."
 
 msgid "Customer orders"
 msgstr "Klantorders"
@@ -7605,11 +7621,11 @@ msgid "The order number (KO-YYYYMMDD-NNNN) is assigned automatically."
 msgstr "Het ordernummer (KO-JJJJMMDD-NNNN) wordt automatisch toegekend."
 
 msgid ""
-"Add lines with product, quantity, packaging types and shipment date on the "
-"order card."
+"Add lines with product, quantity, packaging types and shipment date on "
+"the order card."
 msgstr ""
-"Voeg op de orderkaart regels toe met product, aantal, verpakkingstypes en "
-"verzenddatum."
+"Voeg op de orderkaart regels toe met product, aantal, verpakkingstypes en"
+" verzenddatum."
 
 msgid "No orders yet. Create the first one above."
 msgstr "Nog geen orders. Maak hierboven de eerste aan."
@@ -7638,17 +7654,11 @@ msgstr "Uitvoering"
 msgid "Packaging types"
 msgstr "Verpakkingstypes"
 
-msgid "Packaging"
-msgstr "Verpakking"
-
 msgid "No packaging split yet."
 msgstr "Nog geen verpakkingssplitsing."
 
 msgid "Raw material purchase"
 msgstr "Inkoop grondstof"
-
-msgid "Supplier"
-msgstr "Leverancier"
 
 msgid "Production stages"
 msgstr "Productiestappen"
@@ -7672,27 +7682,25 @@ msgid "not in load"
 msgstr "niet in last"
 
 msgid ""
-"Hand portioning runs parallel to processing in the same window — its hours "
-"are NOT added to the machine load (that would be double counting)."
+"Hand portioning runs parallel to processing in the same window — its "
+"hours are NOT added to the machine load (that would be double counting)."
 msgstr ""
-"Handmatig portioneren loopt parallel met de verwerking in hetzelfde venster "
-"— de uren tellen NIET mee in de machinelast (dat zou dubbel tellen zijn)."
+"Handmatig portioneren loopt parallel met de verwerking in hetzelfde "
+"venster — de uren tellen NIET mee in de machinelast (dat zou dubbel "
+"tellen zijn)."
 
 msgid ""
-"Hours are calculated automatically as quantity / machine rate (kg/h); you "
-"can still adjust them by hand."
+"Hours are calculated automatically as quantity / machine rate (kg/h); you"
+" can still adjust them by hand."
 msgstr ""
-"Uren worden automatisch berekend als aantal / machinesnelheid (kg/u); u kunt"
-" ze nog met de hand bijstellen."
+"Uren worden automatisch berekend als aantal / machinesnelheid (kg/u); u "
+"kunt ze nog met de hand bijstellen."
 
 msgid "Delete this line?"
 msgstr "Deze regel verwijderen?"
 
 msgid "Delete this stage?"
 msgstr "Deze stap verwijderen?"
-
-msgid "Move"
-msgstr "Verplaatsen"
 
 msgid "Move stage"
 msgstr "Stap verplaatsen"
@@ -7705,15 +7713,6 @@ msgstr "bijv. storing, onderhoud"
 
 msgid "current"
 msgstr "huidig"
-
-msgid "free"
-msgstr "vrij"
-
-msgid "Done"
-msgstr "Gereed"
-
-msgid "Plan"
-msgstr "Plan"
 
 msgid "Defect"
 msgstr "Brest"
@@ -7739,9 +7738,6 @@ msgstr "De verzenddatum ligt in het verleden"
 msgid "needed"
 msgstr "nodig"
 
-msgid "available"
-msgstr "beschikbaar"
-
 msgid "short"
 msgstr "tekort"
 
@@ -7757,11 +7753,11 @@ msgid "Unavailable (breakdown / maintenance)"
 msgstr "Onbeschikbaar (storing / onderhoud)"
 
 msgid ""
-"The percentage is occupied / (16 h − unavailable); one conflict day removes "
-"one shift (8 h) from the capacity."
+"The percentage is occupied / (16 h − unavailable); one conflict day "
+"removes one shift (8 h) from the capacity."
 msgstr ""
-"Het percentage is bezet / (16 u − onbeschikbaar); één conflictdag haalt één "
-"ploeg (8 u) uit de capaciteit."
+"Het percentage is bezet / (16 u − onbeschikbaar); één conflictdag haalt "
+"één ploeg (8 u) uit de capaciteit."
 
 msgid "Planning rate"
 msgstr "Plan snelheid"
@@ -7780,27 +7776,6 @@ msgstr "Stappen verplaatst"
 msgid "Stage moved"
 msgstr "Stap verplaatst"
 
-msgid "Reason"
-msgstr "Reden"
-
-msgid "Lines"
-msgstr "Regels"
-
-msgid "Contact"
-msgstr "Contact"
-
-msgid "Orders"
-msgstr "Orders"
-
-msgid "Machine load"
-msgstr "Machinelast"
-
-msgid "Order"
-msgstr "Order"
-
-msgid "Open"
-msgstr "Openen"
-
 msgid "Import from Excel"
 msgstr "Importeren uit Excel"
 
@@ -7808,21 +7783,18 @@ msgid "Upload the export file"
 msgstr "Upload het exportbestand"
 
 msgid ""
-"Export the customer orders from LISA (or any other program) to Excel or CSV "
-"and upload the file here."
+"Export the customer orders from LISA (or any other program) to Excel or "
+"CSV and upload the file here."
 msgstr ""
-"Exporteer de klantorders uit LISA (of een ander programma) naar Excel of CSV"
-" en upload het bestand hier."
+"Exporteer de klantorders uit LISA (of een ander programma) naar Excel of "
+"CSV en upload het bestand hier."
 
 msgid ""
-"Supported: .xlsx, .xlsm, .csv — the old .xls format cannot be read, save it "
-"as .xlsx first."
+"Supported: .xlsx, .xlsm, .csv — the old .xls format cannot be read, save "
+"it as .xlsx first."
 msgstr ""
 "Ondersteund: .xlsx, .xlsm, .csv — het oude .xls-formaat kan niet gelezen "
 "worden, bewaar het eerst als .xlsx."
-
-msgid "File"
-msgstr "Bestand"
 
 msgid "Upload and analyse"
 msgstr "Uploaden en analyseren"
@@ -7853,9 +7825,6 @@ msgstr "Eerdere imports"
 msgid "Applied"
 msgstr "Toegepast"
 
-msgid "Cancelled"
-msgstr "Geannuleerd"
-
 msgid "Waiting"
 msgstr "Wacht"
 
@@ -7869,11 +7838,11 @@ msgid "Columns"
 msgstr "Kolommen"
 
 msgid ""
-"The columns were detected automatically. Check them and correct if needed — "
-"then apply."
+"The columns were detected automatically. Check them and correct if needed"
+" — then apply."
 msgstr ""
-"De kolommen zijn automatisch gedetecteerd. Controleer ze en corrigeer waar "
-"nodig — pas daarna toe."
+"De kolommen zijn automatisch gedetecteerd. Controleer ze en corrigeer "
+"waar nodig — pas daarna toe."
 
 msgid "Field"
 msgstr "Veld"
@@ -7896,12 +7865,6 @@ msgstr "Productnaam"
 msgid "Kind / type"
 msgstr "Soort / type"
 
-msgid "Quantity"
-msgstr "Aantal"
-
-msgid "Unit"
-msgstr "Eenheid"
-
 msgid "Delivery date"
 msgstr "Leverdatum"
 
@@ -7914,9 +7877,6 @@ msgstr "niet gebruikt"
 msgid "Re-analyse"
 msgstr "Opnieuw analyseren"
 
-msgid "Result"
-msgstr "Resultaat"
-
 msgid "orders"
 msgstr "orders"
 
@@ -7928,12 +7888,6 @@ msgstr "nieuw"
 
 msgid "already imported (skipped)"
 msgstr "al geïmporteerd (overgeslagen)"
-
-msgid "Errors"
-msgstr "Fouten"
-
-msgid "Warnings"
-msgstr "Waarschuwingen"
 
 msgid "Confirm import"
 msgstr "Import bevestigen"
@@ -7956,6 +7910,7 @@ msgstr "Kies eerst een bestand"
 msgid "The file is empty"
 msgstr "Het bestand is leeg"
 
+#, python-brace-format
 msgid "Too many rows ({}). Split the export by date."
 msgstr "Te veel rijen ({}). Splits de export op datum."
 
@@ -7964,8 +7919,8 @@ msgstr "Import voltooid"
 
 msgid "Old XLS format is not supported — save the file as .xlsx first"
 msgstr ""
-"Het oude XLS-formaat wordt niet ondersteund — bewaar het bestand eerst als "
-".xlsx"
+"Het oude XLS-formaat wordt niet ondersteund — bewaar het bestand eerst "
+"als .xlsx"
 
 msgid "Unknown file format — use .xlsx, .xlsm or .csv"
 msgstr "Onbekend bestandsformaat — gebruik .xlsx, .xlsm of .csv"
@@ -7976,21 +7931,22 @@ msgstr "Lezen van .xlsx is niet beschikbaar (openpyxl ontbreekt)"
 msgid "Could not read the file encoding"
 msgstr "De bestandscodering kon niet gelezen worden"
 
+#, python-brace-format
 msgid "Row {row}: no product name — skipped"
 msgstr "Rij {row}: geen productnaam — overgeslagen"
 
+#, python-brace-format
 msgid "Row {row}: no order number — skipped"
 msgstr "Rij {row}: geen ordernummer — overgeslagen"
 
+#, python-brace-format
 msgid ""
-"Row {row}: no unit of measure (kg/pc/pallet?) — fill it in on the line card"
+"Row {row}: no unit of measure (kg/pc/pallet?) — fill it in on the line "
+"card"
 msgstr "Rij {row}: geen eenheid (kg/st/pallet?) — vul die in op de regelkaart"
 
 msgid "Product"
 msgstr "Product"
-
-msgid "Code"
-msgstr "Code"
 
 msgid "Shop floor"
 msgstr "Werkvloer"
@@ -8001,17 +7957,11 @@ msgstr "wat er nu draait"
 msgid "Days ahead"
 msgstr "Dagen vooruit"
 
-msgid "Show"
-msgstr "Tonen"
-
 msgid "Nothing planned for these days."
 msgstr "Niets gepland voor deze dagen."
 
 msgid "Standalone stages"
 msgstr "Losse stappen"
-
-msgid "Delivery"
-msgstr "Levering"
 
 msgid "now"
 msgstr "nu"
@@ -8025,27 +7975,16 @@ msgstr "manuren"
 msgid "parallel, not in machine load"
 msgstr "parallel, telt niet in de machinelast"
 
-msgid "Finished"
-msgstr "Afgerond"
-
-msgid "In progress"
-msgstr "In behandeling"
-
-msgid "Started"
-msgstr "Gestart"
-
-msgid "Reopened"
-msgstr "Heropend"
-
+#, python-brace-format
 msgid "auto-closed {} previous step(s)"
 msgstr "{} eerdere stap(pen) automatisch afgesloten"
 
 msgid ""
-"Press «Start» on the next step — the previous steps of this line are closed "
-"automatically."
+"Press «Start» on the next step — the previous steps of this line are "
+"closed automatically."
 msgstr ""
-"Druk op «Starten» bij de volgende stap — de eerdere stappen van deze regel "
-"worden automatisch afgesloten."
+"Druk op «Starten» bij de volgende stap — de eerdere stappen van deze "
+"regel worden automatisch afgesloten."
 
 msgid "How to use"
 msgstr "Zo werkt het"
@@ -8053,12 +7992,8 @@ msgstr "Zo werkt het"
 msgid "How to use the Planner"
 msgstr "Zo gebruikt u de Planner"
 
-msgid "Language"
-msgstr "Taal"
-
 msgid "The manual is the same document that can be printed from docs/."
-msgstr ""
-"De handleiding is hetzelfde document dat uit docs/ kan worden afgedrukt."
+msgstr "De handleiding is hetzelfde document dat uit docs/ kan worden afgedrukt."
 
 msgid "The manual could not be loaded."
 msgstr "De handleiding kon niet geladen worden."
@@ -8068,7 +8003,8 @@ msgstr "Voorraad importeren uit Excel"
 
 msgid "Export the stock from LISA to Excel or CSV and upload it here."
 msgstr ""
-"Exporteer de voorraad uit LISA naar Excel of CSV en upload het bestand hier."
+"Exporteer de voorraad uit LISA naar Excel of CSV en upload het bestand "
+"hier."
 
 msgid "Where does it go"
 msgstr "Waar gaat het naartoe"
@@ -8080,22 +8016,22 @@ msgid "For the factory that is normally"
 msgstr "Voor de fabriek is dat normaal"
 
 msgid ""
-"The Technical Service warehouse (spare parts) is only used if you pick it "
-"explicitly."
+"The Technical Service warehouse (spare parts) is only used if you pick it"
+" explicitly."
 msgstr ""
-"Het magazijn van Technische Dienst (onderdelen) wordt alleen gebruikt als u "
-"het expliciet kiest."
+"Het magazijn van Technische Dienst (onderdelen) wordt alleen gebruikt als"
+" u het expliciet kiest."
 
 msgid "If the file has a warehouse column"
 msgstr "Als het bestand een magazijnkolom heeft"
 
 msgid ""
-"its value decides the warehouse (Magazijn CM / Inkomende frigo). A name that"
-" is not recognised is skipped with an error — never placed by guess."
+"its value decides the warehouse (Magazijn CM / Inkomende frigo). A name "
+"that is not recognised is skipped with an error — never placed by guess."
 msgstr ""
-"de bepaalt de waarde het magazijn (Magazijn CM / Inkomende frigo). Een naam "
-"die niet herkend wordt, wordt overgeslagen met een fout — nooit op de gok "
-"geplaatst."
+"de bepaalt de waarde het magazijn (Magazijn CM / Inkomende frigo). Een "
+"naam die niet herkend wordt, wordt overgeslagen met een fout — nooit op "
+"de gok geplaatst."
 
 msgid "Existing item"
 msgstr "Bestaand artikel"
@@ -8110,27 +8046,6 @@ msgstr ""
 msgid "Item name"
 msgstr "Artikelnaam"
 
-msgid "Category"
-msgstr "Categorie"
-
-msgid "Location"
-msgstr "Locatie"
-
-msgid "Price"
-msgstr "Prijs"
-
-msgid "Minimum"
-msgstr "Minimum"
-
-msgid "Barcode"
-msgstr "Barcode"
-
-msgid "Warehouse"
-msgstr "Magazijn"
-
-msgid "items"
-msgstr "artikelen"
-
 msgid "updated (already in stock)"
 msgstr "bijgewerkt (al op voorraad)"
 
@@ -8143,12 +8058,15 @@ msgstr "Per magazijn"
 msgid "What will be written"
 msgstr "Wat wordt weggeschreven"
 
+#, python-brace-format
 msgid "Row {row}: no item name — skipped"
 msgstr "Rij {row}: geen artikelnaam — overgeslagen"
 
+#, python-brace-format
 msgid "Row {row}: warehouse «{name}» is not recognised — skipped"
 msgstr "Rij {row}: magazijn «{name}» wordt niet herkend — overgeslagen"
 
+#, python-brace-format
 msgid ""
 "Row {row}: warehouse not recognised (Magazijn CM / Inkomende frigo) — "
 "skipped"
@@ -8156,9 +8074,11 @@ msgstr ""
 "Rij {row}: magazijn niet herkend (Magazijn CM / Inkomende frigo) — "
 "overgeslagen"
 
+#, python-brace-format
 msgid "Row {row}: no unit of measure — fill it in later"
 msgstr "Rij {row}: geen eenheid — later aanvullen"
 
+#, python-brace-format
 msgid "Row {row}: no quantity — stock set to 0"
 msgstr "Rij {row}: geen hoeveelheid — voorraad op 0 gezet"
 
@@ -8176,11 +8096,11 @@ msgstr ""
 "st/u); u kunt ze nog met de hand bijstellen."
 
 msgid ""
-"kg/uur for bulk processing (VEMAG, Seydelman, Boldt); st/uur for packaging "
-"and labelling (CAVECO)."
+"kg/uur for bulk processing (VEMAG, Seydelman, Boldt); st/uur for "
+"packaging and labelling (CAVECO)."
 msgstr ""
-"kg/uur voor bulkverwerking (VEMAG, Seydelman, Boldt); st/uur voor verpakken "
-"en etiketteren (CAVECO)."
+"kg/uur voor bulkverwerking (VEMAG, Seydelman, Boldt); st/uur voor "
+"verpakken en etiketteren (CAVECO)."
 
 msgid "Shifts"
 msgstr "Shifts"
@@ -8219,7 +8139,8 @@ msgid "On delivery empty cylinders go back to the supplier."
 msgstr "Bij levering gaan lege flessen terug naar de leverancier."
 
 msgid ""
-"Full cylinders added to stock. Empty cylinders are returned to the supplier."
+"Full cylinders added to stock. Empty cylinders are returned to the "
+"supplier."
 msgstr ""
 "Volle flessen toegevoegd aan voorraad. Lege flessen gaan terug naar de "
 "leverancier."
@@ -8261,8 +8182,7 @@ msgid "have"
 msgstr "hebben"
 
 msgid "Keep empties to exchange on next delivery, or close the order."
-msgstr ""
-"Bewaar lege flessen voor de volgende levering, of sluit de bestelling."
+msgstr "Bewaar lege flessen voor de volgende levering, of sluit de bestelling."
 
 msgid "Stock check"
 msgstr "Voorraadcontrole"
@@ -8402,8 +8322,7 @@ msgstr "Pauze gestart om"
 msgid "Break ended"
 msgstr "Pauze beëindigd"
 
-msgid ""
-"Numbered pauses; total break and net time are calculated automatically."
+msgid "Numbered pauses; total break and net time are calculated automatically."
 msgstr ""
 "Genummerde pauzes; totale pauzetijd en nettotijd worden automatisch "
 "berekend."
@@ -8430,12 +8349,12 @@ msgid "No categories yet"
 msgstr "Nog geen categorieën"
 
 msgid ""
-"Rename a category to update all its items. Merge moves items into another "
-"category. Move items with the select on the warehouse page."
+"Rename a category to update all its items. Merge moves items into another"
+" category. Move items with the select on the warehouse page."
 msgstr ""
-"Hernoem een categorie om al zijn artikelen bij te werken. Verplaatsen zet "
-"artikelen in een andere categorie. Verplaats artikelen via de selectie op de"
-" magazijnpagina."
+"Hernoem een categorie om al zijn artikelen bij te werken. Verplaatsen zet"
+" artikelen in een andere categorie. Verplaats artikelen via de selectie "
+"op de magazijnpagina."
 
 msgid "Move all items to the selected category?"
 msgstr "Alle artikelen naar de gekozen categorie verplaatsen?"
@@ -8444,10 +8363,11 @@ msgid "Items keep their data; category field is cleared."
 msgstr "Artikelen behouden hun gegevens; het categorieveld wordt leeggemaakt."
 
 msgid ""
-"Set a category for selected items on the warehouse page, or open each item."
+"Set a category for selected items on the warehouse page, or open each "
+"item."
 msgstr ""
-"Stel een categorie in voor geselecteerde artikelen op de magazijnpagina, of "
-"open elk artikel."
+"Stel een categorie in voor geselecteerde artikelen op de magazijnpagina, "
+"of open elk artikel."
 
 msgid "Move to category"
 msgstr "Verplaats naar categorie"
@@ -8476,8 +8396,12 @@ msgstr "Machines uit de catalogus vervangen"
 msgid "Maintenance checklists"
 msgstr "Onderhoudschecklists"
 
-msgid "Auto-inserted into TWO when TO is scheduled. Collapsed on screen — full on print."
-msgstr "Wordt automatisch toegevoegd aan TWO bij het plannen van onderhoud. Ingeklapt op scherm — volledig bij afdrukken."
+msgid ""
+"Auto-inserted into TWO when TO is scheduled. Collapsed on screen — full "
+"on print."
+msgstr ""
+"Wordt automatisch toegevoegd aan TWO bij het plannen van onderhoud. "
+"Ingeklapt op scherm — volledig bij afdrukken."
 
 msgid "No items"
 msgstr "Geen punten"
@@ -8496,3 +8420,10 @@ msgstr "Water"
 
 msgid "In use"
 msgstr "In gebruik"
+
+msgid "Item not found"
+msgstr "Artikel niet gevonden"
+
+msgid "Search by name or SPN..."
+msgstr "Zoek op naam of art.nr..."
+

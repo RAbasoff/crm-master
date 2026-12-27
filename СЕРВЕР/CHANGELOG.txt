@@ -1,3 +1,6 @@
+2.20.14.01 | 2026-12-27
+Склад Magazijn: полное восстановление и отображение всех 212 позиций, 40 категорий и 59 групп (включая Sensoren, Uniek onderdeel voor VEMAG и Servicepartners) без скрытия, разделение Magazijn Techniek (MT) и Planning-magazijn (CM / Frigo), MT-locaties & bakken, карточка Artikelpas, печать QR-этикеток в реальных мм (50×30…148×105 mm); исправлено сканирование QR и штрихкодов на всех сканерах (склад, /qr/scan, универсальный) для кодов W00001…, LOC:MT-…, SPN, S/N, EAN/GS1/DataMatrix и многострочных заводских этикеток; исправления в надёжности станков (Vulbus 1/2, повторяющееся ТО); скрипт синхронизации БД local↔PA с автобэкапом и защитой от потери данных (СЕРВЕР/sync_pa_local.py) и обновлённый установщик сервера.
+
 2.20.13.01 | 2026-12-26
 Machinebetrouwbaarheid (MTBF, gezondheidsscore, top-10, schade, TO/messen), storingsorzaken + herhaalde storingen (<14d), automatische magazijnafschrijving & bestelaanvragen, ochtendoverzicht 07:30, QR-storing melden via telefoon, Plan vs Werkelijk, iPhone push-gids, prullenbak, mobiel TO, maandrapport directie (PDF/Excel) en .ics-agenda-export.
 

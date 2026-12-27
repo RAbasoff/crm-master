@@ -1,0 +1,24 @@
+ЧТО НОВОГО В ВЕРСИИ 2.20.14.01  (2026-12-27)
+============================================================
+
+• Склад (Magazijn): полностью восстановлено и открыто отображение всех 212 товаров, 40 категорий (включая Sensoren, Uniek onderdeel voor VEMAG) и 59 групп (включая все организации и сервис-партнёры) — без скрытия и потери данных
+• Чёткое разделение склада на Magazijn Techniek (MT) и Planning-magazijn (CM / Inkomende frigo) с отдельными значками и фильтрами
+• Исправлено и расширено сканирование QR-кодов и штрихкодов на всех сканерах (/warehouse/scan, встроенный сканер склада, общий /qr/scan и универсальный сканер): поддержка кодов товаров W00001…, локаций LOC:MT-…, артикулов SPN (включая списки кодов), серийных номеров, штрихкодов EAN/UPC, GS1/DataMatrix и многострочных заводских QR-этикеток
+• Поддержка 1D-штрихкодов и DataMatrix в камере телефона, очистка служебных символов сканеров и подсказка с кнопкой создания товара, если код ещё не занесён в базу
+• Новый склад: раздел «MT-locaties & bakken», карточка Artikelpas, печать QR-этикеток в реальных миллиметрах (50×30, 60×40, 70×35, 100×50, 148×105 мм), быстрое сканирование и перемещение
+• Надёжность станков: исправлено сопоставление Vulbus 1 / Vulbus 2, учёт повторяющегося ТО и динамический износ ножей
+• Синхронизация локальной и боевой базы данных (СЕРВЕР/sync_pa_local.py) с автобэкапом и защитой от потери данных
+• Собраны актуальные EXE-файлы для сервера: ProMaster_Server_Update_2.20.14.01.exe и ProMaster_Server_Setup_2.20.14.01.exe
+
+
+WAT IS NIEUW IN VERSIE 2.20.14.01  (2026-12-27)
+============================================================
+
+• Magazijn: volledig hersteld overzicht van alle 212 artikelen, 40 categorieën (inclusief Sensoren, Uniek onderdeel voor VEMAG) en 59 groepen (inclusief alle servicepartners) — zonder verborgen of verloren gegevens
+• Duidelijke scheiding tussen Magazijn Techniek (MT) en Planning-magazijn (CM / Inkomende frigo) met eigen badges en filters
+• QR- en barcodescannen verbeterd op alle scanners (/warehouse/scan, magazijnscanner, /qr/scan en universele scanner): ondersteuning voor artikelcodes (W00001…), locaties (LOC:MT-…), artikelnummers (SPN, incl. meervoudige codes), serienummers, EAN/UPC-streepjescodes, GS1/DataMatrix en meerregelige fabriekslabels
+• Ondersteuning voor 1D-barcodes en DataMatrix via de telefooncamera, opschonen van scannertekens en directe knop om een nieuw artikel aan te maken als een code nog niet in de database staat
+• Vernieuwd magazijn: MT-locaties & bakken, Artikelpas, QR-labels op echt mm-formaat (50×30, 60×40, 70×35, 100×50, 148×105 mm), snel scannen en verplaatsen
+• Machinebetrouwbaarheid: koppeling Vulbus 1 / Vulbus 2, terugkerend onderhoud (TO) en dynamische messlijtage corrigeerd
+• Databasesynchronisatie tussen lokaal en productie (СЕРВЕР/sync_pa_local.py) met automatische back-up en beveiliging tegen gegevensverlies
+• Actuele serverbestanden gebouwd: ProMaster_Server_Update_2.20.14.01.exe en ProMaster_Server_Setup_2.20.14.01.exe

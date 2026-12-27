@@ -1,35 +1,311 @@
 <!DOCTYPE html>
-<html lang="{{ g.lang if g.lang is defined else 'ru' }}">
+<html lang="nl">
 <head>
-<meta charset="UTF-8">
-<title>QR — {{ _('Warehouse') }}</title>
-<style>
-* { margin: 0; padding: 0; box-sizing: border-box; }
-body { font-family: 'Segoe UI', Arial, sans-serif; padding: 14px; }
-.bar { display:flex; gap:10px; align-items:center; margin-bottom:12px; }
-.bar button { padding:8px 16px; border:none; border-radius:8px; background:#2c3e50; color:#fff; cursor:pointer; font-size:13px; }
-.grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:10px; }
-.cell { border:1px solid #ccc; border-radius:8px; padding:8px; text-align:center; page-break-inside:avoid; }
-.cell img { width:120px; height:120px; }
-.cell .addr { font-size:14px; font-weight:700; margin-top:4px; letter-spacing:0.5px; }
-.cell .cnt { font-size:10px; color:#888; margin-top:2px; }
-@media print { .bar { display:none; } body { padding:4px; } }
-</style>
+    <meta charset="UTF-8">
+    <title>Locatie, bak & kast QR-labels — Magazijn</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: 'Segoe UI', Arial, sans-serif; background: #f1f5f9; color: #0f172a; padding-bottom: 30px; }
+        .bar {
+            background: #1e293b; color: #fff; padding: 12px 18px;
+            position: sticky; top: 0; z-index: 50;
+        }
+        .bar-row {
+            display: flex; gap: 8px; align-items: center; flex-wrap: wrap;
+        }
+        .bar-row + .bar-row { margin-top: 8px; padding-top: 8px; border-top: 1px solid #334155; }
+        .bar a, .bar button {
+            padding: 7px 13px; border: none; border-radius: 7px; font-size: 13px;
+            cursor: pointer; text-decoration: none; font-weight: 600;
+        }
+        .btn-print { background: #2563eb; color: #fff; }
+        .btn-save  { background: #16a34a; color: #fff; }
+        .btn-back  { background: #475569; color: #fff; }
+        .bar label { font-size: 12px; color: #cbd5e1; display: inline-flex; align-items: center; gap: 5px; }
+        .bar input[type="text"], .bar select, .bar input[type="number"] {
+            padding: 6px 9px; border-radius: 6px; border: 1px solid #475569;
+            background: #0f172a; color: #fff; font-size: 13px;
+        }
+        .bar input[type="text"]::placeholder { color: #94a3b8; }
+        .info {
+            max-width: 1120px; margin: 12px auto 0; padding: 0 16px; font-size: 13px; color: #475569;
+            display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px;
+        }
+        .grid {
+            display: flex; flex-wrap: wrap; gap: 16px; padding: 16px;
+            max-width: 1120px; margin: 0 auto; justify-content: flex-start;
+            align-items: flex-start;
+        }
+
+        /* Fysieke labelkaarten — echte mm-verhoudingen op scherm én bij afdrukken */
+        .cell {
+            background: #fff; border: 2.5px solid var(--accent, #0f172a);
+            border-radius: 10px; overflow: hidden;
+            page-break-inside: avoid; break-inside: avoid;
+            display: flex; flex-direction: column;
+            box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+        }
+        .cell-head {
+            background: var(--accent, #0f172a); color: #fff;
+            font-weight: 800; letter-spacing: 0.6px;
+            display: flex; justify-content: space-between; align-items: center; gap: 6px;
+        }
+        .cell-size-tag {
+            font-weight: 600; opacity: 0.9; font-size: 0.85em;
+            border: 1px solid rgba(255,255,255,0.45); border-radius: 4px; padding: 0 5px;
+        }
+        .cell-body {
+            display: flex; align-items: center; gap: 12px; flex: 1;
+        }
+        .cell-text { min-width: 0; flex: 1; }
+        .cell-addr {
+            font-weight: 800; color: #0f172a; line-height: 1.15; word-break: break-word;
+        }
+        .cell-subtitle {
+            color: var(--accent, #334155); font-weight: 700; margin-top: 3px; line-height: 1.25;
+        }
+        .cell-foot {
+            color: #475569; margin-top: 4px; font-weight: 600;
+        }
+        .cell-code {
+            font-family: 'Consolas', 'Courier New', monospace; color: #64748b; margin-top: 3px;
+        }
+        .cell-qr { flex-shrink: 0; text-align: center; }
+        .cell-qr img { display: block; border-radius: 4px; }
+
+        /* Formaat 1: Klein 50 × 30 mm */
+        .size-klein .cell {
+            width: 200px; min-height: 120px;
+        }
+        .size-klein .cell-head { font-size: 9px; padding: 4px 8px; }
+        .size-klein .cell-body { padding: 6px 8px; gap: 8px; }
+        .size-klein .cell-addr { font-size: 14px; }
+        .size-klein .cell-subtitle { font-size: 10px; }
+        .size-klein .cell-foot { font-size: 9px; }
+        .size-klein .cell-code { font-size: 8px; }
+        .size-klein .cell-qr img { width: 66px; height: 66px; }
+
+        /* Formaat 2: Standaard bak 70 × 45 mm */
+        .size-standaard .cell {
+            width: 280px; min-height: 180px;
+        }
+        .size-standaard .cell-head { font-size: 11px; padding: 6px 10px; }
+        .size-standaard .cell-body { padding: 10px 12px; gap: 12px; }
+        .size-standaard .cell-addr { font-size: 19px; }
+        .size-standaard .cell-subtitle { font-size: 12px; }
+        .size-standaard .cell-foot { font-size: 11px; }
+        .size-standaard .cell-code { font-size: 10px; }
+        .size-standaard .cell-qr img { width: 100px; height: 100px; }
+
+        /* Formaat 3: Groot kast/rek 100 × 70 mm */
+        .size-groot .cell {
+            width: 380px; min-height: 250px;
+        }
+        .size-groot .cell-head { font-size: 13px; padding: 8px 14px; }
+        .size-groot .cell-body { padding: 14px 16px; gap: 16px; }
+        .size-groot .cell-addr { font-size: 26px; }
+        .size-groot .cell-subtitle { font-size: 15px; }
+        .size-groot .cell-foot { font-size: 13px; }
+        .size-groot .cell-code { font-size: 11px; }
+        .size-groot .cell-qr img { width: 142px; height: 142px; }
+
+        /* Formaat 4: Wandbord / Kast 148 × 105 mm (A6 liggend) */
+        .size-bord .cell {
+            width: 540px; min-height: 340px;
+        }
+        .size-bord .cell-head { font-size: 16px; padding: 10px 16px; }
+        .size-bord .cell-body { padding: 20px 22px; gap: 22px; }
+        .size-bord .cell-addr { font-size: 36px; }
+        .size-bord .cell-subtitle { font-size: 18px; margin-top: 6px; }
+        .size-bord .cell-foot { font-size: 15px; margin-top: 10px; }
+        .size-bord .cell-code { font-size: 13px; margin-top: 6px; }
+        .size-bord .cell-qr img { width: 185px; height: 185px; }
+
+        .empty-box {
+            max-width: 580px; margin: 36px auto; background: #fff; border-radius: 10px;
+            padding: 32px; text-align: center; color: #64748b;
+        }
+
+        @media print {
+            * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+            body { background: #fff; margin: 0; padding: 6mm; }
+            .no-print { display: none !important; }
+            .grid { padding: 0; max-width: none; gap: 4mm; display: flex; flex-wrap: wrap; align-items: stretch; }
+            .cell { box-shadow: none; break-inside: avoid; page-break-inside: avoid; }
+
+            /* Echte millimeter-afmetingen op papier! */
+            .size-klein .cell     { width: 50mm; min-height: 30mm; border-width: 1.5px; border-radius: 2mm; }
+            .size-klein .cell-head{ font-size: 6.5pt; padding: 1mm 2mm; }
+            .size-klein .cell-body{ padding: 1.5mm 2mm; gap: 2mm; }
+            .size-klein .cell-addr{ font-size: 9.5pt; }
+            .size-klein .cell-subtitle { font-size: 6.5pt; }
+            .size-klein .cell-foot{ font-size: 6pt; }
+            .size-klein .cell-code{ font-size: 5.5pt; }
+            .size-klein .cell-qr img { width: 19mm; height: 19mm; }
+
+            .size-standaard .cell     { width: 70mm; min-height: 45mm; border-width: 1.8px; border-radius: 2.5mm; }
+            .size-standaard .cell-head{ font-size: 8pt; padding: 1.5mm 2.5mm; }
+            .size-standaard .cell-body{ padding: 2.5mm 3mm; gap: 3mm; }
+            .size-standaard .cell-addr{ font-size: 13pt; }
+            .size-standaard .cell-subtitle { font-size: 8.5pt; }
+            .size-standaard .cell-foot{ font-size: 7.5pt; }
+            .size-standaard .cell-code{ font-size: 6.5pt; }
+            .size-standaard .cell-qr img { width: 28mm; height: 28mm; }
+
+            .size-groot .cell     { width: 100mm; min-height: 70mm; border-width: 2.2px; border-radius: 3mm; }
+            .size-groot .cell-head{ font-size: 10pt; padding: 2.5mm 4mm; }
+            .size-groot .cell-body{ padding: 4mm 5mm; gap: 5mm; }
+            .size-groot .cell-addr{ font-size: 19pt; }
+            .size-groot .cell-subtitle { font-size: 11pt; }
+            .size-groot .cell-foot{ font-size: 9pt; }
+            .size-groot .cell-code{ font-size: 8pt; }
+            .size-groot .cell-qr img { width: 42mm; height: 42mm; }
+
+            .size-bord .page-break-before { page-break-before: always; }
+            .size-bord .cell     { width: 148mm; min-height: 105mm; border-width: 3px; border-radius: 4mm; }
+            .size-bord .cell-head{ font-size: 13pt; padding: 3.5mm 6mm; }
+            .size-bord .cell-body{ padding: 6mm 8mm; gap: 8mm; }
+            .size-bord .cell-addr{ font-size: 28pt; }
+            .size-bord .cell-subtitle { font-size: 14pt; margin-top: 2mm; }
+            .size-bord .cell-foot{ font-size: 11pt; margin-top: 3mm; }
+            .size-bord .cell-code{ font-size: 9.5pt; margin-top: 2mm; }
+            .size-bord .cell-qr img { width: 64mm; height: 64mm; }
+        }
+    </style>
 </head>
 <body>
-<div class="bar">
-    <button onclick="window.print()">&#128424; {{ _('Print') }}</button>
-    <a href="/warehouse" style="font-size:13px;color:#2c3e50">{{ _('Back') }}</a>
-    <span style="font-size:12px;color:#888">{{ labels|length }} {{ _('addresses') }}</span>
-</div>
-<div class="grid">
-    {% for l in labels %}
-    <div class="cell">
-        <img src="data:image/png;base64,{{ l.img }}" alt="{{ l.addr }}">
-        <div class="addr">{{ l.addr }}</div>
-        <div class="cnt">{{ l.items }} {{ _('items') }}</div>
+    <div class="bar no-print">
+        <div class="bar-row">
+            <button class="btn-print" onclick="window.print()">🖨️ Afdrukken</button>
+            <a href="/warehouse/locations" class="btn-back">← Locaties & bakken</a>
+            <a href="/warehouse" class="btn-back">📦 Magazijn</a>
+            {% if loc_param or custom_param %}
+            <a href="/warehouse/qr-codes?size={{ size_mode }}" class="btn-back">Alle locaties tonen</a>
+            {% endif %}
+        </div>
+
+        <form method="GET" action="/warehouse/qr-codes" id="qrForm" style="margin-top:8px">
+            <div class="bar-row">
+                <label>Locatie / Naam:
+                    {% if loc_param and not custom_param %}
+                    <input type="text" name="locatie" value="{{ loc_param }}" placeholder="Bijv. Kast 1 of Lade 04" style="width:175px">
+                    {% else %}
+                    <input type="text" name="custom" value="{{ custom_param }}" placeholder="Bijv. Kast Sensoren, Lade 05, Rek A" style="width:210px">
+                    {% endif %}
+                </label>
+
+                <label>Soort markering:
+                    <select name="kind" id="kindSel" onchange="toggleCustomLabel(this.value)">
+                        <option value="auto" {% if kind_param == 'auto' %}selected{% endif %}>Automatisch (herkent kast/bak/rek)</option>
+                        {% for k, m in loc_markers.items() %}
+                        <option value="{{ k }}" {% if kind_param == k %}selected{% endif %}>{{ m.label }}</option>
+                        {% endfor %}
+                    </select>
+                </label>
+
+                <label>Eigen opschrift:
+                    <input type="text" name="custom_label" id="customLabelInp" value="{{ custom_label_param }}" placeholder="Bijv. KAST A of SENSOREN" style="width:155px">
+                </label>
+
+                <label>Ondertitel:
+                    <input type="text" name="subtitle" value="{{ subtitle_param }}" placeholder="Bijv. Sensoren & PLC" style="width:160px">
+                </label>
+            </div>
+
+            <div class="bar-row">
+                <label>Formaat (mm):
+                    <select name="size">
+                        {% for sk, sp in size_specs.items() %}
+                        <option value="{{ sk }}" {% if size_mode == sk %}selected{% endif %}>{{ sp.label }}</option>
+                        {% endfor %}
+                    </select>
+                </label>
+
+                <label>Kleur:
+                    <select name="color">
+                        {% for ck, cp in color_presets.items() %}
+                        <option value="{{ ck }}" {% if color_param == ck %}selected{% endif %}>{{ cp.label }}</option>
+                        {% endfor %}
+                    </select>
+                </label>
+
+                <label>Kopieën:
+                    <input type="number" name="copies" min="1" max="20" value="{{ copies }}" style="width:56px">
+                </label>
+
+                <label style="color:#fde68a">
+                    <input type="checkbox" name="mt_prefix" value="1" {% if mt_prefix %}checked{% endif %}> Voorvoegsel MT-
+                </label>
+
+                {% if can_edit %}
+                <label style="color:#a7f3d0">
+                    <input type="checkbox" name="save_meta" value="1" {% if loc_param or custom_param %}checked{% endif %}> Onthoud markering voor deze locatie
+                </label>
+                {% endif %}
+
+                <button type="submit" class="btn-print">🔄 Voorbeeld tonen</button>
+                {% if can_edit %}
+                <button type="submit" name="save_meta" value="1" class="btn-save">💾 Opslaan & klaar voor print</button>
+                {% endif %}
+            </div>
+        </form>
     </div>
-    {% endfor %}
-</div>
+
+    <div class="info no-print">
+        <div>
+            <strong>{{ labels|length }}</strong> {{ 'etiket' if labels|length == 1 else 'etiketten' }}
+            · Gekozen formaat: <strong>{{ size_spec.label }}</strong>
+            {% if loc_param %}· Locatie: <strong>{{ loc_param }}</strong>{% endif %}
+            {% if custom_param %}· Ingevoerd: <strong>{{ custom_param }}</strong>{% endif %}
+        </div>
+        <div>Tip: typ bij <em>Locatie / Naam</em> gerust <code>Kast 1</code>, <code>Rek B</code> of <code>Lade Sensoren</code>, kies formaat en markering, en druk af op stickerpapier of stevig karton.</div>
+    </div>
+
+    {% if labels %}
+    <div class="grid size-{{ size_mode }}">
+        {% for l in labels %}
+        {% set st = l.style %}
+        <div class="cell {% if size_mode == 'bord' and not loop.first %}page-break-before{% endif %}" style="--accent: {{ st.accent_color }}">
+            <div class="cell-head">
+                <span>{{ st.marker_short }}</span>
+                <span class="cell-size-tag">{{ size_spec.mm }}</span>
+            </div>
+            <div class="cell-body">
+                <div class="cell-text">
+                    <div class="cell-addr">{{ l.addr }}</div>
+                    {% if st.subtitle %}
+                    <div class="cell-subtitle">{{ st.subtitle }}</div>
+                    {% endif %}
+                    {% if show_count %}
+                    <div class="cell-foot">
+                        {% if l.is_empty %}
+                        Scan voor inhoud (leeg / nieuw)
+                        {% else %}
+                        {{ l.item_count }} {{ 'artikel' if l.item_count == 1 else 'artikelen' }} · {{ "%g"|format(l.total_qty) }} st.
+                        {% endif %}
+                    </div>
+                    {% endif %}
+                    <div class="cell-code">{{ l.qr_code }}</div>
+                </div>
+                <div class="cell-qr">
+                    <img src="data:image/png;base64,{{ l.img }}" alt="{{ l.addr }}">
+                </div>
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+    {% else %}
+    <div class="empty-box">
+        <h3>Nog geen locaties om af te drukken</h3>
+        <p style="margin-top:8px">Typ hierboven een naam (bijv. <code>Kast 1</code>, <code>Lade 04</code>, <code>Rek A</code> of <code>Bak Sensoren</code>), kies het formaat en de markering (kast, bak, rek…), en klik op <strong>Voorbeeld tonen</strong>.</p>
+    </div>
+    {% endif %}
+
+    <script>
+    function toggleCustomLabel(val) {
+        const inp = document.getElementById('customLabelInp');
+        if (val === 'custom' && inp) { inp.focus(); }
+    }
+    </script>
 </body>
 </html>

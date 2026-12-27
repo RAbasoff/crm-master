@@ -113,4 +113,77 @@ def qr_lookup():
             'klant': klant.naam, 'telefoon': klant.telefoon,
             'orders': [{'id': o.id, 'nummer': o.nummer, 'apparaat': o.apparaat, 'status': o.status} for o in orders]
         })
+    # Also search warehouse (items and locations) with the same smart matching as /api/warehouse/scan
+    try:
+        from models import VoorraadItem
+        from blueprints.warehouse_helpers import (
+            parse_scan_code, clean_locatie, clean_field, scope_warehouse_query,
+            clean_scan_text, strip_code_prefixes, code_variants,
+        )
+        from blueprints.api import _match_single_token_exact, _match_location_exact
+        kind, val = parse_scan_code(code)
+        wh_all = scope_warehouse_query(VoorraadItem.query, domain='all').order_by(VoorraadItem.naam).all()
+        if kind == 'item_id':
+            it = next((x for x in wh_all if x.id == val), None)
+            if it:
+                return jsonify({
+                    'found': True, 'type': 'warehouse_item',
+                    'id': it.id, 'name': it.naam, 'locatie': clean_locatie(it.locatie),
+                    'spn': clean_field(it.supplier_part_number), 'serial_number': clean_field(it.serial_number),
+                    'categorie': clean_field(it.categorie), 'quantity': float(it.hoeveelheid or 0),
+                    'unit': it.eenheid or 'st',
+                })
+        elif kind == 'location':
+            canonical, loc_items = _wh_loc = (val, [x for x in wh_all if clean_locatie(x.locatie).lower() == (val or '').lower()])
+            if not loc_items and val:
+                loc_hit = _match_location_exact(val, wh_all)
+                if loc_hit:
+                    canonical = loc_hit
+                    loc_items = [x for x in wh_all if clean_locatie(x.locatie).lower() == loc_hit.lower()]
+            if loc_items:
+                return jsonify({
+                    'found': True, 'type': 'warehouse_location',
+                    'locatie': clean_locatie(loc_items[0].locatie), 'count': len(loc_items),
+                    'items': [{'id': x.id, 'name': x.naam, 'quantity': float(x.hoeveelheid or 0), 'unit': x.eenheid or 'st'} for x in loc_items[:20]],
+                })
+        else:
+            cleaned_v = clean_scan_text(code)
+            wh_hits = _match_single_token_exact(val, wh_all)
+            if not wh_hits and '\n' in cleaned_v:
+                for ln in sorted([l.strip() for l in cleaned_v.split('\n') if l.strip()], key=len, reverse=True):
+                    wh_hits = _match_single_token_exact(ln, wh_all)
+                    if wh_hits:
+                        break
+            if len(wh_hits) >= 1:
+                it = wh_hits[0]
+                return jsonify({
+                    'found': True, 'type': 'warehouse_item',
+                    'id': it.id, 'name': it.naam, 'locatie': clean_locatie(it.locatie),
+                    'spn': clean_field(it.supplier_part_number), 'serial_number': clean_field(it.serial_number),
+                    'barcode': clean_field(it.barcode),
+                    'categorie': clean_field(it.categorie), 'quantity': float(it.hoeveelheid or 0),
+                    'unit': it.eenheid or 'st',
+                })
+            loc_hit = _match_location_exact(val, wh_all)
+            if loc_hit:
+                loc_items = [x for x in wh_all if clean_locatie(x.locatie).lower() == loc_hit.lower()]
+                return jsonify({
+                    'found': True, 'type': 'warehouse_location',
+                    'locatie': loc_hit, 'count': len(loc_items),
+                    'items': [{'id': x.id, 'name': x.naam, 'quantity': float(x.hoeveelheid or 0), 'unit': x.eenheid or 'st'} for x in loc_items[:20]],
+                })
+            ql = strip_code_prefixes(val).lower()
+            norm_ws = ' '.join(cleaned_v.lower().split())
+            part = [x for x in wh_all if (x.naam and (ql in x.naam.lower() or norm_ws == ' '.join(x.naam.lower().split()))) or (x.supplier_part_number and ql in x.supplier_part_number.lower())]
+            if len(part) == 1:
+                it = part[0]
+                return jsonify({
+                    'found': True, 'type': 'warehouse_item',
+                    'id': it.id, 'name': it.naam, 'locatie': clean_locatie(it.locatie),
+                    'spn': clean_field(it.supplier_part_number), 'serial_number': clean_field(it.serial_number),
+                    'categorie': clean_field(it.categorie), 'quantity': float(it.hoeveelheid or 0),
+                    'unit': it.eenheid or 'st',
+                })
+    except Exception:
+        pass
     return jsonify({'found': False, 'code': code})

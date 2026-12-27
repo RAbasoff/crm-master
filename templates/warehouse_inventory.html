@@ -1,42 +1,128 @@
 {% extends "base.html" %}
-{% block title %}{{ _('Inventory Check') }} — CRM{% endblock %}
+{% block title %}Inventarisatie — Magazijn{% endblock %}
 {% block content %}
-<div class="page-header">
-    <h1>📋 {{ _('Inventory Check') }}</h1>
-    <a href="/warehouse" class="btn btn-sm" style="background:#eee">{{ _('Back') }}</a>
-</div>
-<p style="color:#888;margin-bottom:16px">{{ _('Count actual quantities and compare with system. Click Save to update.') }}</p>
-
-<div class="card" style="padding:0">
-    <div class="table-wrap"><table>
-        <tr>
-            <th>{{ _('Item') }}</th>
-            <th>{{ _('Location') }}</th>
-            <th>{{ _('System Qty') }}</th>
-            <th>{{ _('Actual Qty') }}</th>
-            <th>{{ _('Diff') }}</th>
-            <th></th>
-        </tr>
-        {% for item in items %}
-        <tr id="row-{{ item.id }}">
-            <td><strong>{{ item.naam }}</strong></td>
-            <td>{{ item.locatie or '—' }}</td>
-            <td>{{ item.hoeveelheid }}</td>
-            <td><input type="number" id="qty-{{ item.id }}" value="{{ item.hoeveelheid }}" step="0.1" style="width:80px;padding:4px;border:1px solid #ddd;border-radius:4px" onchange="calcDiff({{ item.id }}, {{ item.hoeveelheid }})"></td>
-            <td id="diff-{{ item.id }}">0</td>
-            <td><button class="btn btn-sm btn-primary" onclick="saveInventory({{ item.id }})">{{ _('Save') }}</button></td>
-        </tr>
-        {% endfor %}
-    </table></div>
+<div class="page-header" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px">
+    <div>
+        <h1 style="margin:0;font-size:22px">📋 Inventarisatie (voorraadtelling)</h1>
+        <div style="font-size:12px;color:#64748b;margin-top:2px">Scan een bak-QR of artikel-QR, filter op locatie en vul het getelde aantal in.</div>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <a href="/warehouse/locations" class="btn btn-sm" style="background:#0f766e;color:#fff;text-decoration:none">📍 Locaties & bakken</a>
+        <a href="/warehouse" class="btn btn-sm" style="background:#e2e8f0;color:#1e293b;text-decoration:none">← Magazijn</a>
+    </div>
 </div>
 
+<div class="card" style="margin-bottom:14px;padding:12px 16px;border-left:4px solid #2563eb">
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+        <input type="text" id="invScanInput" placeholder="🔍 Filter of scan bak / artikel (naam, art.nr, S/N, locatie)…"
+               oninput="filterInvTable(this.value)"
+               style="flex:1;min-width:220px;padding:10px 12px;border:2px solid #2563eb;border-radius:8px;font-size:15px;font-family:monospace"
+               autocomplete="off" autofocus>
+        <select id="invLocFilter" onchange="filterInvTable(document.getElementById('invScanInput').value)"
+                style="padding:10px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px">
+            <option value="">Alle locaties</option>
+            {% for l in locations %}
+            <option value="{{ l|lower }}">📍 {{ l }}</option>
+            {% endfor %}
+        </select>
+        <button type="button" class="btn btn-sm" style="background:#16a34a;color:#fff;padding:9px 14px" onclick="runInvScan()">📷 Scan / Zoek</button>
+    </div>
+</div>
+
+<div class="card" style="padding:0;overflow:hidden">
+    <div class="table-wrap">
+        <table>
+            <tr>
+                <th>Artikel</th>
+                <th>Locatie / Bak</th>
+                <th>Model / S/N</th>
+                <th>Systeem</th>
+                <th>Geteld</th>
+                <th>Verschil</th>
+                <th></th>
+            </tr>
+            {% for item in items %}
+            <tr id="row-{{ item.id }}" class="inv-row"
+                data-search="{{ (item.naam ~ ' ' ~ item.clean_loc ~ ' ' ~ item.clean_spn ~ ' ' ~ item.clean_sn ~ ' ' ~ item.clean_bc ~ ' ' ~ item.qr_code)|lower }}"
+                data-loc="{{ item.clean_loc|lower }}"
+                style="border-left:4px solid {{ item.accent_color }}">
+                <td>
+                    <strong>{{ item.naam }}</strong>
+                    <div style="font-size:11px;color:#64748b">{{ item.type_label }}{% if item.categorie %} · {{ item.categorie }}{% endif %}</div>
+                </td>
+                <td>
+                    {% if item.clean_loc %}
+                    <a href="/warehouse/locatie/{{ item.clean_loc|urlencode }}" style="color:#2563eb;font-weight:600;text-decoration:none">📍 {{ item.clean_loc }}</a>
+                    {% else %}—{% endif %}
+                </td>
+                <td style="font-size:12px;font-family:monospace">
+                    {% if item.clean_spn %}<div>Art: {{ item.clean_spn }}</div>{% endif %}
+                    {% if item.clean_sn %}<div style="font-weight:700">S/N: {{ item.clean_sn }}</div>{% endif %}
+                    {% if not item.clean_spn and not item.clean_sn %}—{% endif %}
+                </td>
+                <td><strong>{{ "%g"|format(item.hoeveelheid) }}</strong> {{ item.eenheid }}</td>
+                <td>
+                    <input type="number" id="qty-{{ item.id }}" value="{{ item.hoeveelheid }}" step="0.1"
+                           style="width:86px;padding:6px;border:1px solid #cbd5e1;border-radius:6px;font-weight:700"
+                           onchange="calcDiff({{ item.id }}, {{ item.hoeveelheid }})">
+                </td>
+                <td id="diff-{{ item.id }}">0</td>
+                <td><button class="btn btn-sm btn-primary" onclick="saveInventory({{ item.id }})">Opslaan</button></td>
+            </tr>
+            {% endfor %}
+        </table>
+    </div>
+</div>
+
+<script src="/static/js/scanner-common.js"></script>
 <script>
+const invInp = document.getElementById('invScanInput');
+if (typeof ScannerCommon !== 'undefined') {
+    ScannerCommon.init({ inputId: 'invScanInput', onScan: function(code) { invInp.value = code; runInvScan(); } });
+}
+invInp.addEventListener('keydown', function(e) { if (e.key === 'Enter') { e.preventDefault(); runInvScan(); } });
+
+function filterInvTable(q) {
+    q = (q || '').toLowerCase().trim();
+    const locF = (document.getElementById('invLocFilter').value || '').toLowerCase();
+    document.querySelectorAll('.inv-row').forEach(function(row) {
+        const hay = row.dataset.search || '';
+        const loc = row.dataset.loc || '';
+        const ok = (!q || hay.includes(q)) && (!locF || loc === locF);
+        row.style.display = ok ? '' : 'none';
+    });
+}
+
+function runInvScan() {
+    let code = invInp.value.trim();
+    if (!code) { filterInvTable(''); return; }
+    if (typeof ScannerCommon !== 'undefined') code = ScannerCommon.normalizeCode(code);
+    invInp.value = code;
+    // Strip LOC: or WH prefix for local table filtering
+    let q = code;
+    if (q.toUpperCase().startsWith('LOC:')) q = q.slice(4).trim();
+    else if (/^[Ww](\d+)$/.test(q)) q = q;
+    else if (q.toUpperCase().startsWith('WH:')) q = 'w' + q.slice(3).padStart(5, '0');
+    document.getElementById('invLocFilter').value = '';
+    invInp.value = q;
+    filterInvTable(q);
+    const firstVis = Array.from(document.querySelectorAll('.inv-row')).find(r => r.style.display !== 'none');
+    if (firstVis) {
+        firstVis.style.background = '#fef9c3';
+        firstVis.scrollIntoView({behavior: 'smooth', block: 'center'});
+        setTimeout(() => { firstVis.style.background = ''; }, 2200);
+        const id = firstVis.id.replace('row-', '');
+        const qtyEl = document.getElementById('qty-' + id);
+        if (qtyEl) { qtyEl.focus(); qtyEl.select(); }
+    }
+}
+
 function calcDiff(id, systemQty) {
     const actual = parseFloat(document.getElementById('qty-' + id).value) || 0;
     const diff = actual - systemQty;
     const el = document.getElementById('diff-' + id);
-    el.textContent = diff > 0 ? '+' + diff : diff;
-    el.style.color = diff !== 0 ? '#e74c3c' : '#27ae60';
+    el.textContent = diff > 0 ? '+' + diff.toLocaleString('nl-BE') : diff.toLocaleString('nl-BE');
+    el.style.color = diff !== 0 ? '#dc2626' : '#16a34a';
     el.style.fontWeight = 'bold';
 }
 
@@ -49,8 +135,8 @@ function saveInventory(id) {
     }).then(r => r.json()).then(d => {
         if (d.ok) {
             const row = document.getElementById('row-' + id);
-            row.style.background = '#f0fff0';
-            setTimeout(() => { row.style.background = ''; }, 2000);
+            row.style.background = '#dcfce7';
+            setTimeout(() => { row.style.background = ''; }, 1800);
         }
     });
 }

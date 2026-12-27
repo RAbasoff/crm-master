@@ -21,16 +21,25 @@ WORK_HOURS_PER_DAY = 8.0
 
 
 def _match_tool_to_machine(tool_name, machine_name):
-    """Сопоставить запись ToolWear (строковое machine_name) со станком."""
+    """Сопоставить запись ToolWear (строковое machine_name) со станком (с учётом номеров 1/2)."""
     if not tool_name or not machine_name:
         return False
     t = tool_name.strip().lower()
     m = machine_name.strip().lower()
-    if t == m or t in m or m in t:
+    if t == m:
+        return True
+    t_toks = [w for w in t.replace('-', ' ').split() if w]
+    m_toks = [w for w in m.replace('-', ' ').split() if w]
+    # Если в обоих названиях есть номера/цифры — они должны совпадать (vulbus 1 != vulbus 2)
+    t_nums = [w for w in t_toks if any(ch.isdigit() for ch in w)]
+    m_nums = [w for w in m_toks if any(ch.isdigit() for ch in w)]
+    if t_nums and m_nums and t_nums != m_nums:
+        return False
+    if t in m or m in t:
         return True
     # Частые сокращения (vulbus 1 <-> vleesmolen vulbus 1, boldt <-> machine boldt)
-    toks = [w for w in t.replace('-', ' ').split() if len(w) >= 3]
-    if toks and all(w in m for w in toks):
+    words = [w for w in t_toks if len(w) >= 3 or w.isdigit()]
+    if words and all(w in m_toks for w in words):
         return True
     return False
 
@@ -249,9 +258,23 @@ def compute_reliability_data(days=90, section_id=None, status_filter='all'):
 
         # ТО: планы (просроченные / запланированные) и последнее выполненное ТО
         m_plans = plans_by_m[m.id]
-        overdue_plans = [mp for mp in m_plans if mp.status == 'planned' and mp.planned_start and mp.planned_start < today]
-        done_plans = [mp for mp in m_plans if mp.status == 'done']
         m_recs = recs_by_m[m.id]
+
+        def _plan_is_overdue(mp):
+            if mp.status != 'planned' or not mp.planned_start or mp.planned_start >= today:
+                return False
+            if mp.recurrence and mp.recurrence != 'none':
+                # Повторяющийся план: если выполнение уже отмечено позже/в дату плана — не просрочен
+                for mr in m_recs:
+                    if not mr.date_performed:
+                        continue
+                    mr_d = mr.date_performed.date() if hasattr(mr.date_performed, 'date') else mr.date_performed
+                    if mr_d >= mp.planned_start and (mp.title or '').lower() in (mr.description or '').lower():
+                        return False
+            return True
+
+        overdue_plans = [mp for mp in m_plans if _plan_is_overdue(mp)]
+        done_plans = [mp for mp in m_plans if mp.status in ('done', 'completed')]
         last_to_date = None
         if m_recs:
             last_to_date = max((r.date_performed.date() if hasattr(r.date_performed, 'date') else r.date_performed)
@@ -262,7 +285,7 @@ def compute_reliability_data(days=90, section_id=None, status_filter='all'):
 
         next_plan = min([mp.planned_start for mp in m_plans if mp.status == 'planned' and mp.planned_start and mp.planned_start >= today], default=None)
 
-        # Ножи / износ инструмента
+        # Ножи / износ инструмента (плановая замена ножей — норма, не снижает индекс здоровья безпроблемного станка)
         m_knives = knife_by_m[m.id]
         max_knife_wear = max((k['wear_percent'] for k in m_knives), default=0.0)
         knife_overdue = any(k['overdue'] or k['wear_percent'] >= 80 for k in m_knives)
@@ -283,10 +306,6 @@ def compute_reliability_data(days=90, section_id=None, status_filter='all'):
             score -= min(12.0, len(overdue_plans) * 6.0)
         if overdue_parts:
             score -= min(10.0, len(overdue_parts) * 4.0)
-        if max_knife_wear >= 90:
-            score -= 10.0
-        elif max_knife_wear >= 75:
-            score -= 5.0
         score = max(5.0, min(100.0, round(score)))
 
         if score >= 80:
@@ -313,7 +332,7 @@ def compute_reliability_data(days=90, section_id=None, status_filter='all'):
         # Прозрачные сигналы риска (rule-based)
         risk_flags = []
         if n_crit > 0:
-            risk_flags.append(' Kritieke storing actief')
+            risk_flags.append('Kritieke storing actief')
         if n_repeat > 0:
             risk_flags.append(f'{n_repeat}× herhaling (<14d)')
         if n_per >= 5:
@@ -326,8 +345,6 @@ def compute_reliability_data(days=90, section_id=None, status_filter='all'):
             risk_flags.append(f'{len(overdue_plans)}× TO achterstallig')
         if overdue_parts:
             risk_flags.append(f'{len(overdue_parts)}× slijtdeel over tijd')
-        if max_knife_wear >= 80:
-            risk_flags.append(f'Messen {int(max_knife_wear)}%')
         if not risk_flags:
             if next_plan:
                 risk_flags.append(f'OK · volgende TO {next_plan.strftime("%d-%m")}')
@@ -393,7 +410,7 @@ def compute_reliability_data(days=90, section_id=None, status_filter='all'):
         fleet_downtime_h += dt_h
         fleet_damage_eur += total_dmg
         fleet_labor_h += labor_h
-        if overdue_plans or overdue_parts or knife_overdue:
+        if overdue_plans or overdue_parts:
             fleet_overdue_maint += 1
 
     # Фильтрация по светофору

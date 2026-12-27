@@ -118,7 +118,7 @@ _IS_PROD = (os.environ.get('FLASK_ENV') == 'production' and os.environ.get('FLAS
 app.config['TEMPLATES_AUTO_RELOAD'] = not _IS_PROD
 app.config['SEND_FILE_MAX_AGE_DEFAULT'] = 31536000  # 1 год кэш статики (версионируем через ?v=)
 app.config.from_object(Config)
-APP_VERSION_STR = getattr(__import__('config'), 'APP_VERSION', '2.20.13.01')
+APP_VERSION_STR = getattr(__import__('config'), 'APP_VERSION', '2.20.14.01')
 app.config['WTF_CSRF_TIME_LIMIT'] = 60 * 60 * 24 * 7  # 7 days (was: unlimited)
 app.config['WTF_CSRF_SSL_STRICT'] = False  # allow CSRF across HTTP/HTTPS (PythonAnywhere proxy)
 app.config['MAX_CONTENT_LENGTH'] = 64 * 1024 * 1024  # 64MB — акты с фото
@@ -1174,8 +1174,8 @@ def inject_section_access():
                         MachinePart.next_maintenance <= soon
                     )
                 ).count()
-                cnt += VoorraadItem.query.filter(
-                    _nd(VoorraadItem),
+                from blueprints.warehouse_helpers import scope_warehouse_query as _swq
+                cnt += _swq(VoorraadItem.query, domain='all').filter(
                     VoorraadItem.consumable_type.isnot(None),
                     VoorraadItem.next_replacement.isnot(None),
                     VoorraadItem.next_replacement <= soon
@@ -2205,7 +2205,8 @@ def index():
     ).one()
     ver_count = Verantwoordelijke.query.count()
     mont_count = Monteur.query.filter_by(actief=True).count()
-    laag_q = VoorraadItem.query.filter(_nd(VoorraadItem), VoorraadItem.minimum > 0, VoorraadItem.hoeveelheid <= VoorraadItem.minimum)
+    from blueprints.warehouse_helpers import scope_warehouse_query as _swq
+    laag_q = _swq(VoorraadItem.query, domain='all').filter(VoorraadItem.minimum > 0, VoorraadItem.hoeveelheid <= VoorraadItem.minimum)
     low_count = laag_q.count()
     fault_row = db.session.query(
         func.coalesce(func.sum(case((FaultReport.status == 'open', 1), else_=0)), 0),
@@ -2472,8 +2473,11 @@ def automation_check():
                                    'type': 'warning', 'link': url_for('machines.machine_parts', machine_id=p.machine_id)})
                 results['maintenance'] += 1
 
-    # Check low stock
-    low_items = VoorraadItem.query.filter(VoorraadItem.hoeveelheid <= VoorraadItem.minimum).all()
+    # Check low stock (Magazijn Techniek only — never planner/factory stock)
+    from blueprints.warehouse_helpers import scope_warehouse_query as _swq
+    low_items = _swq(VoorraadItem.query, user=None, domain='technical').filter(
+        VoorraadItem.minimum > 0, VoorraadItem.hoeveelheid <= VoorraadItem.minimum
+    ).all()
     if low_items:
         admins = User.query.filter(User.role.in_(['admin', 'director']), User.is_active_user == True).all()
         for admin in admins:
@@ -2577,13 +2581,19 @@ def search_page():
                 results.append({'type': 'order', 'icon': '📋', 'title': f'{o.nummer} — {o.apparaat}',
                                 'subtitle': o.model or '', 'url': f'/orders/{o.id}', 'status': o.status})
         if type_f in ('', 'warehouse') and not is_fl and not is_arch and not current_user.has_role('planner') and (is_priv or is_mech or user_has_section_access('warehouse')):
-            for i in VoorraadItem.query.filter(
-                _nd(VoorraadItem),
-                VoorraadItem.naam.ilike(like, escape='\\') | VoorraadItem.categorie.ilike(like, escape='\\') | VoorraadItem.locatie.ilike(like, escape='\\')
+            from blueprints.warehouse_helpers import scope_warehouse_query as _swq
+            for i in _swq(VoorraadItem.query, domain='technical').filter(
+                db.or_(
+                    VoorraadItem.naam.ilike(like, escape='\\'),
+                    VoorraadItem.categorie.ilike(like, escape='\\'),
+                    VoorraadItem.locatie.ilike(like, escape='\\'),
+                    VoorraadItem.supplier_part_number.ilike(like, escape='\\'),
+                    VoorraadItem.serial_number.ilike(like, escape='\\'),
+                )
             ).limit(8).all():
                 results.append({'type': 'warehouse', 'icon': '📦', 'title': i.naam,
-                                'subtitle': f'{i.categorie or ""} · {i.hoeveelheid} {i.eenheid or ""}',
-                                'url': f'/warehouse/{i.id}/edit',
+                                'subtitle': f'{i.locatie or ""} · {i.categorie or ""} · {i.hoeveelheid} {i.eenheid or ""}',
+                                'url': f'/warehouse/{i.id}',
                                 'status': 'low' if (i.minimum or 0) and i.hoeveelheid <= i.minimum else 'ok'})
         if type_f in ('', 'client') and not is_fl and not is_arch and not current_user.has_role('planner') and user_has_section_access('clients'):
             for c in Verantwoordelijke.query.filter(

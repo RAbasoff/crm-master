@@ -95,9 +95,10 @@ def planning_calendar():
     low_stock = _low_stock_items()[:20]
     open_shipments = (PlanShipment.query.filter(PlanShipment.status == 'planned')
                       .order_by(PlanShipment.ship_date.asc()).limit(15).all())
-    # Батчем подгружаем остатки склада для open_shipments (без N+1)
+    # Батчем подгружаем остатки склада планировщика (Magazijn CM / Inkomende frigo) для open_shipments (без N+1)
     from models import VoorraadItem
-    _all_fg = VoorraadItem.query.all() if open_shipments else []
+    from blueprints.warehouse_helpers import scope_factory_query
+    _all_fg = scope_factory_query(VoorraadItem.query).all() if open_shipments else []
     _fg_by_code = {(i.supplier_part_number or '').strip().lower(): i for i in _all_fg if (i.supplier_part_number or '').strip()}
     _fg_by_name = {(i.naam or '').strip().lower(): i for i in _all_fg if (i.naam or '').strip()}
     ship_checks = []
@@ -419,15 +420,17 @@ def planning_shipments():
     if f_to:
         q = q.filter(PlanShipment.ship_date <= (f_to.date() if hasattr(f_to, 'date') else f_to))
     items = q.order_by(PlanShipment.ship_date.asc(), PlanShipment.id.asc()).all()
-    # batch-load warehouse items (avoids N+1)
+    # batch-load planner/factory warehouse items only (avoids N+1, never mixes MT technical stock)
+    from blueprints.warehouse_helpers import scope_factory_query
+    fac_q = scope_factory_query(VoorraadItem.query)
     codes = {s.article_code.strip() for s in items if s.article_code}
     names = {s.article_name.strip() for s in items if s.article_name}
     by_code, by_name = {}, {}
     if codes:
-        for w in VoorraadItem.query.filter(VoorraadItem.supplier_part_number.in_(codes)).all():
+        for w in fac_q.filter(VoorraadItem.supplier_part_number.in_(codes)).all():
             by_code[w.supplier_part_number.strip()] = w
     if names:
-        for w in VoorraadItem.query.filter(VoorraadItem.naam.in_(names)).all():
+        for w in fac_q.filter(VoorraadItem.naam.in_(names)).all():
             by_name[w.naam.strip()] = w
     avail_map = {}
     for s in items:
@@ -503,21 +506,24 @@ def planning_shipment_delete(item_id):
 # ──────────────────── умные подсказки (Ф3) ────────────────────
 
 def _low_stock_items():
-    """Мин. остатки: складские позиции на/ниже минимума → предложение закупки."""
-    return (VoorraadItem.query
+    """Мин. остатки: позиции склада планировщика (Magazijn CM / Inkomende frigo) на/ниже минимума → предложение закупки."""
+    from blueprints.warehouse_helpers import scope_factory_query
+    return (scope_factory_query(VoorraadItem.query)
             .filter(VoorraadItem.minimum > 0,
                     VoorraadItem.hoeveelheid <= VoorraadItem.minimum)
             .order_by(VoorraadItem.naam).all())
 
 
 def _fg_item_for(article_code, article_name):
-    """Готовая продукция на складе: по коду (SPN) или точному названию."""
+    """Готовая продукция на складе планировщика: по коду (SPN) или точному названию."""
+    from blueprints.warehouse_helpers import scope_factory_query
+    fac_q = scope_factory_query(VoorraadItem.query)
     item = None
     if article_code:
-        item = VoorraadItem.query.filter(
+        item = fac_q.filter(
             VoorraadItem.supplier_part_number == article_code.strip()).first()
     if item is None and article_name:
-        item = VoorraadItem.query.filter(
+        item = fac_q.filter(
             VoorraadItem.naam == article_name.strip()).first()
     return item
 
@@ -527,7 +533,8 @@ def _fg_item_for(article_code, article_name):
 @role_required('admin', 'director', 'planner', 'technician')
 def planning_purchase_from_stock(item_id):
     """Подсказка: мин. остаток → черновик закупки в один клик."""
-    item = VoorraadItem.query.get_or_404(item_id)
+    from blueprints.warehouse_helpers import scope_factory_query
+    item = scope_factory_query(VoorraadItem.query).filter(VoorraadItem.id == item_id).first_or_404()
     need = (item.minimum or 0) - (item.hoeveelheid or 0)
     if need <= 0:
         need = item.minimum or 1
@@ -553,9 +560,11 @@ def planning_purchase_from_stock(item_id):
 @role_required('admin', 'director', 'planner', 'technician')
 def planning_production_consume(item_id):
     """План → списание сырья: вычесть складскую позицию под план производства."""
+    from blueprints.warehouse_helpers import scope_factory_query
     plan = PlanProduction.query.get_or_404(item_id)
     if request.method == 'POST':
-        wi = VoorraadItem.query.get(safe_int(request.form.get('warehouse_item_id')) or 0)
+        wid = safe_int(request.form.get('warehouse_item_id')) or 0
+        wi = scope_factory_query(VoorraadItem.query).filter(VoorraadItem.id == wid).first() if wid else None
         qty = safe_float(request.form.get('qty'), 0) or 0
         if wi is None or qty <= 0:
             flash(_('Save failed'), 'error')
@@ -569,7 +578,7 @@ def planning_production_consume(item_id):
             log_audit('create', 'warehouse_movement', wi.id, f'plan {plan.id}: {wi.naam} -{qty}')
             flash(_('Saved'), 'success')
         return redirect(url_for('planning.planning_production'))
-    warehouse = VoorraadItem.query.order_by(VoorraadItem.naam).all()
+    warehouse = scope_factory_query(VoorraadItem.query).order_by(VoorraadItem.naam).all()
     return render_template('planning_consume.html', plan=plan, warehouse=warehouse)
 
 # ──────────────────── карта загрузки станков (Ф2) ────────────────────

@@ -4,8 +4,9 @@
 <div class="page-header">
     <h1>📋 {{ _('Warehouse Movements') }}</h1>
     <div style="display:flex;gap:8px">
-        <a href="/warehouse" class="btn btn-sm" style="background:#eee">{{ _('Warehouse') }}</a>
-        <a href="/export/movements" class="btn btn-sm" style="background:#eee">📥 {{ _('Export CSV') }}</a>
+        <a href="/warehouse/locations" class="btn btn-sm" style="background:#0f766e;color:#fff;text-decoration:none">📍 Locaties</a>
+        <a href="/warehouse" class="btn btn-sm" style="background:#e2e8f0;color:#1e293b;text-decoration:none">{{ _('Warehouse') }}</a>
+        <a href="/export/movements" class="btn btn-sm" style="background:#e2e8f0;color:#1e293b;text-decoration:none">📥 {{ _('Export CSV') }}</a>
     </div>
 </div>
 
@@ -30,7 +31,7 @@
 <div class="stats" style="margin-bottom:16px">
     <div class="stat-card" style="border-left:4px solid #27ae60">
         <div class="number" style="color:#27ae60">{{ "%.1f"|format(incoming_total) }}</div>
-        <div="label">{{ _('Incoming') }}</div>
+        <div class="label">{{ _('Incoming') }}</div>
     </div>
     <div class="stat-card" style="border-left:4px solid #e74c3c">
         <div class="number" style="color:#e74c3c">{{ "%.1f"|format(outgoing_total) }}</div>
@@ -49,6 +50,7 @@
             <th>{{ _('Date') }}</th>
             <th>{{ _('Type') }}</th>
             <th>{{ _('Item') }}</th>
+            <th class="hide-mobile">{{ _('Location') }}</th>
             <th>{{ _('Quantity') }}</th>
             <th>{{ _('Unit') }}</th>
             <th>{{ _('Order') }}</th>
@@ -56,7 +58,7 @@
         </tr>
         {% for m in movements %}
         <tr>
-            <td>{{ m.aangemaakt.strftime('%d-%m-%Y %H:%M') }}</td>
+            <td>{{ m.aangemaakt.strftime('%d-%m-%Y %H:%M') if m.aangemaakt else '—' }}</td>
             <td>
                 {% if m.type == 'inkomend' %}
                 <span class="badge badge-active">📥 {{ _('Incoming') }}</span>
@@ -64,7 +66,11 @@
                 <span class="badge badge-broken">📤 {{ _('Outgoing') }}</span>
                 {% endif %}
             </td>
-            <td><a href="/warehouse/{{ m.item.id }}/edit" style="color:#3498db">{{ m.item.naam }}</a></td>
+            <td>
+                <a href="/warehouse/{{ m.item.id }}" style="color:#2563eb;font-weight:600">{{ m.item.naam }}</a>
+                {% if m.item.serial_number %}<div style="font-size:11px;color:#64748b;font-family:monospace">S/N: {{ m.item.serial_number }}</div>{% endif %}
+            </td>
+            <td class="hide-mobile">{% if m.item.locatie and m.item.locatie|lower != 'none' %}📍 {{ m.item.locatie }}{% else %}—{% endif %}</td>
             <td style="font-weight:bold;color:{% if m.type == 'inkomend' %}#27ae60{% else %}#e74c3c{% endif %}">
                 {% if m.type == 'inkomend' %}+{% else %}-{% endif %}{{ m.hoeveelheid }}
             </td>

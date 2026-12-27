@@ -24,7 +24,7 @@
     <link rel="apple-touch-startup-image" media="(device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2)" href="/static/apple-startup-iphone-se.png">
 
     <link rel="icon" href="/static/icon-192.png" type="image/png">
-    <title>{% block title %}A.B.A.S.O.F.F. - ProMaster {{ _('Version') }} {{ APP_VERSION or '2.15.4' }}{% endblock %}</title>
+    <title>{% block title %}A.B.A.S.O.F.F. - ProMaster {{ _('Version') }} {{ APP_VERSION or '2.20.14.01' }}{% endblock %}</title>
     <script>try{if(localStorage.getItem('darkMode')==='true')document.documentElement.classList.add('dark-mode');}catch(e){}</script>
     <link rel="stylesheet" href="/static/css/app.css?v={{ APP_VERSION }}">
 </head>
@@ -39,7 +39,7 @@
     <aside class="sidebar" id="sidebar">
         <div class="sidebar-header" style="display:flex;align-items:center;gap:10px">
             <img src="/static/logo-sm.webp?v=1" alt="ProMaster" width="36" height="36" style="width:36px;height:36px;object-fit:contain;border-radius:8px">
-            <div class="logo">A.B.A.S.O.F.F. <span>ProMaster</span> <span style="font-size:10px;opacity:0.75;font-weight:600;letter-spacing:0">{{ _('Version') }} {{ APP_VERSION or '2.15.4' }}</span></div>
+            <div class="logo">A.B.A.S.O.F.F. <span>ProMaster</span> <span style="font-size:10px;opacity:0.75;font-weight:600;letter-spacing:0">{{ _('Version') }} {{ APP_VERSION or '2.20.14.01' }}</span></div>
         </div>
         <nav class="sidebar-nav">
             {% if current_user.has_role('architect') or (current_user.username or '').lower() == 'architekt' %}
@@ -210,12 +210,18 @@
             </div>
             {% endif %}
 
-            {# СКЛАД — отдельный раздел (не внутри Business) #}
+            {# СКЛАД — строго разделён на Magazijn Techniek (MT) и Magazijn planning (CM / Frigo) #}
             {% if not is_floor_user and not current_user.has_role('planner') %}
-            <div class="sb-section" data-module="warehouse" onclick="toggleSbGroup(this)">{{ _('Warehouse') }} <span class="sb-arrow">▼</span></div>
+            <div class="sb-section" data-module="warehouse" onclick="toggleSbGroup(this)">Magazijn (MT) <span class="sb-arrow">▼</span></div>
             <div class="sb-group-items" data-module-items="warehouse">
-            <a href="/warehouse" class="sb-item {% if request.endpoint and 'warehouse' in request.endpoint and 'scan' not in (request.endpoint or '') %}active{% endif %}" style="padding-left:32px"><span class="sb-icon" style="font-size:14px">📦</span>{{ _('Warehouse') }}</a>
+            <a href="/warehouse" class="sb-item {% if request.endpoint and 'warehouse' in request.endpoint and 'scan' not in (request.endpoint or '') and 'location' not in (request.endpoint or '') and 'planner_stock' not in (request.endpoint or '') %}active{% endif %}" style="padding-left:32px"><span class="sb-icon" style="font-size:14px">🔧</span>Magazijn Techniek (MT)</a>
+            {% if current_user.has_role('admin', 'director', 'technician') %}
+            <a href="/warehouse/locations" class="sb-item {% if request.endpoint and 'location' in (request.endpoint or '') %}active{% endif %}" style="padding-left:48px;font-size:12px"><span class="sb-icon" style="font-size:14px">📍</span>MT-locaties & bakken</a>
+            {% endif %}
             <a href="/warehouse/scan" class="sb-item {% if request.endpoint == 'qr.warehouse_scan_page' %}active{% endif %}" style="padding-left:48px;font-size:12px"><span class="sb-icon" style="font-size:14px">📷</span>{{ _('Scan Warehouse') }}</a>
+            {% if can_operate() %}
+            <a href="/warehouse/planner-voorraad" class="sb-item {% if request.endpoint == 'warehouse.warehouse_planner_stock' %}active{% endif %}" style="padding-left:48px;font-size:12px"><span class="sb-icon" style="font-size:14px">🏭</span>Planning-magazijn (CM)</a>
+            {% endif %}
             {% if has_access('consumables') or current_user.has_role('admin', 'director', 'technician') %}
             <a href="/consumable-reminders" class="sb-item {% if 'consumable_reminders' in (request.endpoint or '') %}active{% endif %}" style="padding-left:48px;font-size:12px"><span class="sb-icon" style="font-size:14px">🔔</span>{{ _('Replacement Reminders') }}</a>
             {% endif %}

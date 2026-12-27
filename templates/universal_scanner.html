@@ -76,8 +76,16 @@ function quickScanGo() {
     csrfFetch('/api/warehouse/scan', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({code: code})})
     .then(function(r) { return r.json(); })
     .then(function(d) {
-        if (d.found) {
-            result.innerHTML = '<span style="color:#27ae60">📦 {{ _("Warehouse") }}:</span> <a href="/warehouse/' + d.id + '">' + d.name + '</a> (Qty: ' + d.quantity + ')';
+        if (d.found && d.result_type === 'location') {
+            result.innerHTML = '<span style="color:#0f766e">📍 {{ _("Location") }}:</span> <a href="/warehouse/locatie/' + encodeURIComponent(d.locatie) + '"><strong>' + d.locatie + '</strong></a> (' + d.count + ' {{ _("items") }})';
+        } else if (d.found && d.result_type === 'multiple') {
+            result.innerHTML = '<span style="color:#d97706">📦 {{ _("Warehouse") }} (' + d.count + '):</span> ' +
+                d.items.slice(0, 5).map(it => '<a href="/warehouse/' + it.id + '">' + it.name + '</a>' + (it.location ? ' 📍' + it.location : '')).join(' · ');
+        } else if (d.found) {
+            const locPart = (d.item && d.item.location) ? ' · 📍 ' + d.item.location : '';
+            result.innerHTML = '<span style="color:#27ae60">📦 {{ _("Warehouse") }}:</span> <a href="/warehouse/' + d.id + '">' + d.name + '</a> (Qty: ' + d.quantity + ' ' + (d.unit || '') + locPart + ')';
+        } else if (d.result_type === 'machine' && d.machine_id) {
+            result.innerHTML = '<span style="color:#d97706">⚙️ {{ _("Machine") }}:</span> <a href="/machines/' + parseInt(d.machine_id) + '">' + d.machine_name + '</a>';
         } else {
             // Try machine
             return csrfFetch('/api/machines/search?q=' + encodeURIComponent(code), {method:'GET'})

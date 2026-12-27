@@ -1,171 +1,513 @@
 {% extends "base.html" %}
-{% block title %}{{ _('Scan Warehouse Item') }} — CRM{% endblock %}
+{% block title %}Magazijnscanner — CRM{% endblock %}
 {% block content %}
-<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
-    <h1 style="margin:0;font-size:20px">📦 {{ _('Warehouse Scanner') }}</h1>
-    <a href="/scanner" class="btn btn-sm" style="background:#eee">← {{ _('All Scanners') }}</a>
+<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px">
+    <div>
+        <h1 style="margin:0;font-size:22px">📷 Magazijnscanner <span style="font-size:13px;background:#0f172a;color:#fff;padding:2px 7px;border-radius:6px;vertical-align:middle">MT</span></h1>
+        <div style="font-size:12px;color:#64748b;margin-top:2px">Scan een <strong>artikel-QR / barcode / serienummer</strong> óf een <strong>locatie QR</strong> van Magazijn Techniek.</div>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <a href="/warehouse/locations" class="btn btn-sm" style="background:#0f766e;color:#fff;text-decoration:none">📍 Locaties & bakken</a>
+        <a href="/warehouse" class="btn btn-sm" style="background:#e2e8f0;color:#1e293b;text-decoration:none">📦 Magazijn</a>
+        <a href="/scanner" class="btn btn-sm" style="background:#e2e8f0;color:#1e293b;text-decoration:none">← Scanners</a>
+    </div>
 </div>
 
-<!-- Scanner input -->
-<div class="card" style="margin-bottom:16px;border:2px solid #3498db;padding:16px">
-    <div style="display:flex;align-items:center;gap:12px">
-        <span style="font-size:28px">📦</span>
-        <div style="flex:1">
-            <input type="text" id="scannerInput" placeholder="{{ _('Scan warehouse barcode or type name/code...') }}"
-                style="width:100%;padding:12px;border:2px solid #3498db;border-radius:8px;font-size:16px;font-family:monospace;outline:none"
-                onfocus="this.style.borderColor='#27ae60'" onblur="this.style.borderColor='#3498db'"
-                autocomplete="off" autofocus>
-            <div style="font-size:11px;color:#888;margin-top:4px">{{ _('Honeywell scanner ready — scan to auto-submit') }}</div>
+<!-- Scanner input (USB-wedge + handmatige invoer + camera op mobiel) -->
+<div class="card" style="margin-bottom:14px;border:2px solid #2563eb;padding:14px 16px">
+    <form id="scanForm" onsubmit="handleManualSubmit(event)" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+        <span style="font-size:26px">📦</span>
+        <div style="flex:1;min-width:220px">
+            <input type="text" id="scannerInput"
+                   placeholder="Scan QR/barcode of typ naam, art.nr, S/N of locatie (bijv. Lade 04)…"
+                   style="width:100%;padding:11px 12px;border:2px solid #2563eb;border-radius:8px;font-size:16px;font-family:monospace;outline:none"
+                   autocomplete="off" autofocus>
+            <div style="font-size:11px;color:#64748b;margin-top:4px">USB-scanner (Honeywell) automatisch klaar · werkt ook met handmatig typen of telefooncamera</div>
         </div>
-        <button id="btnCamera" class="btn btn-sm" style="background:#27ae60;color:white;display:none" onclick="toggleCamera()">📷 {{ _('Camera') }}</button>
+        <button type="submit" class="btn btn-primary" style="padding:10px 18px">🔍 Zoeken</button>
+        <button type="button" id="btnCamera" class="btn btn-sm" style="background:#16a34a;color:#fff;display:none;padding:10px 14px" onclick="toggleCamera()">📷 Camera</button>
+    </form>
+</div>
+
+<!-- Camera (mobiel) -->
+<div id="cameraBlock" style="display:none;margin-bottom:14px">
+    <div class="card" style="padding:14px">
+        <div id="reader" style="max-width:420px;margin:0 auto;border-radius:10px;overflow:hidden"></div>
     </div>
 </div>
 
-<!-- Camera (mobile only) -->
-<div id="cameraBlock" style="display:none;margin-bottom:16px">
-    <div class="card" style="padding:16px">
-        <div id="reader" style="max-width:400px;margin:0 auto;border-radius:12px;overflow:hidden"></div>
-    </div>
-</div>
-
-<!-- Result -->
+<!-- Resultaat -->
 <div id="resultArea" style="display:none;margin-bottom:16px">
-    <div class="card" id="resultCard" style="border-left:4px solid #3498db">
+    <div class="card" id="resultCard" style="border-left:4px solid #2563eb;padding:16px">
         <div id="resultContent"></div>
     </div>
 </div>
 
-<!-- Scan history -->
+<!-- Scan geschiedenis -->
 <div id="historyArea" style="display:none">
-    <div class="card">
-        <h3 style="margin:0 0 12px;font-size:14px">{{ _('Scan History') }}</h3>
+    <div class="card" style="padding:14px 16px">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+            <h3 style="margin:0;font-size:14px">🕒 Scan-geschiedenis</h3>
+            <button type="button" onclick="clearHistory()" style="background:none;border:none;color:#64748b;font-size:12px;cursor:pointer">Wissen</button>
+        </div>
         <div id="historyList"></div>
     </div>
 </div>
 
+<div id="scanToast" style="display:none;position:fixed;bottom:20px;right:20px;background:#0f172a;color:#fff;padding:10px 16px;border-radius:8px;font-size:13px;z-index:999"></div>
+
 <script src="/static/js/html5-qrcode.min.js"></script>
 <script src="/static/js/scanner-common.js"></script>
 <script>
-const history = [];
+const scanHistory = [];
 let lastScan = '';
 let lastScanTime = 0;
 let cameraActive = false;
-let scanner = null;
+let html5Scanner = null;
+const CAN_EDIT = {{ 'true' if current_user.has_role('admin', 'director', 'technician') else 'false' }};
+
+function esc(v) {
+    if (v === null || v === undefined) return '';
+    const d = document.createElement('div');
+    d.textContent = String(v);
+    return d.innerHTML;
+}
+
+function showToast(msg, isErr) {
+    const t = document.getElementById('scanToast');
+    t.textContent = msg;
+    t.style.background = isErr ? '#dc2626' : '#16a34a';
+    t.style.display = 'block';
+    setTimeout(function() { t.style.display = 'none'; }, 2500);
+}
+
+function whFetchJson(url, opts) {
+    if (typeof window.csrfFetch === 'function') return window.csrfFetch(url, opts);
+    opts = opts || {};
+    opts.headers = opts.headers || {};
+    const m = document.querySelector('meta[name="csrf-token"]');
+    if (m && m.content) opts.headers['X-CSRFToken'] = m.content;
+    return fetch(url, opts);
+}
 
 const scannerInput = document.getElementById('scannerInput');
-
 ScannerCommon.init({
     inputId: 'scannerInput',
     cameraBtnId: 'btnCamera',
     cameraBlockId: 'cameraBlock',
-    onScan: processScan
+    onScan: function(code) { processScan(code); }
 });
 
-// Camera toggle
+function handleManualSubmit(e) {
+    e.preventDefault();
+    const val = scannerInput.value.trim();
+    if (val) {
+        scannerInput.value = '';
+        processScan(val);
+    }
+}
+
 function toggleCamera() {
     cameraActive = !cameraActive;
     document.getElementById('cameraBlock').style.display = cameraActive ? '' : 'none';
     document.getElementById('btnCamera').textContent = cameraActive ? '⏹ Stop' : '📷 Camera';
-    document.getElementById('btnCamera').style.background = cameraActive ? '#e74c3c' : '#27ae60';
-    if (cameraActive && !scanner) startCamera();
-    else if (!cameraActive && scanner) stopCamera();
+    document.getElementById('btnCamera').style.background = cameraActive ? '#dc2626' : '#16a34a';
+    if (cameraActive && !html5Scanner) startCamera();
+    else if (!cameraActive && html5Scanner) stopCamera();
 }
 
 function startCamera() {
-    scanner = new Html5Qrcode('reader');
-    scanner.start(
+    html5Scanner = new Html5Qrcode('reader');
+    html5Scanner.start(
         { facingMode: 'environment' },
-        { fps: 10, qrbox: { width: 250, height: 150 } },
+        {
+            fps: 10,
+            qrbox: function(vw, vh) {
+                const s = Math.floor(Math.min(vw, vh) * 0.85);
+                return { width: Math.max(s, 240), height: Math.max(s, 240) };
+            },
+            formatsToSupport: [
+                Html5QrcodeSupportedFormats.QR_CODE,
+                Html5QrcodeSupportedFormats.DATA_MATRIX,
+                Html5QrcodeSupportedFormats.CODE_128,
+                Html5QrcodeSupportedFormats.CODE_39,
+                Html5QrcodeSupportedFormats.CODE_93,
+                Html5QrcodeSupportedFormats.EAN_13,
+                Html5QrcodeSupportedFormats.EAN_8,
+                Html5QrcodeSupportedFormats.UPC_A,
+                Html5QrcodeSupportedFormats.UPC_E,
+                Html5QrcodeSupportedFormats.ITF,
+                Html5QrcodeSupportedFormats.CODABAR,
+                Html5QrcodeSupportedFormats.PDF_417,
+                Html5QrcodeSupportedFormats.RSS_14,
+                Html5QrcodeSupportedFormats.RSS_EXPANDED
+            ]
+        },
         function(text) { processScan(text); },
         function() {}
     ).catch(function() {
-        document.getElementById('cameraBlock').innerHTML = '<div style="padding:20px;text-align:center;color:#e74c3c">Camera not available. Use external scanner.</div>';
-        scanner = null;
+        document.getElementById('cameraBlock').innerHTML = '<div style="padding:16px;text-align:center;color:#dc2626">Camera niet beschikbaar. Gebruik de scanner of typ de code.</div>';
+        html5Scanner = null;
     });
 }
 
 function stopCamera() {
-    if (scanner) {
-        scanner.stop().then(function() { scanner.clear(); scanner = null; });
+    if (html5Scanner) {
+        html5Scanner.stop().then(function() { html5Scanner.clear(); html5Scanner = null; }).catch(function() { html5Scanner = null; });
     }
 }
 
-function processScan(code) {
-    if (code === lastScan && (Date.now() - lastScanTime) < 2000) return;
+function processScan(code, skipHistory) {
+    if (!code) return;
+    if (typeof ScannerCommon !== 'undefined') code = ScannerCommon.normalizeCode(code);
+    code = code.trim();
+    if (!code) return;
+    if (code === lastScan && (Date.now() - lastScanTime) < 1500) return;
     lastScan = code;
     lastScanTime = Date.now();
 
     document.getElementById('resultArea').style.display = '';
-    document.getElementById('resultContent').innerHTML = '<div style="display:flex;align-items:center;gap:8px"><span style="font-size:18px">⏳</span> <b>' + code + '</b> — searching...</div>';
-    document.getElementById('resultCard').style.borderLeftColor = '#3498db';
+    document.getElementById('resultContent').innerHTML = '<div style="color:#475569">⏳ Zoeken naar <strong>' + esc(code) + '</strong>…</div>';
+    document.getElementById('resultCard').style.borderLeftColor = '#2563eb';
 
-    csrfFetch('/api/warehouse/scan', {
+    whFetchJson('/api/warehouse/scan', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({code: code})
     })
     .then(function(r) { return r.json(); })
     .then(function(d) {
-        if (d.found) {
-            showResult(d, code);
+        if (!d.found && d.result_type === 'planner_only') {
+            renderPlannerOnly(d, code);
+        } else if (!d.found && d.result_type === 'machine') {
+            renderMachineResult(d);
+        } else if (!d.found) {
+            renderNotFound(code, d);
+        } else if (d.result_type === 'location') {
+            renderLocationResult(d);
+        } else if (d.result_type === 'item') {
+            renderItemResult(d);
+        } else if (d.result_type === 'multiple') {
+            renderMultipleResult(d);
         } else {
-            showNotFound(code);
+            renderNotFound(code);
         }
     })
-    .catch(function() { showError(code); });
+    .catch(function() {
+        document.getElementById('resultCard').style.borderLeftColor = '#dc2626';
+        document.getElementById('resultContent').innerHTML = '<div style="color:#dc2626">❌ Verbindingsfout bij zoeken.</div>';
+    });
 
-    history.unshift({ code: code, time: new Date().toLocaleTimeString() });
-    updateHistory();
+    if (!skipHistory) {
+        scanHistory.unshift({ code: code, time: new Date().toLocaleTimeString('nl-BE', {hour:'2-digit', minute:'2-digit'}) });
+        updateHistory();
+    }
 }
 
-function showResult(d, code) {
+function renderLocationResult(d) {
     const card = document.getElementById('resultCard');
-    card.style.borderLeftColor = '#27ae60';
-    let html = '<div style="display:flex;align-items:center;gap:12px">';
-    html += '<span style="font-size:28px">📦</span>';
-    html += '<div>';
-    html += '<div style="font-size:16px;font-weight:700">' + d.name + '</div>';
-    html += '<div style="font-size:12px;color:#888">';
-    if (d.category) html += d.category + ' · ';
-    html += 'Qty: ' + d.quantity + ' ' + (d.unit || '');
-    if (d.price) html += ' · €' + d.price;
-    html += '</div>';
-    if (d.available) html += '<div style="font-size:11px;color:#27ae60;margin-top:2px">✓ {{ _("In stock") }}</div>';
-    else html += '<div style="font-size:11px;color:#e74c3c;margin-top:2px">✗ {{ _("Out of stock") }}</div>';
+    card.style.borderLeftColor = '#0f766e';
+    const loc = d.locatie || '';
+    let html = '<div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:10px;margin-bottom:12px">';
+    html += '<div><div style="font-size:12px;color:#0f766e;font-weight:700;text-transform:uppercase">📍 Bak / Locatie gevonden</div>';
+    html += '<div style="font-size:20px;font-weight:800;color:#0f172a">' + esc(loc) + '</div>';
+    html += '<div style="font-size:13px;color:#64748b">' + d.count + ' ' + (d.count === 1 ? 'artikel' : 'artikelen') + ' in deze locatie</div></div>';
+    html += '<div style="display:flex;gap:6px;flex-wrap:wrap">';
+    if (d.can_edit) {
+        html += '<a href="/warehouse/new?locatie=' + encodeURIComponent(loc) + '" class="btn btn-sm btn-primary" style="text-decoration:none">+ Artikel in bak</a>';
+    }
+    html += '<a href="/warehouse/labels?locatie=' + encodeURIComponent(loc) + '&format=compact" target="_blank" class="btn btn-sm" style="background:#7c3aed;color:#fff;text-decoration:none">🏷️ Labels bak</a>';
+    html += '<a href="/warehouse/qr-codes?locatie=' + encodeURIComponent(loc) + '" target="_blank" class="btn btn-sm" style="background:#2c3e50;color:#fff;text-decoration:none">🏷️ Bak QR</a>';
+    html += '<a href="/warehouse/locatie/' + encodeURIComponent(loc) + '" class="btn btn-sm" style="background:#e2e8f0;color:#1e293b;text-decoration:none">📋 Open bak</a>';
     html += '</div></div>';
-    html += '<div style="display:flex;gap:8px;margin-top:12px">';
-    html += '<a href="/warehouse/' + d.id + '/edit" class="btn btn-sm" style="background:#3498db;color:white;text-decoration:none">✏️ {{ _("Edit") }}</a>';
-    html += '<a href="/warehouse/' + d.id + '" class="btn btn-sm" style="background:#eee;text-decoration:none">📋 {{ _("Details") }}</a>';
+
+    if (!d.items || !d.items.length) {
+        html += '<div style="background:#f8fafc;border:1px dashed #cbd5e1;border-radius:8px;padding:20px;text-align:center;color:#64748b">';
+        html += 'Deze locatie is nog leeg.';
+        if (d.can_edit) {
+            html += '<div style="margin-top:10px"><a href="/warehouse/new?locatie=' + encodeURIComponent(loc) + '" class="btn btn-sm btn-primary" style="text-decoration:none">+ Eerste artikel toevoegen in ' + esc(loc) + '</a></div>';
+        }
+        html += '</div>';
+    } else {
+        html += '<div style="display:flex;flex-direction:column;gap:8px">';
+        d.items.forEach(function(it) {
+            html += '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:10px 12px;border-radius:8px;background:#f8fafc;border-left:4px solid ' + esc(it.accent_color) + '">';
+            html += '<div style="min-width:180px;flex:1">';
+            html += '<a href="/warehouse/' + it.id + '" style="font-weight:700;font-size:14px;color:#0f172a;text-decoration:none">' + esc(it.name) + '</a>';
+            html += '<div style="font-size:12px;color:#475569;margin-top:2px">';
+            html += '<span style="color:' + esc(it.accent_color) + ';font-weight:600">' + esc(it.type_label) + '</span>';
+            if (it.spn) html += ' · <span style="font-family:monospace">Art: ' + esc(it.spn) + '</span>';
+            if (it.serial_number) html += ' · <span style="font-family:monospace;font-weight:700">S/N: ' + esc(it.serial_number) + '</span>';
+            html += '</div></div>';
+            html += '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">';
+            html += '<span id="scan-loc-qty-' + it.id + '" style="font-weight:800;font-size:15px;color:' + (it.low_stock ? '#dc2626' : '#0f172a') + '">' + Number(it.quantity).toLocaleString('nl-BE') + ' ' + esc(it.unit) + '</span>';
+            if (d.can_edit) {
+                html += '<button type="button" class="btn btn-sm" style="background:#fee2e2;color:#991b1b;padding:3px 8px" onclick="quickScanMove(' + it.id + ',\'uitgaand\',1)" title="1 uit">−1</button>';
+                html += '<button type="button" class="btn btn-sm" style="background:#dcfce7;color:#166534;padding:3px 8px" onclick="quickScanMove(' + it.id + ',\'inkomend\',1)" title="1 in">+1</button>';
+            }
+            html += '<a href="/warehouse/' + it.id + '" class="btn btn-sm" style="background:#e2e8f0;color:#1e293b;text-decoration:none;padding:3px 8px">Open</a>';
+            html += '<a href="/warehouse/labels?ids=' + it.id + '&format=compact" target="_blank" class="btn btn-sm" style="background:#7c3aed;color:#fff;text-decoration:none;padding:3px 8px">🏷️</a>';
+            html += '</div></div>';
+        });
+        html += '</div>';
+    }
+    document.getElementById('resultContent').innerHTML = html;
+}
+
+function renderItemResult(d) {
+    const it = d.item;
+    const card = document.getElementById('resultCard');
+    card.style.borderLeftColor = it.accent_color || '#16a34a';
+
+    let html = '<div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:10px">';
+    html += '<div>';
+    html += '<div style="font-size:12px;font-weight:700;color:' + esc(it.accent_color) + ';text-transform:uppercase">' + esc(it.type_label) + ' · ' + esc(it.code) + '</div>';
+    html += '<div style="font-size:20px;font-weight:800;color:#0f172a;margin-top:2px">' + esc(it.name) + '</div>';
+    html += '<div style="font-size:13px;color:#475569;margin-top:4px;display:flex;gap:10px;flex-wrap:wrap">';
+    if (it.spn) html += '<span>Model / Art.nr: <strong style="font-family:monospace">' + esc(it.spn) + '</strong></span>';
+    if (it.serial_number) html += '<span>Serienummer: <strong style="font-family:monospace">' + esc(it.serial_number) + '</strong></span>';
+    if (it.barcode) html += '<span>Barcode: <strong style="font-family:monospace">' + esc(it.barcode) + '</strong></span>';
+    if (it.category) html += '<span>Categorie: <strong>' + esc(it.category) + '</strong></span>';
+    if (it.group_name) html += '<span>Groep: <strong>' + esc(it.group_name) + '</strong></span>';
+    html += '</div></div>';
+
+    html += '<div style="text-align:right">';
+    if (it.location) {
+        html += '<a href="/warehouse/locatie/' + encodeURIComponent(it.location) + '" style="display:inline-block;background:#0f172a;color:#fff;padding:5px 12px;border-radius:6px;font-weight:700;font-size:14px;text-decoration:none">📍 ' + esc(it.location) + '</a>';
+    } else {
+        html += '<span style="display:inline-block;background:#f1f5f9;color:#64748b;padding:5px 10px;border-radius:6px;font-size:12px">Geen locatie</span>';
+    }
+    html += '<div style="margin-top:8px;font-size:22px;font-weight:800;color:' + (it.low_stock ? '#dc2626' : '#166534') + '"><span id="scan-item-qty-' + it.id + '">' + Number(it.quantity).toLocaleString('nl-BE') + '</span> <span style="font-size:14px">' + esc(it.unit) + '</span></div>';
+    html += '<div style="font-size:12px;color:' + (it.available ? '#16a34a' : '#dc2626') + '">' + (it.low_stock ? '⚠ Lage voorraad (min ' + esc(it.minimum) + ')' : (it.available ? '✓ Op voorraad' : '✗ Niet op voorraad')) + '</div>';
+    html += '</div></div>';
+
+    // Snelle actieknoppen
+    html += '<div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap">';
+    html += '<a href="/warehouse/' + it.id + '" class="btn btn-sm btn-primary" style="text-decoration:none">📋 Artikelpas</a>';
+    if (d.can_edit) {
+        html += '<a href="/warehouse/' + it.id + '/edit" class="btn btn-sm" style="background:#334155;color:#fff;text-decoration:none">✏️ Bewerken</a>';
+    }
+    html += '<a href="/warehouse/labels?ids=' + it.id + '&format=compact" target="_blank" class="btn btn-sm" style="background:#7c3aed;color:#fff;text-decoration:none">🏷️ Label afdrukken</a>';
+    html += '</div>';
+
+    // Snelle in/uit boeking direct in scanner
+    if (d.can_edit) {
+        html += '<div style="margin-top:12px;padding:10px 12px;background:#f8fafc;border-radius:8px;border:1px solid #e2e8f0;display:flex;gap:8px;flex-wrap:wrap;align-items:center">';
+        html += '<strong style="font-size:13px">⚡ Snel boeken:</strong>';
+        html += '<select id="qmType" style="padding:6px 8px;border:1px solid #cbd5e1;border-radius:6px;font-size:13px"><option value="uitgaand">📤 Uitgaand</option><option value="inkomend">📥 Inkomend</option></select>';
+        html += '<input type="number" id="qmQty" value="1" step="0.1" min="0.1" style="width:75px;padding:6px 8px;border:1px solid #cbd5e1;border-radius:6px;font-size:13px">';
+        html += '<input type="text" id="qmNote" placeholder="Opmerking (optioneel)…" style="flex:1;min-width:140px;padding:6px 8px;border:1px solid #cbd5e1;border-radius:6px;font-size:13px">';
+        html += '<button type="button" class="btn btn-sm btn-primary" onclick="submitQuickMove(' + it.id + ')">Opslaan</button>';
+        html += '</div>';
+    }
+
+    // Andere artikelen in dezelfde bak
+    if (it.location && d.same_location_items && d.same_location_items.length) {
+        html += '<div style="margin-top:14px;padding-top:12px;border-top:1px solid #e2e8f0">';
+        html += '<div style="font-size:13px;font-weight:700;color:#334155;margin-bottom:8px">📍 Andere artikelen in dezelfde bak (' + esc(it.location) + ' — ' + d.same_location_items.length + '):</div>';
+        html += '<div style="display:flex;flex-direction:column;gap:6px">';
+        d.same_location_items.forEach(function(s) {
+            html += '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 10px;background:#f8fafc;border-radius:6px;border-left:3px solid ' + esc(s.accent_color) + '">';
+            html += '<div><a href="/warehouse/' + s.id + '" style="font-weight:700;font-size:13px;color:#0f172a;text-decoration:none">' + esc(s.name) + '</a>';
+            html += '<span style="font-size:11px;color:#64748b;margin-left:8px">' + esc(s.type_label);
+            if (s.spn) html += ' · Art: ' + esc(s.spn);
+            if (s.serial_number) html += ' · S/N: ' + esc(s.serial_number);
+            html += '</span></div>';
+            html += '<span style="font-weight:700;font-size:12px">' + Number(s.quantity).toLocaleString('nl-BE') + ' ' + esc(s.unit) + '</span>';
+            html += '</div>';
+        });
+        html += '</div></div>';
+    }
+    document.getElementById('resultContent').innerHTML = html;
+}
+
+function renderMultipleResult(d) {
+    const card = document.getElementById('resultCard');
+    card.style.borderLeftColor = '#f59e0b';
+    let html = '<div style="font-size:13px;font-weight:700;color:#b45309;margin-bottom:10px">🔍 ' + d.count + ' resultaten gevonden voor "' + esc(d.query) + '" — kies het juiste artikel:</div>';
+    html += '<div style="display:flex;flex-direction:column;gap:8px">';
+    d.items.forEach(function(it) {
+        html += '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 12px;background:#f8fafc;border-radius:8px;border-left:4px solid ' + esc(it.accent_color) + '">';
+        html += '<div style="min-width:180px;flex:1">';
+        html += '<a href="/warehouse/' + it.id + '" style="font-weight:700;font-size:14px;color:#0f172a;text-decoration:none">' + esc(it.name) + '</a>';
+        html += '<div style="font-size:12px;color:#475569;margin-top:2px">';
+        html += '<span style="color:' + esc(it.accent_color) + ';font-weight:600">' + esc(it.type_label) + '</span>';
+        if (it.spn) html += ' · <span style="font-family:monospace">Art: ' + esc(it.spn) + '</span>';
+        if (it.serial_number) html += ' · <span style="font-family:monospace;font-weight:700">S/N: ' + esc(it.serial_number) + '</span>';
+        html += '</div></div>';
+        html += '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">';
+        if (it.location) {
+            html += '<a href="/warehouse/locatie/' + encodeURIComponent(it.location) + '" style="background:#0f172a;color:#fff;padding:2px 8px;border-radius:5px;font-size:12px;font-weight:700;text-decoration:none">📍 ' + esc(it.location) + '</a>';
+        }
+        html += '<span style="font-weight:700;font-size:13px;color:' + (it.low_stock ? '#dc2626' : '#0f172a') + '">' + Number(it.quantity).toLocaleString('nl-BE') + ' ' + esc(it.unit) + '</span>';
+        html += '<a href="/warehouse/' + it.id + '" class="btn btn-sm btn-primary" style="text-decoration:none;padding:4px 10px">Open</a>';
+        html += '</div></div>';
+    });
     html += '</div>';
     document.getElementById('resultContent').innerHTML = html;
 }
 
-function showNotFound(code) {
+function renderPlannerOnly(d, code) {
     const card = document.getElementById('resultCard');
-    card.style.borderLeftColor = '#f39c12';
+    card.style.borderLeftColor = '#d97706';
+    let html = '<div style="display:flex;align-items:center;gap:12px">';
+    html += '<span style="font-size:28px">🏭</span>';
+    html += '<div><div style="font-size:14px;font-weight:700;color:#92400e">Hoort bij magazijn planning (CM / Frigo)</div>';
+    html += '<div style="font-size:13px;color:#78350f;margin-top:2px">' + esc(d.message || ('Code ' + code + ' hoort niet bij Magazijn Techniek (MT).')) + '</div></div></div>';
+    html += '<div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">';
+    {% if current_user.has_role('admin', 'director') %}
+    html += '<a href="/warehouse/planner-voorraad" class="btn btn-sm" style="background:#d97706;color:#fff;text-decoration:none">🏭 Bekijk Magazijn planning</a>';
+    {% endif %}
+    html += '<button type="button" class="btn btn-sm" style="background:#e2e8f0;color:#1e293b" onclick="document.getElementById(\'resultArea\').style.display=\'none\';document.getElementById(\'scannerInput\').focus()">Sluiten</button>';
+    html += '</div>';
+    document.getElementById('resultContent').innerHTML = html;
+}
+
+function renderMachineResult(d) {
+    const card = document.getElementById('resultCard');
+    card.style.borderLeftColor = '#f59e0b';
+    let html = '<div style="display:flex;align-items:center;gap:12px">';
+    html += '<span style="font-size:28px">⚙️</span>';
+    html += '<div><div style="font-size:14px;font-weight:700;color:#92400e">Machine-QR gescand</div>';
+    html += '<div style="font-size:13px;color:#78350f;margin-top:2px">' + esc(d.message || '') + '</div></div></div>';
+    html += '<div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">';
+    if (d.machine_id) {
+        html += '<a href="/machines/' + parseInt(d.machine_id) + '" class="btn btn-sm btn-primary" style="text-decoration:none">⚙️ Open machine: ' + esc(d.machine_name || '') + '</a>';
+    }
+    html += '<button type="button" class="btn btn-sm" style="background:#e2e8f0;color:#1e293b" onclick="document.getElementById(\'resultArea\').style.display=\'none\';document.getElementById(\'scannerInput\').focus()">Sluiten</button>';
+    html += '</div>';
+    document.getElementById('resultContent').innerHTML = html;
+}
+
+function renderNotFound(code, d) {
+    d = d || {};
+    const card = document.getElementById('resultCard');
+    card.style.borderLeftColor = '#f59e0b';
     let html = '<div style="display:flex;align-items:center;gap:12px">';
     html += '<span style="font-size:28px">❓</span>';
-    html += '<div><div style="font-size:14px;font-weight:600">' + code + '</div>';
-    html += '<div style="font-size:12px;color:#888">{{ _("Item not found in warehouse") }}</div></div></div>';
-    html += '<div style="display:flex;gap:8px;margin-top:12px">';
-    html += '<button onclick="window.location.href=\'/warehouse/new?barcode=' + encodeURIComponent(code) + '\'" class="btn btn-sm" style="background:#27ae60;color:white;cursor:pointer">+ {{ _("Add to Warehouse") }}</button>';
-    html += '<button onclick="document.getElementById(\'resultArea\').style.display=\'none\';document.getElementById(\'scannerInput\').focus()" class="btn btn-sm" style="background:#eee;cursor:pointer">{{ _("Ignore") }}</button>';
+    html += '<div><div style="font-size:15px;font-weight:700;color:#0f172a">Gescande code: <code>' + esc(code) + '</code></div>';
+    html += '<div style="font-size:13px;color:#64748b">' + esc(d.hint || 'Niet gevonden in magazijn op barcode, artikelnummer (SPN), serienummer of locatie.') + '</div></div></div>';
+
+    if (d.suggestions && d.suggestions.length) {
+        html += '<div style="margin-top:12px;padding-top:10px;border-top:1px solid #e2e8f0">';
+        html += '<div style="font-size:12px;font-weight:700;color:#334155;margin-bottom:6px">💡 Mogelijk bedoelt u een van deze artikelen:</div>';
+        d.suggestions.forEach(function(it) {
+            html += '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 10px;background:#f8fafc;border-radius:6px;margin-bottom:4px;border-left:3px solid ' + esc(it.accent_color || '#64748b') + '">';
+            html += '<div><a href="/warehouse/' + it.id + '" style="font-weight:700;font-size:13px;color:#0f172a;text-decoration:none">' + esc(it.name) + '</a>';
+            html += '<div style="font-size:11px;color:#64748b">' + (it.location ? '📍 ' + esc(it.location) + ' · ' : '') + (it.spn ? 'Art: ' + esc(it.spn) + ' · ' : '') + Number(it.quantity).toLocaleString('nl-BE') + ' ' + esc(it.unit) + '</div></div>';
+            html += '<a href="/warehouse/' + it.id + '" class="btn btn-sm btn-primary" style="text-decoration:none;padding:3px 9px">Open</a>';
+            html += '</div>';
+        });
+        html += '</div>';
+    }
+
+    html += '<div style="margin-top:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">';
+    html += '<input type="text" id="notFoundLiveQ" placeholder="🔍 Zoek handmatig op naam, model of locatie…" oninput="searchFromNotFound(this.value)" style="flex:1;min-width:200px;padding:8px 10px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px">';
+    html += '</div>';
+    html += '<div id="notFoundLiveRes" style="display:none;margin-top:8px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:8px;max-height:200px;overflow:auto"></div>';
+
+    html += '<div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">';
+    if (CAN_EDIT) {
+        html += '<a href="/warehouse/new?barcode=' + encodeURIComponent(code) + '" class="btn btn-sm btn-primary" style="text-decoration:none">+ Nieuw artikel met deze code</a>';
+        html += '<a href="/warehouse/qr-codes?custom=' + encodeURIComponent(code) + '" target="_blank" class="btn btn-sm" style="background:#0f766e;color:#fff;text-decoration:none">🏷️ Als bak-QR afdrukken</a>';
+    }
+    html += '<button type="button" class="btn btn-sm" style="background:#e2e8f0;color:#1e293b" onclick="document.getElementById(\'resultArea\').style.display=\'none\';document.getElementById(\'scannerInput\').focus()">Sluiten</button>';
     html += '</div>';
     document.getElementById('resultContent').innerHTML = html;
 }
 
-function showError(code) {
-    const card = document.getElementById('resultCard');
-    card.style.borderLeftColor = '#e74c3c';
-    document.getElementById('resultContent').innerHTML = '<div style="color:#e74c3c">❌ {{ _("Connection error") }}: ' + code + '</div>';
+var _nfTimer = null;
+function searchFromNotFound(q) {
+    clearTimeout(_nfTimer);
+    const box = document.getElementById('notFoundLiveRes');
+    q = (q || '').trim();
+    if (q.length < 2) { box.style.display = 'none'; box.innerHTML = ''; return; }
+    _nfTimer = setTimeout(function() {
+        fetch('/api/warehouse/search?q=' + encodeURIComponent(q)).then(r => r.json()).then(function(list) {
+            if (!list || !list.length) {
+                box.innerHTML = '<div style="font-size:12px;color:#64748b;padding:4px">Geen resultaten voor "' + esc(q) + '"</div>';
+                box.style.display = 'block';
+                return;
+            }
+            let h = '';
+            list.slice(0, 12).forEach(function(it) {
+                h += '<div style="display:flex;justify-content:space-between;align-items:center;padding:5px 4px;border-bottom:1px solid #e2e8f0;gap:8px">' +
+                     '<div><a href="/warehouse/' + it.id + '" style="font-weight:700;font-size:13px;color:#0f172a;text-decoration:none">' + esc(it.name) + '</a>' +
+                     '<span style="font-size:11px;color:#64748b;margin-left:6px">' + (it.location ? '📍 ' + esc(it.location) : '') + (it.spn ? ' · Art: ' + esc(it.spn) : '') + '</span></div>' +
+                     '<span style="font-weight:700;font-size:12px">' + Number(it.quantity).toLocaleString('nl-BE') + ' ' + esc(it.unit) + '</span></div>';
+            });
+            box.innerHTML = h;
+            box.style.display = 'block';
+        }).catch(function() {});
+    }, 200);
+}
+
+function submitQuickMove(itemId) {
+    const qty = parseFloat(document.getElementById('qmQty').value);
+    const type = document.getElementById('qmType').value;
+    const note = (document.getElementById('qmNote').value || '').trim();
+    if (isNaN(qty) || qty <= 0) { showToast('Vul een geldig aantal in', true); return; }
+    whFetchJson('/api/warehouse/move', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({item_id: itemId, type: type, quantity: qty, note: note})
+    }).then(r => r.json()).then(d => {
+        if (d.ok) {
+            const el = document.getElementById('scan-item-qty-' + itemId);
+            if (el) el.textContent = Number(d.quantity).toLocaleString('nl-BE');
+            document.getElementById('qmNote').value = '';
+            showToast('✓ Bijgewerkt: ' + Number(d.quantity).toLocaleString('nl-BE') + ' ' + d.unit);
+        } else {
+            showToast(d.error || 'Fout bij opslaan', true);
+        }
+    }).catch(() => showToast('Verbindingsfout', true));
+}
+
+function quickScanMove(itemId, type, qty) {
+    whFetchJson('/api/warehouse/move', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({item_id: itemId, type: type, quantity: qty, note: 'Scanner'})
+    }).then(r => r.json()).then(d => {
+        if (d.ok) {
+            const el = document.getElementById('scan-loc-qty-' + itemId);
+            if (el) {
+                el.textContent = Number(d.quantity).toLocaleString('nl-BE') + ' ' + d.unit;
+                el.style.color = d.low_stock ? '#dc2626' : '#0f172a';
+            }
+            showToast('✓ Voorraad: ' + Number(d.quantity).toLocaleString('nl-BE') + ' ' + d.unit);
+        } else {
+            showToast(d.error || 'Fout', true);
+        }
+    }).catch(() => showToast('Verbindingsfout', true));
 }
 
 function updateHistory() {
-    if (!history.length) return;
+    if (!scanHistory.length) return;
     document.getElementById('historyArea').style.display = '';
-    document.getElementById('historyList').innerHTML = history.slice(0, 10).map(function(h) {
-        return '<div style="display:flex;justify-content:space-between;padding:4px 0;font-size:12px;border-bottom:1px solid #f0f0f0"><span><code>' + h.code + '</code></span><span style="color:#888">' + h.time + '</span></div>';
+    document.getElementById('historyList').innerHTML = scanHistory.slice(0, 10).map(function(h) {
+        return '<div style="display:flex;justify-content:space-between;align-items:center;padding:5px 0;font-size:12px;border-bottom:1px solid #f1f5f9">' +
+            '<a href="#" onclick="processScan(\'' + esc(h.code).replace(/'/g, "\\'") + '\', true);return false" style="font-family:monospace;color:#2563eb;text-decoration:none">' + esc(h.code) + '</a>' +
+            '<span style="color:#94a3b8">' + esc(h.time) + '</span></div>';
     }).join('');
+}
+
+function clearHistory() {
+    scanHistory.length = 0;
+    document.getElementById('historyArea').style.display = 'none';
+}
+
+// Auto-scan via URL parameter (?code=...) when scanned from native phone camera!
+function initUrlScan() {
+    const urlCode = new URLSearchParams(window.location.search).get('code');
+    if (urlCode && urlCode.trim()) {
+        processScan(urlCode.trim(), true);
+    }
+}
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initUrlScan);
+} else {
+    setTimeout(initUrlScan, 0);
 }
 </script>
 {% endblock %}

@@ -73,12 +73,15 @@ def build_daily_briefing(force=False):
                     'reason': abs_reason.get(u.id, 'Afwezig'),
                 })
 
-    # Склад ниже минимума
-    low_items = (VoorraadItem.query
-                 .filter(not_deleted(VoorraadItem),
-                         VoorraadItem.minimum > 0,
-                         VoorraadItem.hoeveelheid <= VoorraadItem.minimum)
-                 .order_by(VoorraadItem.naam).limit(50).all())
+    # Склад ниже минимума (только Magazijn Techniek — не склад планировщика)
+    try:
+        from blueprints.warehouse_helpers import scope_warehouse_query as _swq
+        low_items = (_swq(VoorraadItem.query, user=None, domain='technical')
+                     .filter(VoorraadItem.minimum > 0,
+                             VoorraadItem.hoeveelheid <= VoorraadItem.minimum)
+                     .order_by(VoorraadItem.naam).limit(50).all())
+    except Exception:
+        low_items = []
     low_stock_count = len(low_items)
     low_stock_names = [i.naam for i in low_items[:5]]
 

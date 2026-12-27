@@ -49,6 +49,19 @@ function onScanSuccess(txt){
                 if(d.orders){h+='<ul>'+d.orders.map(o=>`<li><a href="/orders/${parseInt(o.id)}">${esc(o.nummer)}</a> — ${esc(o.apparaat)}</li>`).join('')+'</ul>';}
                 h+=`<a href="/orders/new?klant=${encodeURIComponent(d.klant)}" class="btn btn-primary btn-sm" style="margin-top:8px">{{ _("New Order") }}</a>`;
                 a.innerHTML=h;
+            }else if(d.type==='warehouse_item'){
+                a.innerHTML=`<p>📦 <strong>${esc(d.name)}</strong> — ${Number(d.quantity).toLocaleString('nl-BE')} ${esc(d.unit)}</p>`
+                    + (d.locatie ? `<p>📍 <strong>${esc(d.locatie)}</strong></p>` : '')
+                    + (d.spn ? `<p>Art.nr: <code>${esc(d.spn)}</code></p>` : '')
+                    + (d.serial_number ? `<p>S/N: <code>${esc(d.serial_number)}</code></p>` : '')
+                    + `<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><a href="/warehouse/${parseInt(d.id)}" class="btn btn-primary btn-sm">📋 Artikelpas</a>`
+                    + (d.locatie ? `<a href="/warehouse/locatie/${encodeURIComponent(d.locatie)}" class="btn btn-sm" style="background:#0f172a;color:#fff;text-decoration:none">📍 Open bak</a>` : '')
+                    + `<a href="/warehouse/labels?ids=${parseInt(d.id)}&format=compact" target="_blank" class="btn btn-sm" style="background:#7c3aed;color:#fff;text-decoration:none">🏷️ Label</a></div>`;
+            }else if(d.type==='warehouse_location'){
+                let h=`<p>📍 <strong>Bak / Locatie: ${esc(d.locatie)}</strong> (${d.count} artikelen)</p>`;
+                if(d.items && d.items.length){h+='<ul>'+d.items.map(it=>`<li><a href="/warehouse/${parseInt(it.id)}">${esc(it.name)}</a> — ${Number(it.quantity).toLocaleString('nl-BE')} ${esc(it.unit)}</li>`).join('')+'</ul>';}
+                h+=`<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap"><a href="/warehouse/locatie/${encodeURIComponent(d.locatie)}" class="btn btn-primary btn-sm">📋 Open bak</a><a href="/warehouse/scan?code=${encodeURIComponent('LOC:'+d.locatie)}" class="btn btn-sm" style="background:#e2e8f0;color:#1e293b;text-decoration:none">📷 Magazijnscanner</a></div>`;
+                a.innerHTML=h;
             }
         }else{
             let p;try{p=JSON.parse(txt)}catch(e){p=null}
@@ -80,6 +93,7 @@ if (ScannerCommon.isMobile()) {
         showTorchButtonIfSupported:true,
         formatsToSupport:[
             Html5QrcodeSupportedFormats.QR_CODE,
+            Html5QrcodeSupportedFormats.DATA_MATRIX,
             Html5QrcodeSupportedFormats.CODE_128,
             Html5QrcodeSupportedFormats.CODE_39,
             Html5QrcodeSupportedFormats.CODE_93,
@@ -89,6 +103,7 @@ if (ScannerCommon.isMobile()) {
             Html5QrcodeSupportedFormats.UPC_A,
             Html5QrcodeSupportedFormats.UPC_E,
             Html5QrcodeSupportedFormats.ITF,
+            Html5QrcodeSupportedFormats.PDF_417,
             Html5QrcodeSupportedFormats.RSS_14,
             Html5QrcodeSupportedFormats.RSS_EXPANDED
         ]
