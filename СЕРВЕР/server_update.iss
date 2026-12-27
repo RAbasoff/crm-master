@@ -2,7 +2,7 @@
 ; Сборка: ISCC.exe server_update.iss  (из папки СЕРВЕР)
 
 #define MyAppName "ProMaster Server — Update"
-#define MyAppVersion "2.20.14.01"
+#define MyAppVersion "2.20.14.02"
 #define MyAppPublisher "A.B.A.S.O.F.F."
 #define SrcDir "CRM_Server"
 

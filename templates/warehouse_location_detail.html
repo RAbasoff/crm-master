@@ -1,0 +1,133 @@
+{% extends "base.html" %}
+{% block title %}{{ locatie }} — Magazijn{% endblock %}
+{% block content %}
+<div class="page-header" style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:12px;margin-bottom:14px">
+    <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
+        {% if qr_b64 %}
+        <img src="data:image/png;base64,{{ qr_b64 }}" alt="{{ locatie }}"
+             style="width:72px;height:72px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;padding:4px">
+        {% endif %}
+        <div>
+            {% if style %}
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px">
+                <span style="display:inline-block;font-size:12px;font-weight:700;padding:2px 10px;border-radius:12px;color:#fff;background:{{ style.accent_color }}">{{ style.marker_badge }}</span>
+                {% if style.subtitle %}<span style="font-size:13px;font-weight:600;color:{{ style.accent_color }}">{{ style.subtitle }}</span>{% endif %}
+            </div>
+            {% endif %}
+            <h1 style="margin:0;font-size:22px">📍 {{ locatie }}</h1>
+            <div style="font-size:13px;color:#64748b;margin-top:4px">
+                <strong>{{ item_count }}</strong> {{ 'artikel' if item_count == 1 else 'artikelen' }} in deze locatie
+                · Totaal aantal: <strong>{{ "%g"|format(total_qty) }}</strong>
+                {% if low_count %}· <span style="color:#dc2626;font-weight:600">⚠ {{ low_count }} lage voorraad</span>{% endif %}
+                {% if qr_code %}· <code style="background:#f1f5f9;padding:2px 6px;border-radius:4px;font-size:11px">{{ qr_code }}</code>{% endif %}
+            </div>
+        </div>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+        {% if can_edit %}
+        <a href="/warehouse/new?locatie={{ locatie|urlencode }}" class="btn btn-sm btn-primary" style="text-decoration:none">+ Artikel in deze locatie</a>
+        {% endif %}
+        <a href="/warehouse/labels?locatie={{ locatie|urlencode }}&format=compact" target="_blank" class="btn btn-sm" style="background:#7c3aed;color:#fff;text-decoration:none">🏷️ Labels inhoud</a>
+        <a href="/warehouse/qr-codes?locatie={{ locatie|urlencode }}" target="_blank" class="btn btn-sm" style="background:{{ style.accent_color if style else '#2c3e50' }};color:#fff;text-decoration:none">🏷️ Label & formaat</a>
+        <a href="/warehouse/scan?code={{ qr_code|urlencode }}" class="btn btn-sm" style="background:#2563eb;color:#fff;text-decoration:none">📷 Scanner</a>
+        <a href="/warehouse/locations" class="btn btn-sm" style="background:#e2e8f0;color:#1e293b;text-decoration:none">← Alle locaties</a>
+    </div>
+</div>
+
+{% if items %}
+<div class="card" style="padding:0;overflow:hidden">
+    <div class="table-wrap">
+        <table style="width:100%">
+            <tr>
+                <th>Artikel</th>
+                <th>Type / Categorie</th>
+                <th>Model / Art.nr</th>
+                <th>Serienummer (S/N)</th>
+                <th>Voorraad</th>
+                <th style="width:220px">Acties</th>
+            </tr>
+            {% for i in items %}
+            <tr style="border-left:4px solid {{ i.accent_color }}">
+                <td>
+                    <a href="/warehouse/{{ i.id }}" style="font-weight:700;color:#0f172a;text-decoration:none;font-size:14px">{{ i.naam }}</a>
+                    <div style="font-size:11px;color:#64748b">{{ i.qr_code }}{% if i.group %} · {{ i.group.name }}{% endif %}</div>
+                </td>
+                <td>
+                    <span style="display:inline-block;padding:2px 8px;border-radius:12px;font-size:11px;font-weight:600;color:{{ i.accent_color }};background:{{ i.accent_bg }}">{{ i.type_label }}</span>
+                    {% if i.categorie %}<div style="font-size:11px;color:#64748b;margin-top:2px">{{ i.categorie }}</div>{% endif %}
+                </td>
+                <td style="font-family:monospace;font-size:12px">{{ i.clean_spn or '—' }}</td>
+                <td style="font-family:monospace;font-size:12px;font-weight:{{ '700' if i.clean_sn else '400' }}">{{ i.clean_sn or '—' }}</td>
+                <td>
+                    <strong id="loc-qty-{{ i.id }}" style="font-size:15px;color:{{ '#dc2626' if i.low_stock else '#0f172a' }}">{{ "%g"|format(i.hoeveelheid) }}</strong>
+                    <span style="font-size:12px;color:#64748b">{{ i.eenheid }}</span>
+                    {% if i.low_stock %}<div style="font-size:11px;color:#dc2626">⚠ min {{ "%g"|format(i.minimum) }}</div>{% endif %}
+                </td>
+                <td style="white-space:nowrap">
+                    <div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center">
+                        {% if can_edit %}
+                        <button type="button" class="btn btn-sm" style="background:#fee2e2;color:#991b1b;padding:4px 8px;font-size:12px" onclick="quickMove({{ i.id }}, 'uitgaand', 1)" title="1 uitgaand">−1</button>
+                        <button type="button" class="btn btn-sm" style="background:#dcfce7;color:#166534;padding:4px 8px;font-size:12px" onclick="quickMove({{ i.id }}, 'inkomend', 1)" title="1 inkomend">+1</button>
+                        <a href="/warehouse/{{ i.id }}/edit" class="btn btn-sm btn-primary" style="padding:4px 8px;font-size:12px;text-decoration:none">✏️</a>
+                        {% endif %}
+                        <a href="/warehouse/labels?ids={{ i.id }}&format=compact" target="_blank" class="btn btn-sm" style="background:#7c3aed;color:#fff;padding:4px 8px;font-size:12px;text-decoration:none" title="Label afdrukken">🏷️</a>
+                        <a href="/warehouse/{{ i.id }}" class="btn btn-sm" style="background:#e2e8f0;color:#1e293b;padding:4px 8px;font-size:12px;text-decoration:none" title="Artikelpas">📋</a>
+                    </div>
+                </td>
+            </tr>
+            {% endfor %}
+        </table>
+    </div>
+</div>
+{% else %}
+<div class="card" style="text-align:center;padding:48px 20px;color:#64748b">
+    <div style="font-size:48px;margin-bottom:10px">📭</div>
+    <h3 style="margin:0 0 6px;color:#334155">Deze locatie is nog leeg</h3>
+    <p style="margin:0 0 16px">Er staan nog geen artikelen geregistreerd op locatie <strong>{{ locatie }}</strong>.</p>
+    <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap">
+        {% if can_edit %}
+        <a href="/warehouse/new?locatie={{ locatie|urlencode }}" class="btn btn-primary">+ Eerste artikel toevoegen in {{ locatie }}</a>
+        {% endif %}
+        <a href="/warehouse/qr-codes?locatie={{ locatie|urlencode }}" target="_blank" class="btn" style="background:#2c3e50;color:#fff;text-decoration:none">🏷️ QR-label & formaat voor {{ locatie }}</a>
+    </div>
+</div>
+{% endif %}
+
+<div id="locToast" style="display:none;position:fixed;bottom:20px;right:20px;background:#0f172a;color:#fff;padding:10px 16px;border-radius:8px;font-size:13px;z-index:999"></div>
+
+<script>
+function showLocToast(msg, isErr) {
+    const t = document.getElementById('locToast');
+    t.textContent = msg;
+    t.style.background = isErr ? '#dc2626' : '#16a34a';
+    t.style.display = 'block';
+    setTimeout(function() { t.style.display = 'none'; }, 2500);
+}
+function whFetchJson(url, opts) {
+    if (typeof window.csrfFetch === 'function') return window.csrfFetch(url, opts);
+    opts = opts || {};
+    opts.headers = opts.headers || {};
+    const m = document.querySelector('meta[name="csrf-token"]');
+    if (m && m.content) opts.headers['X-CSRFToken'] = m.content;
+    return fetch(url, opts);
+}
+function quickMove(itemId, type, qty) {
+    whFetchJson('/api/warehouse/move', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({item_id: itemId, type: type, quantity: qty, note: 'Locatieweergave {{ locatie|e }}'})
+    }).then(r => r.json()).then(d => {
+        if (d.ok) {
+            const el = document.getElementById('loc-qty-' + itemId);
+            if (el) {
+                el.textContent = Number(d.quantity).toLocaleString('nl-BE');
+                el.style.color = d.low_stock ? '#dc2626' : '#0f172a';
+            }
+            showLocToast('✓ Voorraad bijgewerkt: ' + Number(d.quantity).toLocaleString('nl-BE') + ' ' + d.unit);
+        } else {
+            showLocToast(d.error || 'Fout bij bijwerken', true);
+        }
+    }).catch(() => showLocToast('Verbindingsfout', true));
+}
+</script>
+{% endblock %}

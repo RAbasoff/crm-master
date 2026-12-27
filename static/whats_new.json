@@ -1,4 +1,15 @@
 {
+  "2.20.14.02": {
+    "nl": [
+      "Opgelost: fout (500) bij het openen van magazijnartikelen, locaties en planning-magazijn is verholpen — alle artikelkaarten en locatiepagina's openen nu direct"
+    ],
+    "ru": [
+      "Исправлено: устранена ошибка 500 при открытии карточек товаров склада, локаций и склада планировщика — все карточки и страницы работают корректно"
+    ],
+    "en": [
+      "Fixed: 500 error when opening warehouse item details, locations and planner warehouse resolved — all item cards and location pages open cleanly"
+    ]
+  },
   "2.20.14.01": {
     "nl": [
       "Magazijn: volledig hersteld overzicht van alle artikelen (212), categorieën en groepen — duidelijk gescheiden in Magazijn Techniek (MT) en Planning-magazijn (CM / Frigo) zonder verborgen gegevens",

@@ -1,0 +1,150 @@
+{% extends "base.html" %}
+{% block title %}Locaties & bakken — Magazijn{% endblock %}
+{% block content %}
+<div class="page-header" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px">
+    <div>
+        <h1 style="margin:0;font-size:22px">📍 Locaties, bakken & kasten (MT)</h1>
+        <div style="font-size:12px;color:#64748b;margin-top:3px">
+            {{ total_boxes }} {{ 'locatie' if total_boxes == 1 else 'locaties' }} · {{ total_items }} {{ 'artikel' if total_items == 1 else 'artikelen' }} opgeslagen (Magazijn Techniek)
+            {% if no_loc_count %}· <a href="/warehouse" style="color:#d97706">{{ no_loc_count }} zonder locatie</a>{% endif %}
+        </div>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <a href="/warehouse/scan" class="btn btn-sm" style="background:#2563eb;color:#fff;text-decoration:none">📷 Scannen</a>
+        <a href="/warehouse/qr-codes" class="btn btn-sm" style="background:#2c3e50;color:#fff;text-decoration:none" target="_blank">🏷️ Alle locatie-labels</a>
+        <a href="/warehouse/labels?format=compact" class="btn btn-sm" style="background:#7c3aed;color:#fff;text-decoration:none" target="_blank">🏷️ Artikellabels</a>
+        <a href="/warehouse" class="btn btn-sm" style="background:#e2e8f0;color:#1e293b;text-decoration:none">← Magazijn Techniek</a>
+    </div>
+</div>
+
+<!-- Nieuwe bak / kast / rek label maken met formaat en markering -->
+<div class="card" style="margin-bottom:16px;border-left:4px solid #2563eb;padding:14px 16px">
+    <strong style="font-size:14px">🏷️ Nieuwe MT-locatie, kast, rek of bak label maken</strong>
+    <div style="font-size:12px;color:#64748b;margin-bottom:10px">Kies een naam (bijv. <code>MT-Kast 1</code> of <code>MT-Lade 05</code>), het type markering en het gewenste labelformaat in mm.</div>
+    <form method="GET" action="/warehouse/qr-codes" target="_blank" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <input type="text" name="custom" placeholder="Naam, bijv. Kast 1 of MT-Lade 05" required
+               style="padding:8px 11px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;min-width:190px">
+        <select name="kind" style="padding:8px 10px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px">
+            <option value="auto">Soort: Automatisch</option>
+            {% for k, m in loc_markers.items() %}
+            <option value="{{ k }}">{{ m.label }}</option>
+            {% endfor %}
+        </select>
+        <input type="text" name="custom_label" placeholder="Eigen opschrift (optioneel)"
+               style="padding:8px 10px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;width:160px">
+        <input type="text" name="subtitle" placeholder="Ondertitel (bijv. Sensoren)"
+               style="padding:8px 10px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;width:160px">
+        <select name="size" style="padding:8px 10px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px">
+            {% for sk, sp in label_sizes_locatie.items() %}
+            <option value="{{ sk }}" {% if sk == 'standaard' %}selected{% endif %}>{{ sp.label }}</option>
+            {% endfor %}
+        </select>
+        <label style="font-size:12px;color:#334155;display:inline-flex;align-items:center;gap:4px">
+            <input type="checkbox" name="mt_prefix" value="1" checked> Voorvoegsel MT-
+        </label>
+        <button type="submit" class="btn btn-sm btn-primary">🖨️ Label samenstellen & afdrukken</button>
+    </form>
+</div>
+
+<!-- Zoekbalk -->
+<div class="filters" style="display:flex;gap:10px;align-items:center;margin-bottom:16px">
+    <input type="text" id="locSearch" placeholder="🔍 Zoek locatie, kast, bak, artikel, model of serienummer…"
+           oninput="filterLocations(this.value)"
+           style="padding:10px 14px;border:1px solid #cbd5e1;border-radius:8px;font-size:14px;flex:1;max-width:440px">
+    <span id="locCount" style="font-size:13px;color:#64748b"></span>
+</div>
+
+{% if locations %}
+<div id="locGrid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:14px">
+    {% for loc in locations %}
+    {% set st = loc.style %}
+    <div class="card loc-card" data-search="{{ loc.search_blob }}"
+         style="padding:0;overflow:hidden;display:flex;flex-direction:column;border-top:4px solid {{ st.accent_color }}">
+        <div style="padding:12px 14px;background:#f8fafc;border-bottom:1px solid #e2e8f0;display:flex;justify-content:space-between;align-items:center;gap:8px">
+            <div style="min-width:0">
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:2px">
+                    <span style="display:inline-block;font-size:11px;font-weight:700;padding:2px 8px;border-radius:10px;color:#fff;background:{{ st.accent_color }}">{{ st.marker_badge }}</span>
+                    {% if st.subtitle %}<span style="font-size:12px;font-weight:600;color:{{ st.accent_color }}">{{ st.subtitle }}</span>{% endif %}
+                </div>
+                <a href="/warehouse/locatie/{{ loc.locatie|urlencode }}" style="font-size:17px;font-weight:800;color:#0f172a;text-decoration:none">
+                    {{ loc.locatie }}
+                </a>
+                <div style="font-size:12px;color:#64748b;margin-top:2px">
+                    {{ loc.item_count }} {{ 'artikel' if loc.item_count == 1 else 'artikelen' }} · {{ "%g"|format(loc.total_qty) }} totaal
+                    {% if loc.low_count %}<span style="color:#dc2626;font-weight:600">· ⚠ {{ loc.low_count }} laag</span>{% endif %}
+                </div>
+            </div>
+            <img src="data:image/png;base64,{{ loc.qr_b64 }}" alt="{{ loc.locatie }}"
+                 style="width:54px;height:54px;border:1px solid #e2e8f0;border-radius:6px;background:#fff;padding:2px;flex-shrink:0"
+                 title="{{ loc.qr_code }}">
+        </div>
+
+        <div style="padding:10px 14px;flex:1">
+            {% if loc.categories %}
+            <div style="display:flex;gap:4px;flex-wrap:wrap;margin-bottom:8px">
+                {% for c in loc.categories[:4] %}
+                <span style="font-size:11px;background:#eef2ff;color:#3730a3;padding:2px 7px;border-radius:10px">{{ c }}</span>
+                {% endfor %}
+            </div>
+            {% endif %}
+            <div style="display:flex;flex-direction:column;gap:6px">
+                {% for it in loc.item_list[:5] %}
+                <a href="/warehouse/{{ it.id }}" style="display:flex;align-items:center;gap:8px;text-decoration:none;color:#1e293b;padding:4px 6px;border-radius:6px;background:#f8fafc;border-left:3px solid {{ it.accent_color }}">
+                    <div style="min-width:0;flex:1">
+                        <div style="font-weight:600;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ it.naam }}</div>
+                        <div style="font-size:11px;color:#64748b">
+                            {{ it.type_label }}
+                            {% if it.clean_spn %} · <span style="font-family:monospace">Art: {{ it.clean_spn }}</span>{% endif %}
+                            {% if it.clean_sn %} · <span style="font-family:monospace">S/N: {{ it.clean_sn }}</span>{% endif %}
+                        </div>
+                    </div>
+                    <div style="font-weight:700;font-size:12px;white-space:nowrap;color:{{ '#dc2626' if it.low_stock else '#0f172a' }}">
+                        {{ "%g"|format(it.hoeveelheid) }} {{ it.eenheid }}
+                    </div>
+                </a>
+                {% endfor %}
+                {% if loc.item_list|length > 5 %}
+                <a href="/warehouse/locatie/{{ loc.locatie|urlencode }}" style="font-size:12px;color:#2563eb;text-decoration:none;padding:2px 6px">
+                    + nog {{ loc.item_list|length - 5 }} artikelen in deze locatie →
+                </a>
+                {% endif %}
+            </div>
+        </div>
+
+        <div style="padding:10px 14px;background:#f8fafc;border-top:1px solid #e2e8f0;display:flex;gap:6px;flex-wrap:wrap">
+            <a href="/warehouse/locatie/{{ loc.locatie|urlencode }}" class="btn btn-sm btn-primary" style="text-decoration:none;font-size:12px">📋 Open</a>
+            <a href="/warehouse/qr-codes?locatie={{ loc.locatie|urlencode }}" target="_blank" class="btn btn-sm" style="background:{{ st.accent_color }};color:#fff;text-decoration:none;font-size:12px">🏷️ Label & formaat</a>
+            <a href="/warehouse/labels?locatie={{ loc.locatie|urlencode }}&format=compact" target="_blank" class="btn btn-sm" style="background:#7c3aed;color:#fff;text-decoration:none;font-size:12px">🏷️ Labels inhoud</a>
+            {% if can_edit %}
+            <a href="/warehouse/new?locatie={{ loc.locatie|urlencode }}" class="btn btn-sm" style="background:#16a085;color:#fff;text-decoration:none;font-size:12px">+ Artikel</a>
+            {% endif %}
+        </div>
+    </div>
+    {% endfor %}
+</div>
+{% else %}
+<div class="card" style="text-align:center;padding:48px 20px;color:#64748b">
+    <div style="font-size:48px;margin-bottom:10px">📍</div>
+    <h3 style="margin:0 0 6px;color:#334155">Nog geen locaties / bakken ingesteld</h3>
+    <p style="margin:0 0 16px">Maak hierboven direct een label voor een kast, rek of bak, of vul bij een artikel het veld <strong>Locatie / Bak</strong> in.</p>
+    {% if can_edit %}
+    <a href="/warehouse/new" class="btn btn-primary">+ Nieuw artikel toevoegen</a>
+    {% endif %}
+</div>
+{% endif %}
+
+<script>
+function filterLocations(q) {
+    q = (q || '').toLowerCase().trim();
+    let shown = 0;
+    document.querySelectorAll('.loc-card').forEach(function(card) {
+        const hay = card.dataset.search || '';
+        const ok = !q || hay.includes(q);
+        card.style.display = ok ? '' : 'none';
+        if (ok) shown++;
+    });
+    const el = document.getElementById('locCount');
+    if (el) el.textContent = q ? (shown + ' zichtbaar') : '';
+}
+</script>
+{% endblock %}

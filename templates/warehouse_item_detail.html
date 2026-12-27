@@ -1,0 +1,258 @@
+{% extends "base.html" %}
+{% block title %}{{ item.naam }} — Magazijn{% endblock %}
+{% block content %}
+{% if created_flag %}
+<div class="card" style="border-left:4px solid #16a34a;background:#f0fdf4;padding:12px 16px;margin-bottom:14px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
+    <div>
+        <strong>✅ Artikel opgeslagen:</strong> {{ item.naam }}
+        {% if item.clean_loc %} · Locatie: <strong>📍 {{ item.clean_loc }}</strong>{% endif %}
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <a href="/warehouse/labels?ids={{ item.id }}&format=compact" target="_blank" class="btn btn-sm" style="background:#7c3aed;color:#fff;text-decoration:none">🏷️ Direct compact QR-label afdrukken</a>
+        {% if item.clean_loc %}
+        <a href="/warehouse/qr-codes?locatie={{ item.clean_loc|urlencode }}" target="_blank" class="btn btn-sm" style="background:#2c3e50;color:#fff;text-decoration:none">🏷️ Bak-QR ({{ item.clean_loc }})</a>
+        {% endif %}
+    </div>
+</div>
+{% endif %}
+
+<div class="page-header" style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:12px;margin-bottom:14px">
+    <div style="border-left:5px solid {{ item.accent_color }};padding-left:12px">
+        <div style="font-size:12px;color:#64748b;margin-bottom:2px">
+            <a href="/warehouse" style="color:#2563eb;text-decoration:none">Magazijn</a>
+            {% if item.clean_loc %} / <a href="/warehouse/locatie/{{ item.clean_loc|urlencode }}" style="color:#2563eb;text-decoration:none">📍 {{ item.clean_loc }}</a>{% endif %}
+            / <code>{{ item.qr_code }}</code>
+        </div>
+        <h1 style="margin:0;font-size:22px">{{ item.naam }}</h1>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:6px">
+            <span style="display:inline-block;padding:3px 10px;border-radius:12px;font-size:12px;font-weight:600;color:{{ item.accent_color }};background:{{ item.accent_bg }}">{{ item.type_label }}</span>
+            {% if item.categorie %}<span style="font-size:12px;background:#f1f5f9;color:#334155;padding:3px 9px;border-radius:10px">{{ item.categorie }}</span>{% endif %}
+            {% if item.group %}<span style="font-size:12px;color:#475569">🏭 {{ item.group.name }}</span>{% elif item.contractor %}<span style="font-size:12px;color:#c2410c">📦 {{ item.contractor.company_name }}</span>{% endif %}
+        </div>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+        {% if can_edit %}
+        <a href="/warehouse/{{ item.id }}/edit" class="btn btn-sm btn-primary" style="text-decoration:none">✏️ Bewerken</a>
+        <a href="/warehouse/{{ item.id }}/transfer" class="btn btn-sm" style="background:#8e44ad;color:#fff;text-decoration:none">📦 Overboeken</a>
+        {% endif %}
+        <a href="/warehouse/labels?ids={{ item.id }}&format=compact" target="_blank" class="btn btn-sm" style="background:#7c3aed;color:#fff;text-decoration:none">🏷️ Label afdrukken</a>
+        <a href="/warehouse" class="btn btn-sm" style="background:#e2e8f0;color:#1e293b;text-decoration:none">← Magazijn</a>
+    </div>
+</div>
+
+<div style="display:grid;grid-template-columns:2fr 1fr;gap:16px;align-items:start">
+    <!-- Linkerkolom: gegevens, snelle mutatie, geschiedenis -->
+    <div>
+        <div class="card" style="margin-bottom:16px;padding:16px">
+            <h2 style="margin:0 0 12px;font-size:16px">Gegevens & specificaties</h2>
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px">
+                <div style="background:#f8fafc;padding:10px 12px;border-radius:8px">
+                    <div style="font-size:11px;color:#64748b;text-transform:uppercase">Locatie / Bak</div>
+                    <div style="font-size:15px;font-weight:700;margin-top:2px">
+                        {% if item.clean_loc %}
+                        <a href="/warehouse/locatie/{{ item.clean_loc|urlencode }}" style="color:#2563eb;text-decoration:none">📍 {{ item.clean_loc }}</a>
+                        {% else %}
+                        <span style="color:#94a3b8">Niet ingesteld</span>
+                        {% endif %}
+                    </div>
+                </div>
+                <div style="background:#f8fafc;padding:10px 12px;border-radius:8px">
+                    <div style="font-size:11px;color:#64748b;text-transform:uppercase">Model / Art.nr (SPN)</div>
+                    <div style="font-size:14px;font-weight:700;font-family:monospace;margin-top:2px">{{ item.clean_spn or '—' }}</div>
+                </div>
+                <div style="background:#f8fafc;padding:10px 12px;border-radius:8px">
+                    <div style="font-size:11px;color:#64748b;text-transform:uppercase">Serienummer (S/N)</div>
+                    <div style="font-size:14px;font-weight:700;font-family:monospace;margin-top:2px">{{ item.clean_sn or '—' }}</div>
+                </div>
+                <div style="background:#f8fafc;padding:10px 12px;border-radius:8px">
+                    <div style="font-size:11px;color:#64748b;text-transform:uppercase">Barcode / QR-code</div>
+                    <div style="font-size:14px;font-family:monospace;margin-top:2px">{{ item.clean_bc or item.qr_code }}</div>
+                </div>
+                <div style="background:{{ '#fef2f2' if item.low_stock else '#f0fdf4' }};padding:10px 12px;border-radius:8px">
+                    <div style="font-size:11px;color:#64748b;text-transform:uppercase">Voorraad</div>
+                    <div style="font-size:20px;font-weight:800;color:{{ '#dc2626' if item.low_stock else '#166534' }};margin-top:2px">
+                        <span id="detailQty">{{ "%g"|format(item.hoeveelheid) }}</span> {{ item.eenheid }}
+                    </div>
+                    <div style="font-size:11px;color:#64748b">
+                        Beschikbaar: {{ "%g"|format(available_qty) }}
+                        {% if reserved_qty %} · Gereserveerd: {{ "%g"|format(reserved_qty) }}{% endif %}
+                        {% if item.minimum %} · Min: {{ "%g"|format(item.minimum) }}{% endif %}
+                    </div>
+                </div>
+                {% if not is_mechanic %}
+                <div style="background:#f8fafc;padding:10px 12px;border-radius:8px">
+                    <div style="font-size:11px;color:#64748b;text-transform:uppercase">Prijs / Eenheid</div>
+                    <div style="font-size:15px;font-weight:700;margin-top:2px">€{{ "%.2f"|format(item.prijs or 0) }}</div>
+                </div>
+                {% endif %}
+            </div>
+
+            {% if item.description %}
+            <div style="margin-top:12px;padding-top:10px;border-top:1px solid #e2e8f0">
+                <div style="font-size:11px;color:#64748b;text-transform:uppercase;margin-bottom:4px">Omschrijving</div>
+                <div style="font-size:13px;color:#1e293b;white-space:pre-line">{{ item.description }}</div>
+            </div>
+            {% endif %}
+
+            {% if item.compatible_machines or item.consumable_subtype or item.volume %}
+            <div style="margin-top:12px;padding-top:10px;border-top:1px solid #e2e8f0;font-size:12px;color:#475569;display:flex;gap:16px;flex-wrap:wrap">
+                {% if item.consumable_subtype %}<div><strong>Subtype:</strong> {{ item.consumable_subtype }}</div>{% endif %}
+                {% if item.volume %}<div><strong>Volume / maat:</strong> {{ item.volume }}</div>{% endif %}
+                {% if item.compatible_machines %}<div><strong>Compatibele machines:</strong> {{ item.compatible_machines }}</div>{% endif %}
+                {% if item.replacement_interval %}<div><strong>Vervangingsinterval:</strong> {{ item.replacement_interval }}</div>{% endif %}
+            </div>
+            {% endif %}
+        </div>
+
+        <!-- Snelle voorraadmutatie -->
+        {% if can_edit %}
+        <div class="card" style="margin-bottom:16px;border-left:4px solid #2563eb;padding:14px 16px">
+            <h2 style="margin:0 0 10px;font-size:15px">⚡ Snelle voorraadmutatie (Inkomend / Uitgaand)</h2>
+            <form id="quickMoveForm" onsubmit="submitDetailMove(event)" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+                <select id="dmType" style="padding:8px 10px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px">
+                    <option value="uitgaand">📤 Uitgaand (verbruik)</option>
+                    <option value="inkomend">📥 Inkomend (ontvangst)</option>
+                </select>
+                <input type="number" id="dmQty" value="1" step="0.1" min="0.1" required
+                       style="width:90px;padding:8px 10px;border:1px solid #cbd5e1;border-radius:8px;font-size:14px;font-weight:700">
+                <span style="font-size:13px;color:#64748b">{{ item.eenheid }}</span>
+                <input type="text" id="dmNote" placeholder="Opmerking (bijv. machine of order)…"
+                       style="flex:1;min-width:180px;padding:8px 10px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px">
+                <button type="submit" class="btn btn-sm btn-primary">Opslaan</button>
+            </form>
+            <div id="dmMsg" style="display:none;margin-top:8px;font-size:13px"></div>
+        </div>
+        {% endif %}
+
+        <!-- Recente mutaties -->
+        <div class="card" style="padding:0;overflow:hidden">
+            <div style="padding:12px 16px;border-bottom:1px solid #e2e8f0;display:flex;justify-content:space-between;align-items:center">
+                <h2 style="margin:0;font-size:15px">📋 Recente mutaties</h2>
+                <a href="/warehouse/movements?item={{ item.id }}" style="font-size:12px;color:#2563eb;text-decoration:none">Alle mutaties →</a>
+            </div>
+            {% if movements %}
+            <div class="table-wrap">
+                <table>
+                    <tr><th>Datum</th><th>Type</th><th>Aantal</th><th>Door</th><th>Opmerking</th></tr>
+                    {% for m in movements %}
+                    <tr>
+                        <td style="font-size:12px;white-space:nowrap">{{ m.aangemaakt.strftime('%d-%m-%Y %H:%M') if m.aangemaakt else '—' }}</td>
+                        <td>
+                            {% if m.type == 'inkomend' %}
+                            <span style="color:#16a34a;font-weight:600">📥 Inkomend</span>
+                            {% else %}
+                            <span style="color:#dc2626;font-weight:600">📤 Uitgaand</span>
+                            {% endif %}
+                        </td>
+                        <td style="font-weight:700">{{ '+' if m.type == 'inkomend' else '-' }}{{ "%g"|format(m.hoeveelheid) }} {{ item.eenheid }}</td>
+                        <td style="font-size:12px">{{ m.user.display_name if m.user else '—' }}</td>
+                        <td style="font-size:12px;color:#475569">{{ m.opmerking or '—' }}</td>
+                    </tr>
+                    {% endfor %}
+                </table>
+            </div>
+            {% else %}
+            <div style="padding:20px;text-align:center;color:#94a3b8;font-size:13px">Nog geen voorraadmutaties geregistreerd.</div>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- Rechterkolom: QR-etiket + andere artikelen in dezelfde bak -->
+    <div>
+        <!-- QR code kaart -->
+        <div class="card" style="margin-bottom:16px;text-align:center;padding:16px">
+            <h2 style="margin:0 0 10px;font-size:15px">📱 QR & etiket</h2>
+            <img src="data:image/png;base64,{{ qr_b64 }}" alt="{{ item.qr_code }}"
+                 style="width:150px;height:150px;border:1px solid #e2e8f0;border-radius:8px;padding:6px;background:#fff">
+            <div style="font-family:monospace;font-weight:700;font-size:15px;margin-top:8px">{{ item.qr_code }}</div>
+            <div style="font-size:12px;color:#64748b;margin-bottom:12px">{{ item.naam }}</div>
+            <div style="display:flex;gap:6px;justify-content:center;flex-wrap:wrap">
+                <a href="/warehouse/labels?ids={{ item.id }}&format=compact" target="_blank" class="btn btn-sm" style="background:#7c3aed;color:#fff;text-decoration:none">🏷️ Compact (65×38 mm)</a>
+                <a href="/warehouse/labels?ids={{ item.id }}&format=standaard" target="_blank" class="btn btn-sm" style="background:#2c3e50;color:#fff;text-decoration:none">🏷️ Standaard (80×50 mm)</a>
+                <a href="/warehouse/labels?ids={{ item.id }}&format=klein" target="_blank" class="btn btn-sm" style="background:#0f766e;color:#fff;text-decoration:none">🏷️ Klein (50×30 mm)</a>
+                <a href="/api/warehouse/qr/{{ item.id }}" target="_blank" class="btn btn-sm" style="background:#e2e8f0;color:#1e293b;text-decoration:none">⬇ QR PNG</a>
+                <a href="/api/warehouse/barcode/{{ item.id }}" target="_blank" class="btn btn-sm" style="background:#e2e8f0;color:#1e293b;text-decoration:none">||| Barcode</a>
+            </div>
+        </div>
+
+        <!-- Andere artikelen in dezelfde bak -->
+        <div class="card" style="padding:14px 16px">
+            <h2 style="margin:0 0 8px;font-size:15px">📍 In dezelfde bak</h2>
+            {% if item.clean_loc %}
+                {% if same_location_items %}
+                <div style="font-size:12px;color:#64748b;margin-bottom:10px">
+                    Nog <strong>{{ same_location_items|length }}</strong> andere {{ 'artikel' if same_location_items|length == 1 else 'artikelen' }} in <strong>{{ item.clean_loc }}</strong>:
+                </div>
+                <div style="display:flex;flex-direction:column;gap:8px">
+                    {% for s in same_location_items %}
+                    <a href="/warehouse/{{ s.id }}" style="display:block;text-decoration:none;color:#1e293b;padding:8px 10px;border-radius:8px;background:#f8fafc;border-left:3px solid {{ s.accent_color }}">
+                        <div style="font-weight:700;font-size:13px">{{ s.naam }}</div>
+                        <div style="font-size:11px;color:#64748b;margin-top:2px">
+                            {{ s.type_label }}
+                            {% if s.clean_spn %} · <span style="font-family:monospace">Art: {{ s.clean_spn }}</span>{% endif %}
+                            {% if s.clean_sn %} · <span style="font-family:monospace">S/N: {{ s.clean_sn }}</span>{% endif %}
+                        </div>
+                        <div style="font-size:12px;font-weight:700;margin-top:3px;color:{{ '#dc2626' if s.low_stock else '#334155' }}">
+                            Voorraad: {{ "%g"|format(s.hoeveelheid) }} {{ s.eenheid }}
+                        </div>
+                    </a>
+                    {% endfor %}
+                </div>
+                {% else %}
+                <div style="font-size:12px;color:#64748b">Dit is het enige artikel in <strong>{{ item.clean_loc }}</strong>.</div>
+                {% endif %}
+                <div style="margin-top:10px;display:flex;gap:6px;flex-wrap:wrap">
+                    <a href="/warehouse/locatie/{{ item.clean_loc|urlencode }}" class="btn btn-sm btn-primary" style="text-decoration:none;font-size:12px">📋 Hele bak ({{ same_location_items|length + 1 }})</a>
+                    <a href="/warehouse/labels?locatie={{ item.clean_loc|urlencode }}&format=compact" target="_blank" class="btn btn-sm" style="background:#7c3aed;color:#fff;text-decoration:none;font-size:12px">🏷️ Alle labels in bak</a>
+                </div>
+            {% else %}
+            <div style="font-size:12px;color:#64748b">Geen locatie ingesteld.{% if can_edit %} <a href="/warehouse/{{ item.id }}/edit">Locatie instellen →</a>{% endif %}</div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+
+<script>
+function whFetchJson(url, opts) {
+    if (typeof window.csrfFetch === 'function') return window.csrfFetch(url, opts);
+    opts = opts || {};
+    opts.headers = opts.headers || {};
+    const m = document.querySelector('meta[name="csrf-token"]');
+    if (m && m.content) opts.headers['X-CSRFToken'] = m.content;
+    return fetch(url, opts);
+}
+function submitDetailMove(e) {
+    e.preventDefault();
+    const msg = document.getElementById('dmMsg');
+    const qty = parseFloat(document.getElementById('dmQty').value);
+    const type = document.getElementById('dmType').value;
+    const note = document.getElementById('dmNote').value.trim();
+    msg.style.display = 'block';
+    msg.style.color = '#475569';
+    msg.textContent = 'Opslaan…';
+    whFetchJson('/api/warehouse/move', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({item_id: {{ item.id }}, type: type, quantity: qty, note: note})
+    }).then(r => r.json()).then(d => {
+        if (d.ok) {
+            const qEl = document.getElementById('detailQty');
+            if (qEl) {
+                qEl.textContent = Number(d.quantity).toLocaleString('nl-BE');
+                qEl.style.color = d.low_stock ? '#dc2626' : '#166534';
+            }
+            msg.style.color = '#16a34a';
+            msg.textContent = '✓ Opgeslagen. Nieuwe voorraad: ' + Number(d.quantity).toLocaleString('nl-BE') + ' ' + d.unit;
+            document.getElementById('dmNote').value = '';
+            setTimeout(() => location.reload(), 900);
+        } else {
+            msg.style.color = '#dc2626';
+            msg.textContent = d.error || 'Fout bij opslaan';
+        }
+    }).catch(() => {
+        msg.style.color = '#dc2626';
+        msg.textContent = 'Verbindingsfout';
+    });
+}
+</script>
+{% endblock %}

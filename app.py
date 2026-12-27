@@ -118,7 +118,7 @@ _IS_PROD = (os.environ.get('FLASK_ENV') == 'production' and os.environ.get('FLAS
 app.config['TEMPLATES_AUTO_RELOAD'] = not _IS_PROD
 app.config['SEND_FILE_MAX_AGE_DEFAULT'] = 31536000  # 1 год кэш статики (версионируем через ?v=)
 app.config.from_object(Config)
-APP_VERSION_STR = getattr(__import__('config'), 'APP_VERSION', '2.20.14.01')
+APP_VERSION_STR = getattr(__import__('config'), 'APP_VERSION', '2.20.14.02')
 app.config['WTF_CSRF_TIME_LIMIT'] = 60 * 60 * 24 * 7  # 7 days (was: unlimited)
 app.config['WTF_CSRF_SSL_STRICT'] = False  # allow CSRF across HTTP/HTTPS (PythonAnywhere proxy)
 app.config['MAX_CONTENT_LENGTH'] = 64 * 1024 * 1024  # 64MB — акты с фото

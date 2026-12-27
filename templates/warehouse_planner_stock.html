@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% block title %}Magazijn planning (CM / Frigo) — CRM Werkplaats{% endblock %}
+{% block content %}
+<div class="page-header" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px">
+    <div>
+        <h1 style="margin:0;font-size:22px">🏭 Magazijn planning (CM / Inkomende frigo)</h1>
+        <div style="font-size:12px;color:#64748b;margin-top:3px">
+          Afgescheiden fabrieksmagazijn voor de planning — volledig los van <strong>Magazijn Techniek (MT)</strong>.
+        </div>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <a href="/warehouse" class="btn btn-sm" style="background:#2563eb;color:#fff;text-decoration:none">🔧 Naar Magazijn Techniek (MT)</a>
+        <a href="/warehouse/import" class="btn btn-sm" style="background:#16a34a;color:#fff;text-decoration:none">📥 Voorraad importeren (Excel)</a>
+        <a href="/planning" class="btn btn-sm" style="background:#e2e8f0;color:#1e293b;text-decoration:none">📊 Planning</a>
+    </div>
+</div>
+
+<div class="card" style="border-left:4px solid #d97706;background:#fffbeb;padding:12px 16px;margin-bottom:14px;font-size:13px;color:#92400e">
+    <strong>Let op — twee gescheiden magazijnen:</strong> deze voorraad (grondstoffen, kruiden, afgewerkte producten met eigen locatiecodes zoals <code>A-01</code> of <code>F-01</code>) staat los van jouw technische voorraad (<strong>Magazijn Techniek — MT</strong>).
+</div>
+
+<form method="GET" action="/warehouse/planner-voorraad" class="filters" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px">
+    <input type="text" name="q" value="{{ q_text }}" placeholder="🔍 Zoek product, code of locatie…"
+           style="padding:8px 12px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;min-width:220px">
+    <select name="group" onchange="this.form.submit()" style="padding:8px 10px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px">
+        <option value="">Alle fabrieksmagazijnen</option>
+        {% for g in groups %}
+        <option value="{{ g.id }}" {% if f_group == g.id %}selected{% endif %}>{{ g.name }}</option>
+        {% endfor %}
+    </select>
+    <button type="submit" class="btn btn-sm btn-primary">Zoeken</button>
+    {% if q_text or f_group %}<a href="/warehouse/planner-voorraad" class="btn btn-sm" style="background:#fee2e2;color:#991b1b;text-decoration:none">✕ Reset</a>{% endif %}
+    <span style="font-size:12px;color:#64748b;margin-left:auto">{{ items|length }} {{ 'artikel' if items|length == 1 else 'artikelen' }}</span>
+</form>
+
+{% if items %}
+<div class="card" style="padding:0;overflow:hidden">
+    <div class="table-wrap">
+        <table style="width:100%">
+            <tr>
+                <th>Artikel</th>
+                <th>Locatie (planning)</th>
+                <th>Categorie</th>
+                <th>Magazijn</th>
+                <th>Voorraad</th>
+                <th>Art.nr</th>
+            </tr>
+            {% for i in items %}
+            <tr style="border-left:4px solid #d97706">
+                <td>
+                    <strong style="font-size:14px">{{ i.naam }}</strong>
+                    <div style="font-size:11px;color:#64748b">{{ i.qr_code }}</div>
+                </td>
+                <td>
+                    {% if i.clean_loc %}
+                    <span style="display:inline-block;background:#78350f;color:#fff;padding:3px 9px;border-radius:6px;font-size:12px;font-weight:700">{{ i.clean_loc }}</span>
+                    {% else %}
+                    <span style="color:#94a3b8;font-size:12px">—</span>
+                    {% endif %}
+                </td>
+                <td>
+                    <span style="display:inline-block;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:600;color:{{ i.accent_color }};background:{{ i.accent_bg }}">{{ i.categorie or i.type_label }}</span>
+                </td>
+                <td>
+                    {% if i.group %}<strong style="color:#b45309">{{ i.group.name }}</strong>{% else %}—{% endif %}
+                </td>
+                <td style="font-weight:700">{{ "%g"|format(i.hoeveelheid) }} {{ i.eenheid }}</td>
+                <td style="font-family:monospace;font-size:12px;color:#475569">{{ i.clean_spn or '—' }}</td>
+            </tr>
+            {% endfor %}
+        </table>
+    </div>
+</div>
+{% else %}
+<div class="card" style="text-align:center;padding:40px;color:#64748b">
+    Geen artikelen gevonden in het planning-magazijn.
+</div>
+{% endif %}
+{% endblock %}
