@@ -459,7 +459,7 @@ function __T(k) { return (window.__BOOT && window.__BOOT.T && window.__BOOT.T[k]
         // Register Service Worker for PWA + Web Push (вибрация/звук на телефоне)
         if ('serviceWorker' in navigator) {
             window.addEventListener('load', () => {
-                navigator.serviceWorker.register('/sw.js?v=15', { scope: '/' }).then(function(reg){ try { reg.update(); } catch(e){} if (navigator.serviceWorker.controller) { navigator.serviceWorker.controller.postMessage({type:'SKIP_WAITING'}); } return reg; })
+                navigator.serviceWorker.register('/sw.js?v=16', { scope: '/' }).then(function(reg){ try { reg.update(); } catch(e){} if (navigator.serviceWorker.controller) { navigator.serviceWorker.controller.postMessage({type:'SKIP_WAITING'}); } return reg; })
                     .then(reg => {
                         console.log('SW registered:', reg.scope);
                         initWebPush(reg);
@@ -728,7 +728,7 @@ function __T(k) { return (window.__BOOT && window.__BOOT.T && window.__BOOT.T[k]
                 var primary = (window.__pushSubscribe ? window.__pushSubscribe() : Promise.reject(new Error('no-helper')));
                 return primary.catch(function (err) {
                     console.log('enablePush: primary subscribe failed, fallback', err && err.message || err);
-                    return navigator.serviceWorker.register('/sw.js?v=15', { scope: '/' }).then(function (reg) {
+                    return navigator.serviceWorker.register('/sw.js?v=16', { scope: '/' }).then(function (reg) {
                         return saveExisting(reg).catch(function () {
                             // вообще нет подписки — пробуем создать
                             return fetch('/api/push/vapid-public-key').then(function (r) { return r.json(); }).then(function (d) {

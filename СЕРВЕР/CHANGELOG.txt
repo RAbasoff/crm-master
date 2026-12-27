@@ -1,3 +1,6 @@
+2.20.15.01 | 2026-12-27
+Полная оптимизация планировщика Werkplanning (7 пунктов): личный дашборд планировщика на '/', упрощённое 5-пунктовое меню и сайдбар для роли planner; неразрушающие поля Machine.in_planning (50 производственных vs 16 служебных/offline без скрытия в /machines) и Machine.planning_hours_per_day; единый движок blueprints/planning_helpers.py (Пн–Пт с переключателем выходных, учёт Defect/OH/Offline/paused, группировка по 5 цехам Моескруна, цветные шкалы S1/S2 и быстрый ввод кликом по ячейке, поддержка dd-mm-jjjj в utils.safe_date); исправленные KPI и Forecast; умный импорт Excel (матрица-календарь EOY PLANNING LUKASZ + LISA Werkorder); пресеты линий и проверка единиц kg/st; обновлённое руководство планировщика (/planning/help) на NL/RU/PL и иллюстрированные PDF/DOCX; пересобраны EXE сервера 2.20.15.01.
+
 2.20.14.02 | 2026-12-27
 Исправлена ошибка 500 (TemplateNotFound) при открытии карточек товаров (/warehouse/<id>), локаций (/warehouse/locatie/<loc>, /warehouse/locations) и склада планировщика (/warehouse/planner-voorraad) на PythonAnywhere — в релиз добавлены все 4 шаблона склада (warehouse_item_detail.html, warehouse_location_detail.html, warehouse_locations.html, warehouse_planner_stock.html).
 

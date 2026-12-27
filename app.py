@@ -118,7 +118,7 @@ _IS_PROD = (os.environ.get('FLASK_ENV') == 'production' and os.environ.get('FLAS
 app.config['TEMPLATES_AUTO_RELOAD'] = not _IS_PROD
 app.config['SEND_FILE_MAX_AGE_DEFAULT'] = 31536000  # 1 год кэш статики (версионируем через ?v=)
 app.config.from_object(Config)
-APP_VERSION_STR = getattr(__import__('config'), 'APP_VERSION', '2.20.14.02')
+APP_VERSION_STR = getattr(__import__('config'), 'APP_VERSION', '2.20.15.01')
 app.config['WTF_CSRF_TIME_LIMIT'] = 60 * 60 * 24 * 7  # 7 days (was: unlimited)
 app.config['WTF_CSRF_SSL_STRICT'] = False  # allow CSRF across HTTP/HTTPS (PythonAnywhere proxy)
 app.config['MAX_CONTENT_LENGTH'] = 64 * 1024 * 1024  # 64MB — акты с фото
@@ -625,8 +625,9 @@ with app.app_context():
         run_migrations()
         run_data_migrations()
         try:
-            from schema import ensure_floor_users, ensure_plan_windows, ensure_head_of_ts, ensure_perf, ensure_mechanic_schedules, ensure_fault_reasons
+            from schema import ensure_floor_users, ensure_plan_windows, ensure_head_of_ts, ensure_perf, ensure_mechanic_schedules, ensure_fault_reasons, ensure_planning_machine_columns
             ensure_perf()
+            ensure_planning_machine_columns()
             ensure_fault_reasons()
             ensure_floor_users()
             try:
@@ -665,10 +666,11 @@ with app.app_context():
         except Exception:
             db.session.rollback()
     else:
-        # Бесшумно убеждаемся в наличии индексов, справочника причин и оптимальном journal_mode
+        # Бесшумно убеждаемся в наличии индексов, справочника причин, колонок планирования и оптимальном journal_mode
         try:
-            from schema import ensure_perf, ensure_fault_reasons
+            from schema import ensure_perf, ensure_fault_reasons, ensure_planning_machine_columns
             ensure_perf()
+            ensure_planning_machine_columns()
             ensure_fault_reasons()
         except Exception:
             pass
@@ -2384,10 +2386,20 @@ def index():
         except Exception:
             daily_briefing = None
 
+    planner_dash = None
+    if current_user.has_role('planner'):
+        try:
+            from blueprints.planning_helpers import build_planner_dashboard
+            planner_dash = build_planner_dashboard()
+        except Exception as _pe:
+            print('planner_dash skip:', _pe)
+            planner_dash = None
+
     return render_template('index.html', stats=stats, recent_orders=recent, low_stock=laag, recent_faults=recent_faults, users=users, now=now_local(), dashboard_stats=dashboard_stats,
                            gas_quality=gas_quality, show_gas_quality=show_gas_quality,
                            my_twos=my_twos, my_overdue_to=my_overdue_to,
-                           today_time_entry=today_entry, daily_briefing=daily_briefing)
+                           today_time_entry=today_entry, daily_briefing=daily_briefing,
+                           planner_dash=planner_dash)
 
 # ============================================================
 # ROUTES — OPDRACHTEN (existing)

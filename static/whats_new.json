@@ -1,4 +1,27 @@
 {
+  "2.20.15.01": {
+    "nl": [
+      "Werkplanning vernieuwd: nieuw persoonlijk planner-dashboard op de startpagina, vereenvoudigd overzichtelijk menu (5 tabs) en volledig Nederlandstalige werkweergave",
+      "Eerlijke machinebelasting: productielijnen gegroepeerd per afdeling (5 werkplaatsafdelingen), Werkdagen ma–vr (met optie Weekends meetellen), juiste berekening bij defect/onderhoud en snelle taak toevoegen direct via '+' op een cel",
+      "Verbeterde KPI en prognose (Forecast): totale capaciteit van alle planningsmachines, bezetting per machine en vrije capaciteit enkel op werkdagen",
+      "Slimme Excel-import (Lukasz matrix-kalender én LISA Werkorder-export) + snelkeuze productielijnen en automatische urenberekening met controle op kg/st",
+      "Vernieuwde geïllustreerde Planner-gids beschikbaar in de app (/planning/help) in Nederlands, Pools en Russisch"
+    ],
+    "ru": [
+      "Планировщик (Werkplanning) полностью переработан: новый личный дашборд на главной, понятное меню из 5 вкладок и полностью голландский интерфейс",
+      "Честный расчёт загрузки станков: группировка по 5 цехам Моескруна, рабочие дни Пн–Пт (с переключателем учёта выходных), корректный учёт поломок/ТО и быстрое добавление задания кликом по '+' в ячейке",
+      "Исправлены KPI и Forecast: суммарная реальная мощность всех планируемых станков, таблица загрузки по каждому станку и свободные окна только в рабочие дни",
+      "Умный импорт Excel (матрица-календарь EOY PLANNING LUKASZ и выгрузка LISA по Werkorder) + пресеты линий и проверка единиц kg/st при расчёте часов",
+      "Обновлено иллюстрированное руководство планировщика прямо в программе (/planning/help) на нидерландском, польском и русском языках"
+    ],
+    "en": [
+      "Werkplanning redesigned: dedicated planner home dashboard, simplified 5-tab navigation, and full Dutch shop-floor workflow",
+      "Accurate machine load engine: grouped across 5 workshop departments, Mon–Fri working days (optional weekends), honest fault/TO/offline handling, and quick-add by clicking '+' in any cell",
+      "Fixed KPI and Forecast views: combined capacity across all planning machines, per-machine utilization, and free windows strictly on working days",
+      "Smart Excel import (Lukasz horizontal matrix calendar and LISA Werkorder export) plus 1-click line presets and kg/st unit-checked auto-hours",
+      "Updated illustrated Planner guide built into the app (/planning/help) in Dutch, Polish, and Russian"
+    ]
+  },
   "2.20.14.02": {
     "nl": [
       "Opgelost: fout (500) bij het openen van magazijnartikelen, locaties en planning-magazijn is verholpen — alle artikelkaarten en locatiepagina's openen nu direct"

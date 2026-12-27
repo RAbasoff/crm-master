@@ -69,9 +69,9 @@ FIELD_SYNONYMS = {
         'type', 'producttype', 'productsoort', 'assortiment', 'range',
     ],
     'qty': [
-        'aantal', 'aantalstuks', 'hoeveelheid', 'quantity', 'qty', 'kg', 'kilo',
+        'aantal', 'aantalstuks', 'aantp', 'aantalgepland', 'hoeveelheid', 'quantity', 'qty', 'kg', 'kilo',
         'kilogram', 'gewicht', 'gew', 'netto', 'nettogewicht', 'bruto',
-        'brutogewicht', 'weight', 'volume', 'liter', 'lt', 'stuks', 'st',
+        'brutogewicht', 'weight', 'volume', 'liter', 'lt', 'stuks',
     ],
     'unit': [
         'eenheid', 'eenh', 'eh', 'unit', 'maat', 'meetcode', 'uom', 'basiseenheid',
@@ -81,6 +81,7 @@ FIELD_SYNONYMS = {
         'deliverydate', 'delivery', 'aflevering', 'verzenddatum', 'verzending',
         'shipmentdate', 'shipdate', 'datum', 'datumlevering', 'planneddate',
         'plandatum', 'gewensteleverdatum', 'gevraagdeleverdatum',
+        'einddat', 'einddatum', 'startdat', 'startdatum', 'uvd', 'productiedatum', 'prod_date',
     ],
     'lot': [
         'lot', 'lotnummer', 'batch', 'batchnummer', 'partij', 'partijnummer',
@@ -186,6 +187,8 @@ def guess_mapping(headers):
         for idx, nh in enumerate(normed):
             if idx in used or not nh:
                 continue
+            if nh in ('st', 'status', 'st.') and field == 'qty':
+                continue
             if nh in syns:
                 best = idx
                 break
@@ -201,6 +204,8 @@ def guess_mapping(headers):
         for syn in sorted_syns:
             for idx, nh in enumerate(normed):
                 if idx in used or not nh:
+                    continue
+                if nh.startswith('type') or nh.startswith('somlijst') or nh in ('st', 'status'):
                     continue
                 if nh.startswith(syn) or nh.endswith(syn):
                     best = idx
@@ -287,6 +292,132 @@ def parse_unit(v, qty=None):
 
 # ───────────────────────────── сборка заказов ─────────────────────────────
 
+def _parse_date_header(val):
+    """Parse a column header as a calendar date (handles '2026-12-01 00:00:00', '01-12', 'ma 01-12-2026', '1/12')."""
+    if val is None or val == '':
+        return None
+    if isinstance(val, datetime):
+        return val.date()
+    if isinstance(val, date):
+        return val
+    s = _norm_text(val)
+    if not s or 'weekend' in s.lower() or 'totaal' in s.lower() or 'total' in s.lower():
+        return None
+    # Must actually look like a date header (not named columns like 'Artikel', 'Einddat.', 'UVD')
+    if not (re.search(r'\d{1,4}[-/.]\d{1,2}([-/.]\d{2,4})?', s) or re.match(r'^(ma|di|wo|do|vr|za|zo)\s+\d', s.lower())):
+        return None
+    d = parse_date(val)
+    if d and 2000 <= d.year <= 2100:
+        return d
+    # Strip weekday prefix like 'ma 01-12' or 'maandag 01/12'
+    m = re.search(r'\b(\d{1,2})[-/.](\d{1,2})(?:[-/.](\d{2,4}))?\b', s)
+    if m:
+        from datetime import date as _date
+        day_v = int(m.group(1))
+        mon_v = int(m.group(2))
+        yr_v = int(m.group(3)) if m.group(3) else _date.today().year
+        if yr_v < 100:
+            yr_v += 2000
+        try:
+            return _date(yr_v, mon_v, day_v)
+        except ValueError:
+            try:
+                return _date(yr_v, day_v, mon_v)
+            except ValueError:
+                return None
+    return None
+
+
+def detect_matrix_calendar(headers, rows):
+    """Detect calendar/matrix Excel layout (like EOY PLANNING LUKASZ.xlsx):
+    columns are dates, rows are products with quantities per day.
+
+    Handles both 1-row headers and 2-row headers (title row + date header row).
+    Returns dict {is_matrix, date_cols, header_row_idx, entries, dates_count, articles_count}
+    or None if this is not a calendar matrix.
+    """
+    # Classic flat-table headers (LISA / customer orders) are NEVER a calendar matrix
+    hdr_norms = {norm_header(h) for h in (headers or []) if h}
+    flat_markers = {'werkorder', 'ordernummer', 'ordernr', 'aantal', 'aantp', 'magazijn', 'artikelcode', 'omschrijving', 'einddat', 'uvd'}
+    if len(hdr_norms & flat_markers) >= 2:
+        return None
+
+    all_rows = [headers] + list(rows)
+    best = None
+    for h_idx in range(min(3, len(all_rows))):
+        hdr = all_rows[h_idx]
+        date_cols = []
+        for c_idx, cell in enumerate(hdr):
+            d = _parse_date_header(cell)
+            if d is not None:
+                date_cols.append((c_idx, d))
+        if len(date_cols) >= 2:
+            if best is None or len(date_cols) > len(best['date_cols']):
+                best = {'h_idx': h_idx, 'date_cols': date_cols, 'hdr': hdr}
+    if not best:
+        return None
+
+    hdr = best['hdr']
+    date_col_set = {c for c, _ in best['date_cols']}
+    non_date_cols = [i for i in range(len(hdr)) if i not in date_col_set]
+
+    # Identify code_col and name_col among non-date columns
+    code_col = None
+    name_col = None
+    for i in non_date_cols:
+        nh = norm_header(hdr[i])
+        if nh in ('art', 'artikel', 'artikelcode', 'artikelnr', 'code', 'sku') and code_col is None:
+            code_col = i
+        elif nh in ('naam', 'name', 'omschrijving', 'product', 'artikelnaam', 'beschrijving', 'description') and name_col is None:
+            name_col = i
+    if name_col is None and non_date_cols:
+        # Usually col 0 = art, col 1 = naam
+        if len(non_date_cols) >= 2 and code_col is None:
+            code_col, name_col = non_date_cols[0], non_date_cols[1]
+        else:
+            rem = [i for i in non_date_cols if i != code_col]
+            name_col = rem[0] if rem else None
+
+    entries = []
+    articles_seen = set()
+    for r_idx, row in enumerate(rows, start=2):
+        if best['h_idx'] > 0 and r_idx - 1 <= best['h_idx']:
+            continue
+        if not any(_norm_text(c) for c in row):
+            continue
+        acode = _norm_text(row[code_col]) if (code_col is not None and code_col < len(row)) else ''
+        aname = _norm_text(row[name_col]) if (name_col is not None and name_col < len(row)) else ''
+        if not aname:
+            aname = acode
+        if not aname:
+            continue
+        # Skip summary/total rows
+        if aname.lower() in ('totaal', 'total', 'totaal generaal', 'eindtotaal'):
+            continue
+        for c_idx, d_val in best['date_cols']:
+            if c_idx >= len(row):
+                continue
+            q = parse_qty(row[c_idx])
+            if q is not None and q > 0:
+                entries.append({
+                    'prod_date': d_val,
+                    'article_code': acode[:50] or None,
+                    'article_name': aname[:300],
+                    'qty': q,
+                    'row_no': r_idx,
+                })
+                articles_seen.add((acode.lower(), aname.lower()))
+
+    return {
+        'is_matrix': True,
+        'date_cols': best['date_cols'],
+        'date_count': len({e['prod_date'] for e in entries}) or len(best['date_cols']),
+        'article_count': len(articles_seen),
+        'entry_count': len(entries),
+        'entries': entries,
+    }
+
+
 def build_orders(headers, rows, mapping):
     """Собрать из строк файла список заказов с позициями.
 
@@ -305,19 +436,24 @@ def build_orders(headers, rows, mapping):
     by_ref = {}
     warnings = []
     errors = []
+    used_wo_as_order = False
 
     for n, row in enumerate(rows, start=2):  # 1 = заголовок
         if not any(_norm_text(c) for c in row):
             continue
         ref = _norm_text(cell(row, 'order_no'))
+        wo = _norm_text(cell(row, 'work_order'))
         name = _norm_text(cell(row, 'article_name'))
         if not name:
             name = _norm_text(cell(row, 'article_code'))
         if not name:
             errors.append(('Row {row}: no product name — skipped', {'row': n}))
             continue
+        if not ref and wo:
+            ref = 'WO-' + wo
+            used_wo_as_order = True
         if not ref:
-            errors.append(('Row {row}: no order number — skipped', {'row': n}))
+            errors.append(('Row {row}: no order number or work order — skipped', {'row': n}))
             continue
 
         qty = parse_qty(cell(row, 'qty'))
@@ -335,7 +471,7 @@ def build_orders(headers, rows, mapping):
             'qty': qty,
             'unit': unit or '',
             'ship_date': parse_date(cell(row, 'ship_date')),
-            'work_order': _norm_text(cell(row, 'work_order'))[:50] or None,
+            'work_order': wo[:50] or None,
             'lot': _norm_text(cell(row, 'lot'))[:50] or None,
             'row_no': n,
         }
@@ -344,7 +480,7 @@ def build_orders(headers, rows, mapping):
         if o is None:
             o = {
                 'lisa_ref': ref[:100],
-                'client': _norm_text(cell(row, 'client'))[:200] or '?',
+                'client': _norm_text(cell(row, 'client'))[:200] or ('Productie (LISA)' if used_wo_as_order else '?'),
                 'lines': [],
             }
             by_ref[ref] = o

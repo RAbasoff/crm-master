@@ -1,610 +1,153 @@
-# Podręcznik planisty. Moduł «Planning»
+# Instrukcja modułu planisty (Werkplanning) — ProMaster CRM
 
-**Dla kogo:** dla osoby, która przyjmuje zamówienia klientów, planuje zakup
+**Dla kogo:** dla planisty (Łukasz / Lukas), który planuje produkcję w zakładzie Moeskroen, obsługuje zamówienia klientów, importuje pliki Excel (EOY / LISA), kontroluje obciążenie maszyn i nadzoruje hale produkcyjną.
 
-> **Zaktualizowano dla wersji 2.20.1.05** — patrz sekcje 13–15 na końcu pliku (import z Excela, ekran hali, uprawnienia roli).
-mięsa, rozdziela je na przetwórstwo i pilnuje wysyłek.
-**Co jest w środku:** gdzie klikać, co gdzie wpisywać, co oznaczają liczby na
-ekranie, na co patrzeć w pierwszej kolejności i jakie błędy zdarzają się
-najczęściej.
-
-W programie wszystko jest po niderlandzku. W tym podręczniku przy każdym
-punkcie podano, jak dana rzecz nazywa się **na ekranie** — szukaj dokładnie
-tych słów.
+> **Aktualne wydanie — wersja 2.20.15.01 (2026-12-27):** całkowicie dostosowane do nowego pulpitu planisty, uproszczonego menu (5 zakładek), rzetelnego obliczania obciążenia maszyn według działów z szybkim dodawaniem zadania po kliknięciu w komórkę, szybkiego wyboru linii oraz inteligentnego importu plików Excel (kalendarz macierzysty + eksport LISA).
 
 ---
 
-## 1. Po co ten moduł
+## 1. Przegląd i najważniejsze usprawnienia
 
-Dawniej trzy rzeczy żyły osobno:
-- zakup mięsa (ile i kiedy przyjedzie),
-- rozdział na maszyny (co i na której maszynie robić),
-- wysyłka do klientów (co i kiedy wyjeżdża).
+Moduł **Werkplanning** łączy w jednym miejscu zamówienia klientów, plan produkcji na poszczególne dni, obciążenie maszyn, awarie i przeglądy (OH) oraz raportowanie z hali.
 
-Planista trzyma to w **jednym łańcuchu**:
-
-```
-Zamówienie klienta
-   └─ Pozycja (produkt, ilość, data wysyłki)
-        ├─ Zakup surowca
-        ├─ Przetwórstwo na maszynie      ← godziny MASZYNY
-        ├─ Ręczne porcjowanie (równolegle)← godziny LUDZI
-        ├─ Pakowanie na maszynie          ← godziny MASZYNY
-        ├─ Etykietowanie na maszynie      ← godziny MASZYNY
-        └─ Wysyłka
-```
-
-Korzyść: widać, która maszyna jest obciążona, jak mocno i jak długo. Serwis
-(OH) planuje się więc w wolne okna, a nie w samym środku rozruchu.
+**Najważniejsze zmiany w tej wersji:**
+1. **Osobisty ekran startowy na stronie głównej (`/`) dla planisty:** zaraz po zalogowaniu widać produkcję na dziś i jutro, obciążenie maszyn według działów, listę maszyn niedostępnych (awarie i OH) oraz dostawy planowane w ciągu najbliższych 7 dni.
+2. **Przejrzyste menu z 5 głównymi zakładkami:**
+   - **📅 Weekplanning** (`/planning`)
+   - **🔥 Machinebelasting** (`/planning/load`)
+   - **📋 Klantorders** (`/planning/orders`)
+   - **🏭 Werkvloer** (`/planning/floor`)
+   - **📊 Rapports** (`/planning/plan-vs-fact`)
+3. **Rzetelne obciążenie maszyn:** dni robocze poniedziałek–piątek (weekendy domyślnie `0u`, z opcją włączenia), uwzględnianie rzeczywistego statusu maszyny (`Defect`, `OH`, `Offline`), stare i wstrzymane (`paused`) zgłoszenia nie blokują już nieskończenie przyszłych tygodni, a całość jest pogrupowana według działów.
+4. **Szybkie planowanie jednym kliknięciem:** kliknięcie **`+`** w dowolnej komórce na mapie obciążenia otwiera formularz szybkiego dodania zadania na tę maszynę i dzień, a na stronie **Productie** dostępne są przyciski szybkiego wyboru linii.
+5. **Inteligentny import plików Excel:** automatycznie rozpoznaje zarówno **kalendarz macierzysty** (taki jak `EOY PLANNING LUKASZ.xlsx`), jak i **eksport produkcji z LISA zawierający `Werkorder`** (bez wymaganego osobnego numeru zamówienia).
 
 ---
 
-## 2. Gdzie to jest w programie
+## 2. Ekran startowy (Dashboard `/`) i menu
 
-W menu po lewej:
+Po zalogowaniu otwiera się osobisty pulpit planisty (**`/`**). Na górze znajdują się 4 karty ze wskaźnikami:
+- **PRODUCTIE VANDAAG** — liczba zadań zakończonych i w toku na dziś oraz ostrzeżenie o zaległych zadaniach.
+- **GEPLAND MORGEN** — produkcja zaplanowana na jutro.
+- **MACHINES VANDAAG** — ile maszyn produkcyjnych jest wolnych, zajętych lub niedostępnych.
+- **OPEN KLANTORDERS** — otwarte zamówienia klientów i dostawy w ciągu najbliższych 7 dni.
 
-| Pozycja menu | Co to jest | Adres w przeglądarce |
-|---|---|---|
-| **📋 Customer orders** | Zamówienia klientów — GŁÓWNY EKRAN | `/planning/orders` |
-| **📊 Planning** | Kalendarz tygodniowy | `/planning` |
-| 🛒 Purchases | Zakup surowca (lista ogólna) | `/planning/purchases` |
-| ⚙️ Production | Produkcja (ogólna lista wszystkich etapów) | `/planning/production` |
-| 🚚 Shipments | Wysyłki (lista ogólna) | `/planning/shipments` |
-| 📊 Machine load | **Obciążenie maszyn** | `/planning/load` |
-| 📈 Forecast | Obciążenie 1–12 tygodni naprzód | `/planning/load/forecast` |
-| 📉 KPI | Wskaźniki miesięczne | `/planning/kpi` |
-
-**Biurko planisty** to `/planning/orders` (zamówienia) i `/planning/load`
-(obciążenie maszyn). Reszta to listy pomocnicze.
+Poniżej:
+- **Przyciski szybkiego dostępu:** Weekplanning, Machinebelasting, Nieuwe productie, Klantorders, Excel importeren, Werkvloer.
+- **Productie vandaag & morgen:** lista zadań na dziś i jutro z bezpośrednimi przyciskami **▶ Start** i **✅ Gereed**.
+- **Snel plannen per lijn / machine:** szybkie skróty do najważniejszych linii (CAVECO 1–5, ProSeal, Oktopus 3–4, Vulbus 1–2, Seydelman).
+- **Machinebezetting vandaag** według działów oraz blok **Niet beschikbaar vandaag** (wyłącznie aktywne awarie i przeglądy OH).
+- **Verwachte leveringen (komende 7 dagen)** — planowane dostawy na najbliższy tydzień.
 
 ---
 
-## 3. Co trzeba ustawić RAZ (poproś administratora)
+## 3. Ustawienia jednorazowe (wykonywane przez administratora / szefa UR)
 
-Zanim zaczniesz planować, administrator wypełnia dwie tabele słownikowe.
+Aby godziny liczyły się automatycznie, a na listach nie było zbędnego sprzętu, administrator raz ustawia 3 parametry na karcie maszyny (**Machines** → **Edit**):
 
-### 3.1. Rodzaje opakowań (Packaging types)
-
-Gdzie: w karcie zamówienia, blok «📦 Packaging types».
-
-Po co: ręczne porcjowanie idzie w **kilka rodzajów opakowań**. Jedna partia
-kiełbasy 500 kg może się rozłożyć tak: 300 kg w plastiku + 200 kg w
-aluminium. Każdy rodzaj idzie potem własną linią pakowania i etykietowania.
-
-Domyślnie są dwa rodzaje:
-
-| Kod | Nazwa |
-|---|---|
-| `plastic` | Plastic (plastik) |
-| `aluminium` | Aluminium |
-
-Gdy pojawi się nowy rodzaj (próżnia, folia, tacka) — poproś administratora,
-żeby dodał go do słownika.
-
-### 3.2. Wydajność maszyny (Planning rate, kg/h)
-
-Gdzie: **Machines** → otworzyć maszynę → **«Edit»** → pole
-**«Planning rate (kg/h)»**.
-
-Po co: żeby **godziny liczyły się same**.
-
-```
-godziny etapu = ilość / wydajność maszyny
-```
-
-Na przykład: VEMAG HP30E robi 120 kg/h. Zamówienie 500 kg → 500 / 120 =
-**4,2 h**.
-
-Jeśli normy nie ma — godziny trzeba wpisać ręcznie (pole «Hours»).
-**Uzupełnij normy wszystkich maszyn — to usuwa główne źródło błędów.**
+1. **Meenemen in planning (ptaszek na karcie maszyny):**
+   - W planowaniu domyślnie uczestniczy **50 maszyn i linii produkcyjnych**.
+   - 16 urządzeń pomocniczych, testowych lub wycofanych z eksploatacji (`Test Machine`, `Lift Gunter`, `Draaitafel`, `Metaaldetector`, `Snelport`, `Vriestoennel`, `STEEN` oraz stare piece `offline`) jest wyłączonych w module planowania, ale pozostaje widocznych w rejestrze maszyn.
+2. **Dagcapaciteit (planning) — dzienna wydajność zmiany:**
+   - Domyślnie maszyna korzysta z wybranej na mapie liczby godzin (`8u`, `10u`, `12u`, `14u` lub `16u` = 2 zmiany).
+   - Jeśli dana linia ma własny wymiar czasu (np. 8 lub 12 godzin dziennie), administrator wpisuje go w polu **Dagcapaciteit (planning)**.
+3. **Planning rate (`Plan snelheid` — norma wydajności):**
+   - Dla obróbki i przygotowania wpisuje się normę w **kg/uur** (`Seydelman` 6000 kg/u, `Ghunter Trommel` 150 kg/u, `Rhule menger` 160 kg/u, `TREIF Argon` 3500 kg/u, `Vulbus 2` 8700 kg/u).
+   - Dla pakowania i etykietowania — w **st/uur** (`CAVECO 1` 600 st/u, `CAVECO 2–5` 1020 st/u, `ProSeal` 1200 st/u, `Oktopus MAX` 3900 st/u).
+   - System automatycznie sprawdza zgodność jednostek (`kg` lub `st`) podczas obliczania godzin.
 
 ---
 
-## 4. Pełny cykl pracy: od zamówienia do wysyłki
+## 4. Mapa obciążenia maszyn (`Machinebelasting` — `/planning/load`)
 
-### Krok 1. Utworzyć zamówienie klienta
+Na ekranie **🔥 Machinebelasting** cały tydzień widoczny jest w przekroju 5 działów zakładu Moeskroen:
+- 🥩 **Werkvoorbereiding** (przygotowanie / mięsień / kutier / tumbler)
+- 🔥 **Warme bereiding** (piece Rational / Cretel / Henkelman)
+- ❄️ **Koude bereiding** (CAVECO 1–3)
+- 📦 **Warm inpak & verpakking** (CAVECO 4–5, ProSeal, Ishida, TREIF Argon)
+- 🏷️ **Logistiek & etikettering** (Oktopus MAX 1–4, BAND ALL)
 
-1. Menu **📋 Customer orders** → na górze blok **«➕ New customer order»**.
-2. Wypełnić:
-   - **Client** (Klient) — pole obowiązkowe;
-   - **Contact** (Kontakt) — z kim rozmawiano;
-   - **Notes** (Uwagi) — co warto zapamiętać.
-3. Kliknąć **«Create»**.
+### Jak obliczane jest obciążenie
+- **Dni robocze:** domyślnie **poniedziałek–piątek**. Sobota i niedziela pokazują `—` (`0u`), chyba że zaznaczysz **Weekends meetellen**. Zaplanowanie pracy w weekend od razu pokazuje nadgodziny.
+- **Wydajność dzienna:** przełącznik u góry `8u / 10u / 12u / 14u / 16u`.
+- **Rzeczywista dostępność:**
+  - Jeśli maszyna ma status **Defect** lub **Onderhoud (OH)** (np. `Oktopus MAX [1]` — defect, `Oktopus MAX [2]` — onderhoud), jej dostępna wydajność wynosi `0u`.
+  - Aktywna otwarta awaria blokuje tylko dzień awarii i dzisiaj (do przewidywanego terminu naprawy, jeśli jest podany); **zgłoszenia wstrzymane (`paused`)** pokazują ostrzeżenie, ale nie blokują bez potrzeby wszystkich kolejnych tygodni.
+  - Zaplanowany przegląd **OH** (`Onderhoudskalender`) automatycznie odejmuje zaplanowane godziny (8 h dziennie lub 0 h przy kilku przeglądach jednego dnia).
+- **Podział na zmiany:** jeśli zadania mają przypisany Shift 1 lub Shift 2, w komórce od razu widać `S1: 4u` i `S2: 6u`.
 
-Numer zamówienia nadaje się **sam**: `KO-RRRRMMDD-NNNN`
-(np. `KO-20261128-0001`). Nie wpisujesz go ręcznie.
+### Filtry i tryby
+- **Department:** filtr jednego działu lub `Alle`.
+- **Alleen bezet / storingen:** ukrywa całkowicie wolne i sprawne maszyny.
+- **Alle machines:** opcjonalnie pokazuje wszystkie 66 maszyn.
+- **🔒 Strikte modus:** blokuje zapisanie zadania w dniu awarii/OH bez świadomego zaznaczenia *Forceren*.
 
-Trafiasz do karty zamówienia. Wszystko dalej dzieje się tam.
+### Szybkie planowanie przez kliknięcie w komórkę (przycisk `+`)
+1. Kliknij **`+`** w wybranej komórce maszyny i dnia — otworzy się okno **Snel inplannen op machine** z wpisaną maszyną i datą.
+2. Wpisz **Product** (np. `LIDL Roulade Kalkoen Kastanje 500g`).
+3. Wpisz **Aantal** i **Eenheid** (np. `12000` i `kg`).
+4. Pole **Uren** obliczy się automatycznie według normy maszyny (np. `12000 ÷ 6000 = 2u`). Jeśli jednostka nie pasuje do normy maszyny, pojawi się żółte ostrzeżenie.
+5. Opcjonalnie wybierz zmianę (`Shift 1 (08–16)` lub `Shift 2 (16–24)`) i kliknij **Opslaan**.
 
-### Krok 2. Dodać pozycje zamówienia
-
-Zamówienie = nagłówek + pozycje. Pozycji może być **dowolnie dużo** (1..N),
-a objętość każdej — **dowolna** (choćby 12 kg, choćby 500 kg).
-
-W karcie zamówienia → blok **«➕ New line»**:
-
-| Pole na ekranie | Co wpisujesz | Obowiązkowe? |
-|---|---|---|
-| **Code** | Kod towaru (jeśli jest) | nie |
-| **Product** | Nazwa produktu | **tak** |
-| **Kind** | Rodzaj (np. «doktorska», «myśliwska») | nie |
-| **Type** | Typ (np. «kiełbasa», «mielone») | nie |
-| **Qty** | Ilość | tak (lepiej wypełnić) |
-| **Unit** | Jednostka (domyślnie `kg`) | tak |
-| **Shipment date** | **Data wysyłki do klienta** | **tak** |
-| **Fulfilment** | `Produce` (zrobić) albo `From stock` (ze stanu) | tak |
-| **Work order** | Numer werkorder z LISA | nie |
-| **Lot** | Numer partii | nie |
-
-**Ważne o `Fulfilment`:**
-- **Produce** — pozycja jest produkowana. Powstają etapy (krok 4–5).
-- **From stock** — wydajemy **ze stanu**, nic nie produkujemy.
-  Etapy NIE powstają. Użyj tego, gdy produkt już leży w chłodni
-  (LaadKade).
-
-Kliknąć **«Add»**.
-
-### Krok 3. Podzielić pozycję na rodzaje opakowań
-
-Pod linią pozycji jest blok **«📦 Packaging types»**.
-
-Tu podajesz, ile **jakiego** opakowania:
-- 300 kg → Plastic
-- 200 kg → Aluminium
-
-Dla każdego: wybrać z listy, wpisać ilość, kliknąć **➕**.
-
-**Po co:** dalej każdy rodzaj ma własny proces pakowania i etykietowania.
-Jeśli pozycja idzie w jednym opakowaniu — dodaj jedną linię.
-
-### Krok 4. Zakup surowca
-
-Blok **«🛒 Raw material purchase»**.
-
-| Pole | Co wpisujesz |
-|---|---|
-| **Qty** / **Unit** | Ile mięsa kupić |
-| **Supplier** | Dostawca (z listy kontrahentów) |
-| **Date** (Planned date) | Kiedy surowiec przyjedzie |
-
-Kliknąć **➕**.
-
-**Na co patrzeć:** data dostawy musi być **wcześniej** niż data
-przetwórstwa. Nie da się zaplanować przetwórstwa na 01.12, jeśli mięso
-przyjedzie 03.12.
-
-### Krok 5. Etapy produkcji (najważniejsze)
-
-Blok **«⚙️ Production stages»**. Dla jednej pozycji tworzy się **kilka
-wierszy etapów** — po jednym na każdą operację.
-
-#### Cztery typy etapów
-
-| Na ekranie | Co to jest | Maszyna? | Godziny wliczają się w obciążenie? |
-|---|---|---|---|
-| **Verwerking** (process) | Przetwórstwo na maszynie (VEMAG, CAVECO, Ishida…) | **tak** | **tak** |
-| **Handmatig portioneren** (pack_manual) | Ręczne porcjowanie przy przenośniku | **nie** | **nie** |
-| **Verpakken** (pack) | Pakowanie na maszynie (CAVECO / ProSeal) | **tak** | **tak** |
-| **Etiketteren** (label) | Etykietowanie (Oktopus MAX 1–4) | **tak** | **tak** |
-
-#### Jak wypełniać
-
-| Pole | Na co uważać |
-|---|---|
-| **Stage** | Typ etapu (patrz tabela wyżej) |
-| **Packaging** | Rodzaj opakowania (obowiązkowy przy `pack_manual`, `pack`, `label`) |
-| **Machine** | Maszyna. **Przy `Handmatig portioneren` ukryte** — tam nie ma maszyny |
-| **Qty** | Ile kg przechodzi przez ten etap |
-| **Hours** | Godziny. **Liczą się automatycznie** = Qty / wydajność maszyny. Można poprawić ręcznie |
-| **People** | Tylko przy `Handmatig portioneren` — ilu ludzi przy przenośniku |
-| **Person-hours** | Tylko przy `Handmatig portioneren` | godzinoludzie |
-| **Date** | Data wykonania |
-| **Shift** | Zmiana: 1 albo 2 |
-
-Kliknąć **➕**.
-
-#### Główna zasada o ręcznym porcjowaniu
-
-> **Ręczne porcjowanie idzie RÓWNOLEGLE z przetwórstwem** — ludzie stoją przy
-> przenośniku w czasie produkcji tej samej kiełbasy. Jego godziny to więc
-> **te same godziny, co u maszyny**.
-
-Co z tego wynika:
-1. Przy etapie `Handmatig portioneren` **nie ma maszyny** i **nie ma godzin
-   maszyny**.
-2. Te godziny **NIE wliczają się w obciążenie maszyny** (inaczej byłoby
-   podwójne liczenie).
-3. Zamiast godzin maszyny prowadzimy **liczbę ludzi** i **godzinoludzie**.
-4. Data i zmiana są **te same**, co przy przetwórstwie.
-
-Na liście taki wiersz jest podświetlony na żółto z dopiskiem
-«parallel — not counted in machine load».
-
-#### Przykład: pozycja 500 kg kiełbasy, wysyłka 04.12
-
-| Etap | Opakowanie | Maszyna / ludzie | Data | Co wpisujesz |
-|---|---|---|---|---|
-| Verwerking | — | VEMAG HP30E | 01.12, zmiana 1 | Qty 500, Hours 4,2 (auto) |
-| Handmatig portioneren | Plastic | 3 osoby | 01.12, zmiana 1 | Qty 300, People 3, Person-hours 24 |
-| Handmatig portioneren | Aluminium | 2 osoby | 01.12, zmiana 1 | Qty 200, People 2, Person-hours 16 |
-| Verpakken | Plastic | CAVECO-2 | 02.12, zmiana 2 | Qty 300, Hours 3 (auto) |
-| Verpakken | Aluminium | ProSeal | 02.12, zmiana 2 | Qty 200, Hours 2 (auto) |
-| Etiketteren | Plastic | Oktopus MAX [1] | 03.12, zmiana 1 | Qty 300, Hours 1 |
-| Etiketteren | Aluminium | Oktopus MAX [2] | 03.12, zmiana 1 | Qty 200, Hours 1 |
-
-### Krok 6. Wysyłka
-
-Blok **«🚚 Shipment»**.
-
-| Pole | Co wpisujesz |
-|---|---|
-| **Qty** | Ile wyjeżdża (podstawia się z pozycji) |
-| **Packaging** | Rodzaj opakowania |
-| **Transport** | Transport / przewoźnik |
-| **Date** | Data wysyłki (podstawia się z pozycji) |
-
-Kliknąć **➕**.
-
-### Krok 7. Fakt i brak (gdy robota gotowa)
-
-Gdy etap jest wykonany, w ogólnej liście **⚙️ Production** (lub w karcie)
-zaznaczasz fakt:
-- ile **weszło** (input),
-- ile **wyszło** (output),
-- ile **braku** (defect) i **dlaczego** (defect reason),
-- ile **odpisano** (write-off) i **zwrócono** (return).
-
-W karcie zamówienia przy każdej pozycji widać:
-**Plan · Done · Defect · Write-off · Return · Yield %** (uzysk).
-
-**Yield % = wyjście / wejście × 100.** Jeśli uzysk spada — to powód, żeby
-sprawdzić maszynę (brak z konkretnej maszyny = powód, żeby ją oddać na
-serwis).
+### Przenoszenie metodą przeciągania (Drag & Drop)
+Każdy zaplanowany blok można przeciągnąć myszką na inny dzień lub inną maszynę.
 
 ---
 
-## 5. Obciążenie maszyn — jak to czytać
+## 5. Planowanie produkcji i szybki wybór linii (`Productie` — `/planning/production`)
 
-Menu **📊 Machine load** (`/planning/load`).
-
-To siatka: **wiersze = maszyny**, **kolumny = dni tygodnia**.
-
-### Co jest w komórce
-
-```
-50%                ← procent obciążenia
-Worst 500kg 4.2h   ← co jest zaplanowane
-Σ 4.2h             ← suma godzin danego dnia
-−8h                ← ile godzin niedostępnych (awaria/OH)
-```
-
-### Procent obciążenia
-
-```
-% = zajęte / (16 h − niedostępne)
-```
-
-- **16 h** — wydajność maszyny na dzień (2 zmiany × 8 godzin).
-- **Niedostępne (−8h)** — dzień, w którym maszyna stanęła: awaria (🔧),
-  OH (🔩), serwis innego wyposażenia (🛠). Taki dzień zabiera jedną zmianę.
-
-### Kolor komórki
-
-| Kolor | Znaczenie |
-|---|---|
-| pusto / szary | nic nie zaplanowane |
-| zielony | do 50 % |
-| żółty | 50–80 % |
-| pomarańczowy | 80–100 % |
-| czerwone tło | **konflikt** — jest plan I tego dnia awaria/OH |
-
-### Oznaczenia (ikony)
-
-| Ikona | Co oznacza |
-|---|---|
-| 🔧 | Awaria (zgłoszenie) |
-| 🔩 | OH / plan serwisu |
-| 🛠 | Serwis innego wyposażenia (MRO) |
-| 🔴 | Przeciążenie (>16 h jednego dnia) |
-| ⚠️ | Zdublowany numer werkorder |
-
-### Prognoza (Forecast)
-
-Menu **📈 Forecast** — mapa ciepła na 1–12 tygodni naprzód. W komórce jest
-**procent**, w podpowiedzi (najedź myszą) godziny: zajęte / dostępne, wolne,
-przeciążenie.
-
-### KPI
-
-Menu **📉 KPI** — za miesiąc: wykorzystanie maszyn (zaplanowane godziny /
-wydajność), top maszyn według godzin, podział na dni.
+Na stronie **Productie** dodaje się i edytuje zadania produkcyjne:
+1. Nad formularzem znajduje się pasek **⚡ Snelkeuze lijn** (`CAVECO 1–5`, `CAVECO Skin`, `ProSeal`, `Oktopus 3/4`, `Vulbus 1/2`, `Seydelman`, `Gunter 1/2`, `TREIF Argon/+`, `Ishida`, `MHS Slicer`, `CRETEL`, `Boldt`) — jedno kliknięcie wybiera maszynę i jednostkę.
+2. Lista **Machine** jest pogrupowana według działów i pokazuje status (`[Defect]`, `[OH]`) oraz wydajność.
+3. **Ochrona przed pustymi godzinami:** próba zapisu zadania na maszynie z `0` godzinami wywoła ostrzeżenie, że na mapie obciążenia pokaże się jako `0u`.
+4. Pod formularzem na bieżąco widać aktualne **Machinebelasting** dla wybranej daty oraz wolne okna w tygodniu.
+5. W tabeli można zaznaczyć kilka pozycji i zbiorczo zmienić ich status lub przenieść je na inną maszynę (`↔ Move selected`).
 
 ---
 
-## 6. Przeniesienie obciążenia (gdy maszyna stanie)
+## 6. Inteligentny import z Excela (`/planning/orders/import`)
 
-To główna czynność planisty przy problemach.
+Kliknij **📥 Excel** w górnym pasku menu lub **Excel importeren** na pulpicie. Obsługiwane są pliki `.xlsx`, `.xlsm`, `.csv` — system sam rozpoznaje jeden z **3 formatów**:
 
-### 6.1. Przeniesienie jednego etapu
-
-1. W karcie zamówienia (albo na liście Production) znaleźć dany etap.
-2. Kliknąć przycisk **«↔ Move»** (Przenieś).
-3. Pokaże się okno z **wolnymi godzinami wszystkich maszyn na tę datę**:
-   ```
-   VEMAG HP30E — 8 h free (current)     ← bieżąca maszyna
-   VEMAG HP30E №2 — 16 h free
-   CAVECO-2 — 16 h free
-   ...
-   ```
-4. Wybrać **nową maszynę**, ewentualnie **nową datę** i **zmianę**.
-5. W polu **Reason** (Powód) napisać, dlaczego przenosimy:
-   `storing` (awaria), `OH` (serwis), `overload` (przeciążenie).
-6. Kliknąć **«Move»**.
-
-Co się dzieje:
-- godziny schodzą ze starej maszyny i dnia;
-- godziny wchodzą na nową maszynę i dzień;
-- zapis idzie do dziennika (kto, co, kiedy, dlaczego);
-- przychodzi powiadomienie o przeniesieniu.
-
-### 6.2. Przeniesienie kilku etapów naraz
-
-Menu **⚙️ Production**:
-1. Zaznaczyć ptaszki przy wybranych wierszach (albo «Select all»).
-2. W bloku **«↔ Move selected»** wybrać maszynę, datę, zmianę i powód.
-3. Kliknąć **«Move»** — wszystkie zaznaczone etapy jadą razem.
+1. **Kalendarz macierzysty (jak `EOY PLANNING LUKASZ.xlsx`):**
+   - Automatycznie rozpoznaje arkusz, w którym wiersze to artykuły, a kolumny to daty.
+   - Od razu pokazuje podsumowanie: ile dni, artykułów i nowych wierszy produkcji znaleziono.
+   - Wybierz jednostkę (`st` lub `kg`) i opcjonalnie domyślną maszynę, a następnie kliknij **Importeren in productieplanning**.
+   - **Ponowny import jest bezpieczny:** pozycje już zaplanowane na dany dzień są oznaczane jako `al gepland` i pomijane bez tworzenia duplikatów.
+2. **Eksport produkcji z LISA (jak `TEST PLANNING 2026 - 30 November.xlsx`):**
+   - Automatycznie rozpoznaje `Werkorder`, `Artikel`, `Omschrijving`, `Aant.P`, `Eh`, `Einddat.` i `Lot`.
+   - Nie wymaga osobnego numeru zamówienia: każdy wiersz jest powiązany ze swoim `Werkorder` (`WO-26163817`).
+3. **Zamówienia klientów z LISA / Excel / CSV:**
+   - Tworzy zamówienia (`KO-JJJJMMDD-NNNN`) i ich pozycje. Na karcie zamówienia można podzielić ilość według opakowań (`Plastic`, `Aluminium`) oraz utworzyć etapy produkcji z kontrolą terminu dostawy.
 
 ---
 
-## 7. Co robić przy awarii — krok po kroku
+## 7. Ekran hali produkcyjnej (`Werkvloer` — `/planning/floor`)
 
-1. Przychodzi zgłoszenie (Storingen) → na obciążeniu maszyn przy tej maszynie
-   tego dnia pojawia się **🔧** i, jeśli jest plan, **czerwone tło**.
-2. Otwórz **📋 Customer orders** i znajdź zamówienia z tą maszyną
-   (albo otwórz **⚙️ Production** i filtruj po maszynie).
-3. Kliknij **«↔ Move»** przy każdym poszkodowanym etapie.
-4. W oknie przenoszenia patrz na **free hours** — wybierz maszynę, która ma
-   dość godzin.
-5. W powodzie wpisz `storing` — potem w dzienniku będzie widać, dlaczego plan
-   się zmienił.
-6. Stanęła cała część zakładu — użyj **przenoszenia zbiorczego** (pkt 6.2).
+Na ekranie **🏭 Werkvloer** operatorzy na hali (na telefonie lub tablecie) widzą zadania na dziś i najbliższe dni:
+- Duże przyciski **▶ Start** i **✅ Gereed**.
+- Naciśnięcie **▶ Start** na kolejnym etapie (np. `Verpakken`) automatycznie zamyka poprzedni etap tego zamówienia jako gotowy.
+- Planista od razu widzi rzeczywisty postęp pracy na hali.
 
 ---
 
-## 8. Na co zwracać uwagę (czerwone flagi)
+## 8. Raporty, KPI i prognoza (`Rapports` — `Plan vs Werkelijk`, `KPI`, `Maand`, `Prognose`)
 
-| Co widzisz | Co to znaczy | Co robisz |
-|---|---|---|
-| **⚠️ Not enough free capacity before the shipment date** (żółta informacja w karcie zamówienia) | Zamówienie nie mieści się w wydajności do daty wysyłki | Dodać maszynę, przesunąć etapy wcześniej albo przesunąć datę wysyłki |
-| **Shipment date is in the past** (czerwona informacja) | Data wysyłki już minęła | Zamknąć zamówienie (done/cancelled) albo przesunąć datę |
-| Komórka **czerwona** (🔧 + plan) | Jest zaplanowana robota, a maszyna stanęła | Przenieść etap (patrz pkt 6) |
-| **🔴** (overload) | Ponad 16 h jednego dnia | Rozłożyć na inny dzień albo inną zmianę |
-| **⚠️** (duplicate plan) | Ten sam numer werkorder stoi dwa razy | Sprawdzić — prawdopodobnie duplikat |
-| **Yield %** niższy niż zwykle | Dużo braku / strat | Zobaczyć defect przy etapach; jeśli to wina maszyny — oddać na serwis |
-| Zakup z datą **po** dacie przetwórstwa | Surowiec przyjedzie za późno | Przesunąć przetwórstwo albo przyspieszyć zakup |
-| Wiersz `Handmatig portioneren` z godzinami maszyny | Podwójne liczenie | Nie może tak być: przy tym etapie nie wpisuje się godzin maszyny |
+- **KPI (`/planning/kpi`):** pokazuje zakupy, produkcję, wysyłki oraz **łączne wykorzystanie wszystkich maszyn produkcyjnych w miesiącu**, a także tabelę **Machinebezetting deze maand** dla każdej maszyny i wykres dzienny. Jeśli nie wpisano jeszcze godzin na maszynach, wyświetlana jest czytelna wskazówka zamiast pustych zer.
+- **Prognose (`/planning/load/forecast`):** prognoza na 4 lub 8 tygodni do przodu dla każdej maszyny, z rzetelnym wyliczaniem przeciążenia oraz **Beste vrije vensters** wyłącznie w dni robocze (pon–pt).
+- **Plan vs Werkelijk (`/planning/plan-vs-fact`):** porównanie planu z wykonaniem (produkcja, braki, odpisy, godziny) z eksportem do **Excel** i **PDF**.
 
 ---
 
-## 9. Częste błędy
+## 9. Magazyn planisty (`/warehouse/planner-voorraad`)
 
-1. **Zapomniany rodzaj opakowania** przy etapach `Verpakken` / `Etiketteren`.
-   Bez tego nie widać, która linia co robi.
-2. **Godziny wpisane ręcznie, choć norma jest.** Jeśli maszyna ma wydajność
-   (kg/h), godziny liczą się same — lepiej zaufać obliczeniu i poprawić tylko
-   w wyjątkowej sytuacji.
-3. **Ręczne porcjowanie ustawione na osobny dzień.** Idzie **tego samego dnia
-   i tej samej zmiany**, co przetwórstwo.
-4. **Godzinoludzie policzone jako godziny maszyny.** Nie: `People × godziny`
-   to nakład pracy, to nie wchodzi w obciążenie maszyny.
-5. **Nie wybrano `Fulfilment = From stock`**, choć produkt jest już na stanie.
-   System czeka wtedy na produkcję, której nie będzie.
-6. **Nie uzupełniono wydajności maszyn.** Bez tego godziny to wróżenie.
-7. **Nie odnotowano faktu** (brak/uzysk). Wtedy KPI i Yield % kłamią.
+Magazyn fabryczny planisty (`Magazijn CM` / `Inkomende frigo`) jest ściśle oddzielony od magazynu technicznego UR (`Magazijn Techniek (MT)`), dzięki czemu surowce i opakowania nigdy nie mieszają się z częściami zamiennymi.
 
 ---
 
-## 10. Krótkie zasady (powiesić na ścianie)
+## 10. Najczęstsze pytania i rozwiązywanie problemów
 
-**Zawsze:**
-- Zamówienie = nagłówek + pozycje. Numer nadaje się sam.
-- Każda pozycja ma datę wysyłki i rodzaje opakowań.
-- Ręczne porcjowanie = ten sam dzień i zmiana co przetwórstwo, i **bez godzin
-  maszyny**.
-- Pakowanie i etykietowanie mają każdy swój rodzaj opakowania.
-- Przed planowaniem patrzymy na **obciążenie maszyn**.
-- Przeniesienie etapu zawsze z powodem (storing / OH / overload).
-
-**Nigdy:**
-- Nigdy nie dodajemy godzin ręcznego porcjowania do obciążenia maszyny.
-- Nigdy nie planujemy przetwórstwa przed przyjazdem surowca.
-- Nigdy nie zostawiamy zamówienia bez daty wysyłki.
-- Nigdy nie ignorujemy czerwonej komórki na obciążeniu maszyn.
-
----
-
-## 11. Słownik: jak pozycje nazywają się na ekranie
-
-| Po rosyjsku | Na ekranie (NL/EN) | Gdzie |
-|---|---|---|
-| Zamówienie klienta | Customer order | 📋 Customer orders |
-| Pozycja zamówienia | Line | karta zamówienia |
-| Rodzaj | Kind | pozycja |
-| Typ | Type | pozycja |
-| Rodzaj opakowania | Packaging type | pozycja / etap |
-| Zakup surowca | Raw material purchase | karta zamówienia |
-| Przetwórstwo | Verwerking (process) | etap |
-| Ręczne porcjowanie | Handmatig portioneren (pack_manual) | etap |
-| Pakowanie | Verpakken (pack) | etap |
-| Etykietowanie | Etiketteren (label) | etap |
-| Wysyłka | Shipment | karta zamówienia |
-| Maszyna | Machine | wszędzie |
-| Godziny | Hours | etap |
-| Zmiana | Shift (1 / 2) | etap |
-| Ludzie | People | ręczne porcjowanie |
-| Godzinoludzie | Person-hours | ręczne porcjowanie |
-| Przenieś | ↔ Move | etap |
-| Obciążenie maszyn | Machine load | 📊 Machine load |
-| Wolne | free | obciążenie maszyn |
-| Przeciążenie | Overload 🔴 | obciążenie maszyn |
-| Awaria | Breakdown 🔧 | obciążenie maszyn |
-| Serwis | Maintenance 🔩 | obciążenie maszyn |
-| Brak | Defect | fakt etapu |
-| Odpis | Write-off | fakt etapu |
-| Zwrot | Return | fakt etapu |
-| Uzysk % | Yield % | karta zamówienia |
-| Ze stanu | From stock | pozycja (fulfilment) |
-| Wyprodukować | Produce | pozycja (fulfilment) |
-| Powód | Reason | przeniesienie etapu |
-
----
-
-## 12. Lista kontrolna zanim puścisz zamówienie
-
-1. Czy każda pozycja ma **datę wysyłki**?
-2. Czy każda pozycja ma **rodzaje opakowań** i czy ich suma zgadza się z
-   ilością?
-3. Czy każda pozycja z `Produce` ma **wszystkie etapy** (przetwórstwo →
-   porcjowanie → pakowanie → etykietowanie)?
-4. Czy ręczne porcjowanie **nie ma maszyny** i **nie ma godzin maszyny**?
-5. Czy **zakup** jest przed przetwórstwem?
-6. Czy na **obciążeniu maszyn** nie ma czerwonych komórek i 🔴 na daty tego
-   zamówienia?
-7. Jeśli gdzieś jest «Not enough free capacity» — zamówienie się nie wyrobi,
-   trzeba to rozwiązać teraz.
-
-Jeśli na wszystkie siedem pytań odpowiesz «tak» — zamówienie jest dobrze
-ustawione.
-
----
-
-# DODATEK · wersja 2.20.1.05 (29.11.2026)
-
-Te sekcje dodano po napisaniu podręcznika. Opisują dwie nowe rzeczy:
-**import zamówień z Excela** oraz **ekran hali produkcyjnej** — a także
-uprawnienia roli «Planista».
-
----
-
-## 13. Wariant A: import zamówień z Excela (zamiast ręcznego wpisywania)
-
-Jeśli zamówienia przychodzą z **LISA** — nie wpisuj ich ręcznie. LISA potrafi
-eksportować do Excela.
-
-1. W LISA: wyeksportuj zamówienia klientów do Excela (lub CSV).
-2. W ProMaster: **📋 Customer orders** → **📥 Import from Excel**.
-3. Wybierz plik → **«Uploaden en analyseren»**.
-4. Pokaże się **podgląd**:
-   - kolumny są rozpoznawane automatycznie (`Ordernummer`, `Klant`,
-     `Werkorder`, `Artikelcode`, `Omschrijving`, `Aantal`, `Eenheid`,
-     `Leverdatum`, `Lot`);
-   - jeśli któraś kolumna trafiła w złe miejsce — popraw ją z listy rozwijanej
-     i naciśnij **«Opnieuw analyseren»**;
-   - widzisz: ile zamówień, ile pozycji, ile **nowych**, ile **już
-     zaimportowanych** (zostaną pominięte), błędy i ostrzeżenia;
-   - wiersz po wierszu — co dokładnie powstanie.
-5. **«Import bevestigen»** — zamówienia są zapisane.
-
-**Co jest importowane:** wyłącznie szkielet — klient, numer zamówienia z LISA,
-produkt, ilość, **jednostka**, data dostawy, numer werkorder, partia.
-
-**Czego NIE importuje:** przydziału maszyn, etapów, podziału na opakowania,
-ręcznego porcjowania, braków. To Twoja praca.
-
-**Ważne zasady importu:**
-
-| Zasada | Po co |
-|---|---|
-| Ponowny import tego samego pliku **nie tworzy duplikatów** | zamówienia są wyszukiwane po numerze z LISA, pozycje po numerze wiersza |
-| **Jednostka miary pochodzi z pliku** | w LISA bywa jednocześnie kg, szt i paleta. Nigdy nie zakłada się, że to kg |
-| Jeśli w pliku brak jednostki — wiersz trafia do **ostrzeżeń** | uzupełnij ją ręcznie na karcie pozycji |
-| Rozumie belgijski format: `1.234,56`, daty `28-11-2026` / `2026-12-03` | nie trzeba poprawiać pliku |
-| Stary format `.xls` nie jest czytany | zapisz jako `.xlsx` |
-| Historia importów jest zachowywana | widać, kto i kiedy wgrywał |
-
----
-
-## 14. Ekran hali «Werkvloer»: Start / Gereed
-
-**Po co.** Planista wcześniej nie wiedział, że porcjowanie na maszynie się
-skończyło i produkt przeszedł dalej — to żyło tylko w głowie operatora. Teraz
-jest to zapisane w systemie.
-
-**Gdzie:** **🏭 Werkvloer** (`/planning/floor`) — z myślą o telefonie/tablecie.
-
-Na ekranie dla każdej pozycji zamówienia pokazany jest **cały łańcuch etapów**
-dużymi kartami, a przy każdym duży przycisk:
-
-```
-⬜ Verwerking      VEMAG HP30E      01.12 · Dienst 1   [▶ Start]
-⬜ Handmatig…      👥 3 mensen · 24 manuren            [▶ Start]
-⬜ Verpakken       CAVECO-2         02.12 · Dienst 2   [▶ Start]
-⬜ Etiketteren     Oktopus MAX [2]  03.12              [▶ Start]
-```
-
-**Najważniejsza zasada:**
-
-> **Naciśniesz «Start» przy kolejnym etapie — wcześniejsze etapy tej samej
-> pozycji zamkną się automatycznie.**
->
-> Skoro następny się zaczął, poprzedni fizycznie się skończył: produkt
-> przeszedł na kolejną maszynę. Nie trzeba tego zgłaszać osobno.
-
-Przykład: łańcuch Verwerking → Handmatig portioneren → Verpakken →
-Etiketteren. Naciskasz «Start» przy `Verpakken` → `Verwerking` i
-`Handmatig portioneren` same zmieniają się w **Gereed**, a `Verpakken`
-świeci na zielono ze statusem **«In behandeling»** (w toku).
-
-**Trzy stany etapu:**
-
-| Ikona | Status | Znaczenie |
-|---|---|---|
-| ⬜ | Gepland | zaplanowane, jeszcze nie rozpoczęte |
-| ▶️ | In behandeling | **trwa teraz** |
-| ✅ | Gereed | zakończone |
-
-**Przyciski:**
-- **▶ Start** — rozpocznij etap (i zamknij poprzednie);
-- **✅ Gereed** — zakończ etap;
-- **↩ Heropend** — wróć etapem do planu, jeśli zamknięto omyłkowo.
-
-Te same przyciski są w ogólnej liście **⚙️ Production**, tam też widać status
-**Bezig** (w toku).
-
-**Filtry na ekranie hali:** po maszynie i po horyzoncie
-(1 / 2 / 3 / 7 / 14 dni). Zakończone etapy zostają w łańcuchu wyszarzone —
-widzisz postęp.
-
----
-
-## 15. Uprawnienia roli «Planista»
-
-Login planisty wydaje administrator. Drugiego planistę dodaje się po prostu:
-nowy użytkownik z rolą `planner` — uprawnienia wciągają się same.
-
-**Co planista widzi i może:**
-
-| Sekcja | Dostęp |
-|---|---|
-| Zamówienia klientów (📋), ekran hali (🏭), obciążenie maszyn (📊), produkcja | pełny |
-| Import z Excela | tak |
-| Maszyny (⚙️) — lista, karta, **norma kg/h** | podgląd |
-| Awarie (⚠️ Storingen) | podgląd |
-| Kalendarz OH i plany OH (📅) | podgląd |
-| Magazyn (📦) — stany gotowego produktu | **tylko podgląd** (żeby zamknąć pozycję ze stanu) |
-| Powiadomienia (🔔) i wiadomości (✉️) | tak |
-| **Ustawienia, hasła, instalacja gazowa, pozostałe urządzenia** | **zamknięte** |
-
-**Skąd planista bierze informacje:**
-
-1. **Zamówienia klientów** — z LISA (import Excela) albo od kierownictwa.
-2. **Co na której maszynie robić** — przydziela sam (etapy).
-3. **Prędkość maszyn (kg/h)** — karta maszyny → pole «Planning rate».
-   Wypełnia administrator. Z niej godziny liczą się automatycznie.
-4. **Co się zepsuło** — sekcja Storingen (czerwona komórka na mapie obciążenia).
-5. **Kiedy wypada przegląd** — kalendarz OH (znaczniki 🔧🔩 na mapie obciążenia).
-6. **Co już leży w magazynie** — żeby zamknąć zamówienie bez produkcji.
-
-**Czego planista NIE robi:** nie zmienia ustawień, nie dotyka haseł i
-użytkowników, nie prowadzi magazynu (tylko podgląda), nie zajmuje się gazem,
-prądem ani wodą.
+- **Dlaczego przy zadaniu widnieje `— u` (brak godzin)?** Podczas dodawania nie wpisano godzin, a maszyna nie ma uzupełnionej normy `Plan snelheid`. Wpisz normę na karcie maszyny lub uzupełnij godziny ręcznie w **Productie**.
+- **Dlaczego maszyna ma `0u` dostępnej wydajności?** Maszyna ma status `broken` (Defect), `maintenance` (OH) lub `offline`, albo w tym dniu trwa aktywna awaria / przegląd OH. Przyczyna jest widoczna po lewej stronie wiersza na **Machinebelasting** oraz w bloku **Niet beschikbaar vandaag** na pulpicie.
+- **Czy można zaplanować zadanie w dniu awarii lub OH?** Tak — wystarczy zaznaczyć **Forceren / Toestaan bij storing** w formularzu. Przy włączonym trybie ścisłym (**Strikte modus**) wymaga to świadomego zaznaczenia tego pola.
+- **Co jest niedostępne dla roli Planner?** Ścisły podział uprawnień: planista nie widzi haseł, planów przeglądów UR, faktur, ustawień systemu ani magazynu technicznego MT.

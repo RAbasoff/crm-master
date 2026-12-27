@@ -57,21 +57,39 @@
         <div class="form-group" style="margin:0"><label style="font-size:11px">{{ _('Qty') }}</label>
             <input type="number" name="qty" step="0.01" min="0" value="{{ edit.qty if edit else '' }}" style="width:80px;padding:6px;border:1px solid #ddd;border-radius:6px"></div>
         <div class="form-group" style="margin:0"><label style="font-size:11px">{{ _('Unit') }}</label>
-            <input type="text" name="unit" value="{{ (edit.unit if edit else '') or 'kg' }}" style="width:55px;padding:6px;border:1px solid #ddd;border-radius:6px"></div>
+            <select name="unit" id="planUnit" onchange="calcPlanHours()" style="width:68px;padding:6px;border:1px solid #ddd;border-radius:6px">
+                {% set cur_u = (edit.unit if edit else '') or 'kg' %}
+                <option value="kg" {% if cur_u == 'kg' %}selected{% endif %}>kg</option>
+                <option value="st" {% if cur_u in ('st','pcs') %}selected{% endif %}>st</option>
+                <option value="pcs" {% if cur_u == 'pcs' %}selected{% endif %}>pcs</option>
+            </select></div>
         <div class="form-group" style="margin:0"><label style="font-size:11px">{{ _('Machine') }} *</label>
-            <select name="machine_id" id="planMachine" style="padding:6px;border:1px solid #ddd;border-radius:6px;min-width:180px;font-size:12px">
+            <select name="machine_id" id="planMachine" onchange="calcPlanHours()" style="padding:6px;border:1px solid #ddd;border-radius:6px;min-width:195px;font-size:12px">
                 <option value="">— {{ _('select') }} —</option>
-                {% for m in machines %}
-                <option value="{{ m.id }}" {% if edit and edit.machine_id == m.id %}selected{% endif %}>{{ m.name }}</option>
+                {% for wlbl, mlist in machines_grouped.items() %}
+                <optgroup label="{{ wlbl }}">
+                    {% for m in mlist %}
+                    <option value="{{ m.id }}"
+                            data-rate="{{ m.plan_rate_kg_per_hour or '' }}"
+                            data-rate-unit="{{ m.plan_rate_unit or 'kg' }}"
+                            data-status="{{ m.status or 'active' }}"
+                            {% if edit and edit.machine_id == m.id %}selected{% endif %}>
+                        {{ m.name }}{% if m.status == 'broken' %} [Defect]{% elif m.status == 'maintenance' %} [OH]{% elif m.status == 'offline' %} [Offline]{% endif %}{% if m.plan_rate_kg_per_hour %} ({{ '%g'|format(m.plan_rate_kg_per_hour) }} {{ 'kg/u' if (m.plan_rate_unit or 'kg') == 'kg' else 'st/u' }}){% endif %}
+                    </option>
+                    {% endfor %}
+                </optgroup>
                 {% endfor %}
             </select>
-            <div style="margin-top:3px">
+            <div style="margin-top:3px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
                 <label style="font-size:10px;color:#888;cursor:pointer">
                     <input type="checkbox" id="machineFreeToggle" {% if edit and edit.machine_name and not edit.machine_id %}checked{% endif %}
                            onchange="document.getElementById('machineFreeWrap').style.display=this.checked?'':'none';if(this.checked)document.getElementById('planMachine').value=''">
                     {{ _('Machine not in list') }}
                 </label>
-                <div id="machineFreeWrap" style="display:{% if edit and edit.machine_name and not edit.machine_id %}inline-block{% else %}none{% endif %};margin-left:6px">
+                <a href="/planning/production?all_machines={{ '0' if show_all_m else '1' }}" style="font-size:10px;color:#2563eb;text-decoration:none">
+                    {{ 'Alleen productielijnen' if show_all_m else 'Alle 66 machines tonen' }}
+                </a>
+                <div id="machineFreeWrap" style="display:{% if edit and edit.machine_name and not edit.machine_id %}inline-block{% else %}none{% endif %}">
                     <input type="text" name="machine_name" id="machineFreeName" value="{{ edit.machine_name if edit and edit.machine_name else '' }}" placeholder="KRUID, TROM..." style="width:110px;padding:6px;border:1px solid #ddd;border-radius:6px;font-size:12px">
                 </div>
             </div>
@@ -108,32 +126,45 @@
         {% if edit %}<a href="/planning/production" class="btn btn-sm" style="background:#eee">{{ _('Cancel') }}</a>{% endif %}
     </form>
 
-    <div style="margin-top:8px;padding:8px 10px;background:#f8f9fa;border-radius:8px;font-size:11px;color:#666;line-height:1.5">
-        <b>{{ _('How to fill') }}:</b>
-        «{{ _('Machine') }}» — {{ _('from the list (with load percent)') }}.
-        «{{ _('Machine not in list') }}» — {{ _('check only if equipment is missing') }}.
-        «{{ _('In load') }}» — {{ _('count hours in machine load') }} ({{ _('off = parallel, e.g. manual packing') }}).
+    {% if presets %}
+    <div style="margin-top:10px;display:flex;gap:5px;flex-wrap:wrap;align-items:center">
+        <span style="font-size:11px;font-weight:700;color:#64748b">⚡ Snelkeuze lijn:</span>
+        {% for pr in presets %}
+        <button type="button" onclick="pickMachinePreset('{{ pr.machine_id }}', '{{ pr.rate_unit }}')"
+                style="border:1px solid #cbd5e1;background:#f8fafc;color:#1e293b;border-radius:999px;padding:3px 10px;font-size:11px;font-weight:600;cursor:pointer">
+            {{ pr.label }}{% if pr.rate %} <span style="color:#64748b;font-weight:400">· {{ '%g'|format(pr.rate) }}</span>{% endif %}
+        </button>
+        {% endfor %}
+    </div>
+    {% endif %}
+    <div id="unitHint" style="margin-top:6px;font-size:11.5px;min-height:16px"></div>
+
+    <div style="margin-top:6px;padding:8px 10px;background:#f8f9fa;border-radius:8px;font-size:11px;color:#475569;line-height:1.5">
+        <b>Zo invullen:</b>
+        «Machine» — kies uit de lijst per afdeling (met belasting en norm).
+        «Machine niet in lijst» — alleen aanvinken als de machine niet in het register staat.
+        «In load» — uren meetellen in de machinebelasting (uit = parallelle taak).
     </div>
 
     {# ─── ЖИВАЯ ЗАГРУЗКА СТАНКОВ — при внесении плана ─── #}
     <div id="loadPanel" style="margin-top:12px;padding:10px 12px;background:#f8fafc;border:1px solid #e1e8ef;border-radius:10px">
         <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px">
-            <strong style="font-size:13px">🔥 {{ _('Machine load') }}</strong>
+            <strong style="font-size:13px">🔥 Machinebelasting</strong>
             <span id="loadDateLabel" style="font-size:11px;color:#888"></span>
-            <a href="/planning/load" class="btn btn-sm" style="background:#eee;padding:3px 10px;font-size:11px;margin-left:auto">{{ _('Full map') }} →</a>
+            <a href="/planning/load" class="btn btn-sm" style="background:#eee;padding:3px 10px;font-size:11px;margin-left:auto">Volledige kaart →</a>
             <select id="loadCap" style="padding:3px 8px;border:1px solid #ddd;border-radius:6px;font-size:11px">
-                <option value="8">8h</option>
-                <option value="12">12h</option>
-                <option value="16" selected>16h</option>
+                <option value="8">8u</option>
+                <option value="12">12u</option>
+                <option value="16" selected>16u</option>
             </select>
         </div>
         <div id="overloadWarn" style="display:none;margin-bottom:10px;padding:10px 12px;background:#fdecea;border:2px solid #e74c3c;border-radius:10px;font-size:13px;font-weight:700;color:#c0392b"></div>
         <div id="freeSlots" style="margin-bottom:10px;display:none"></div>
         <div id="loadBars" style="display:flex;flex-direction:column;gap:6px;max-height:220px;overflow:auto">
-            <div style="color:#888;font-size:12px">{{ _('Loading…') }}</div>
+            <div style="color:#888;font-size:12px">Laden…</div>
         </div>
         <div style="margin-top:6px;font-size:10px;color:#888">
-            🟢 &lt;50% · 🟡 50–80% · 🟠 80–100% · 🔴 &gt;100% · 🔧 {{ _('Breakdown') }} · 🔩 {{ _('TO') }}
+            🟢 &lt;50% · 🟡 50–80% · 🟠 80–100% · 🔴 &gt;100% · 🔧 Storing · 🔩 OH
         </div>
     </div>
 </div>
@@ -357,9 +388,9 @@
     if (pct > 100) {
       warn.style.display = "";
       warn.innerHTML =
-        "🔴 {{ _('Overload') }}: " + m.name + " — " + projected.toFixed(1) + "h / " + cap +
-        "h (" + pct + "%) {{ _('on') }} " + (m.day || "") +
-        ". {{ _('Choose another day or machine.') }}";
+        "🔴 Overbelasting: " + m.name + " — " + projected.toFixed(1) + "u / " + cap +
+        "u (" + pct + "%) op " + (m.day || "") +
+        ". Kies een andere dag of machine.";
     } else if ((m.faults || 0) > 0 || (m.to || 0) > 0) {
       warn.style.display = "";
       warn.style.background = "#fdecea";
@@ -369,15 +400,15 @@
       if (m.faults) why.push("🔧 " + m.faults);
       if (m.to) why.push("🔩 " + m.to);
       warn.innerHTML =
-        "⚠️ {{ _('Machine is limited that day') }}: " + m.name + " — " + why.join(" · ") +
-        ". {{ _('Broken or in maintenance — plan will be saved, but capacity is reduced.') }}";
+        "⚠️ Machine beperkt beschikbaar op deze dag: " + m.name + " — " + why.join(" · ") +
+        ". Capaciteit is verlaagd of geblokkeerd.";
     } else if (pct >= 80) {
       warn.style.display = "";
       warn.style.background = "#fff3cd";
       warn.style.borderColor = "#f39c12";
       warn.style.color = "#b58900";
       warn.innerHTML =
-        "🟠 {{ _('Almost full') }}: " + m.name + " — " + pct + "% {{ _('on this day') }}";
+        "🟠 Bijna vol: " + m.name + " — " + pct + "% op deze dag";
     } else {
       warn.style.display = "none";
       warn.style.background = "#fdecea";
@@ -429,15 +460,16 @@
           var alerts = "";
           if (m.faults) alerts += " 🔧×" + m.faults;
           if (m.to) alerts += " 🔩×" + m.to;
+          var capTxt = m.day_capacity > 0 ? (m.day_hours + "u/" + m.day_capacity + "u") : (m.faults ? "Defect" : (m.to ? "OH" : "0u"));
           return (
             '<div data-mid="' + m.id + '" style="cursor:pointer;padding:6px 8px;border-radius:8px;border:' + border + ';background:' + (active ? "#eaf3ff" : "#fff") + '">' +
             '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px">' +
             "<strong>" + m.name + "</strong>" +
             "<span>" + loadIcon(m.day_pct) + " <b>" + m.day_pct + "%</b>" +
-            " <span style='color:#888'>" + m.day_hours + "h/" + m.day_capacity + "h</span>" +
-            " <span style='color:#555;opacity:.8'>· {{ _('Week') }} " + m.week_pct + "%</span>" +
+            " <span style='color:#888'>" + capTxt + "</span>" +
+            " <span style='color:#555;opacity:.8'>· Week " + m.week_pct + "%</span>" +
             alerts +
-            "</span></div>" +
+            "</span></div></div>" +
             '<div style="height:6px;background:#eee;border-radius:99px;margin-top:4px;overflow:hidden">' +
             '<div style="height:100%;width:' + w + "%;background:" + barColor(m.day_pct) + '"></div></div></div>'
           );
@@ -455,6 +487,54 @@
       .catch(function () {});
   }
 
+  function pickMachinePreset(mid, runit) {
+    var sel = document.getElementById('planMachine');
+    var cb = document.getElementById('machineFreeToggle');
+    if (cb && cb.checked) { cb.checked = false; document.getElementById('machineFreeWrap').style.display = 'none'; }
+    if (sel) {
+      sel.value = mid;
+      sel.dispatchEvent(new Event('change'));
+    }
+    var uSel = document.getElementById('planUnit');
+    if (uSel && runit) {
+      uSel.value = (runit === 'kg') ? 'kg' : 'st';
+    }
+    calcPlanHours();
+  }
+  window.pickMachinePreset = pickMachinePreset;
+
+  function calcPlanHours() {
+    var sel = document.getElementById('planMachine');
+    var qtyEl = document.querySelector("input[name=qty]");
+    var unitEl = document.getElementById('planUnit');
+    var hoursEl = document.querySelector("input[name=hours]");
+    var hint = document.getElementById('unitHint');
+    if (!sel || !sel.value || !qtyEl) return;
+    var opt = sel.options[sel.selectedIndex];
+    if (!opt) return;
+    var rate = parseFloat(opt.getAttribute('data-rate') || '0') || 0;
+    var runit = (opt.getAttribute('data-rate-unit') || 'kg').toLowerCase();
+    var qty = parseFloat(qtyEl.value || '0') || 0;
+    var unit = (unitEl ? unitEl.value : 'kg').toLowerCase();
+    if (!qty) return;
+    if (!rate) {
+      if (hint) hint.innerHTML = '<span style="color:#b45309">⚠️ Geen norm op deze machine — vul uren handmatig in (anders telt hij als 0u in de belasting).</span>';
+      return;
+    }
+    var qFam = (unit === 'kg') ? 'kg' : 'pcs';
+    var rFam = (runit === 'kg') ? 'kg' : 'pcs';
+    if (qFam !== rFam) {
+      if (hint) hint.innerHTML = '<span style="color:#b45309">⚠️ Eenheid (' + unit + ') komt niet overeen met machinenorm (' + runit + '/u) — controleer de uren handmatig!</span>';
+      return;
+    }
+    var hrs = Math.max(0.25, Math.round((qty / rate) * 4) / 4);
+    if (hoursEl && (!hoursEl.value || !document.activeElement || document.activeElement !== hoursEl)) {
+      hoursEl.value = hrs;
+    }
+    if (hint) hint.innerHTML = '<span style="color:#15803d">✓ Automatisch: ' + qty + ' ' + unit + ' ÷ ' + rate + ' ' + (runit === 'kg' ? 'kg/u' : 'st/u') + ' = <b>' + hrs + 'u</b></span>';
+  }
+  window.calcPlanHours = calcPlanHours;
+
   document.addEventListener("DOMContentLoaded", function () {
     refreshLoad();
     var dateInput = document.getElementById("planDate");
@@ -469,22 +549,31 @@
     }
     var hoursEl = document.querySelector("input[name=hours]");
     if (hoursEl) hoursEl.addEventListener("input", checkOverload);
+    var qtyEl = document.querySelector("input[name=qty]");
+    if (qtyEl) qtyEl.addEventListener("input", calcPlanHours);
     var capSel = document.getElementById("loadCap");
     if (capSel) capSel.addEventListener("change", refreshLoad);
 
-    // защита от перегрузки при сохранении
+    // защита от перегрузки и от пустых часов при сохранении
     var form = document.querySelector("form[action='/planning/production/save']");
     if (form) {
       form.addEventListener("submit", function (e) {
         var sel = document.getElementById("planMachine");
         var hoursEl2 = document.querySelector("input[name=hours]");
+        var cil = document.querySelector("input[name=count_in_load][type=checkbox]");
         if (!sel || !sel.value) return;
+        if (cil && cil.checked && (!hoursEl2 || !parseFloat(hoursEl2.value || '0'))) {
+          if (!confirm("⚠️ Uren zijn niet ingevuld — deze opdracht verschijnt als 0u in de machinebelasting. Toch opslaan?")) {
+            e.preventDefault();
+            return;
+          }
+        }
         var m = (loadCache.machines || []).filter(function (x) { return String(x.id) === String(sel.value); })[0];
         if (!m) return;
         var add = parseFloat((hoursEl2 && hoursEl2.value) || "0") || 0;
         var projected = m.day_hours + add;
         var cap = m.day_capacity || 16;
-        if (projected > cap + 0.01) {
+        if (cap > 0 && projected > cap + 0.01) {
           if (!confirm("🔴 {{ _('Overload') }}: " + m.name + " " + projected.toFixed(1) + "h / " + cap + "h (" + Math.round(projected/cap*100) + "%). {{ _('Save anyway?') }}")) {
             e.preventDefault();
           }

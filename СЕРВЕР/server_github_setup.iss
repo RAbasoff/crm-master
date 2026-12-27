@@ -3,7 +3,7 @@
 ; Сборка: ISCC.exe server_github_setup.iss  (из папки СЕРВЕР)
 
 #define MyAppName "ProMaster Server"
-#define MyAppVersion "2.20.14.02"
+#define MyAppVersion "2.20.15.01"
 #define MyAppPublisher "A.B.A.S.O.F.F."
 #define SrcDir "CRM_Server"
 

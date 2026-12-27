@@ -65,30 +65,33 @@
         <div style="background:#ecf0f1;border-radius:4px;height:6px;margin:6px 0">
             <div style="background:{% if utilization > 90 %}#e74c3c{% elif utilization > 70 %}#e67e22{% else %}#2ecc71{% endif %};height:100%;width:{{ [utilization, 100] | min }}%;border-radius:4px"></div>
         </div>
-        <div style="font-size:10px;color:#888">{{ prod_hours }}h / {{ capacity_hours }}h {{ _('capacity') }}</div>
+        <div style="font-size:10px;color:#888">{{ prod_hours }}h / {{ capacity_hours }}h {{ _('capacity') }} ({{ _('all planning machines') }})</div>
     </div>
 </div>
 
 {# ─── топ станков ─── #}
 <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:16px">
     <div class="card" style="padding:14px">
-        <h3 style="margin:0 0 10px;font-size:13px">🔧 {{ _('Top machines by hours') }}</h3>
+        <h3 style="margin:0 0 10px;font-size:13px">🔧 Top machines op uren</h3>
         {% for m in top_machines %}
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">
-            <div style="width:100px;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ m.name }}</div>
+            <div style="width:130px;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="{{ m.name }} ({{ m.workshop_label }})">{{ m.name }}</div>
             <div style="flex:1;background:#ecf0f1;border-radius:4px;height:14px;overflow:hidden">
-                <div style="background:#3498db;height:100%;width:{{ (m.hours / (top_machines[0].hours or 1) * 100) | round | int }}%;border-radius:4px"></div>
+                <div style="background:{% if m.overload > 0 %}#e74c3c{% else %}#3498db{% endif %};height:100%;width:{{ (m.hours / (top_machines[0].hours or 1) * 100) | round | int if top_machines[0].hours else 0 }}%;border-radius:4px"></div>
             </div>
-            <div style="width:45px;text-align:right;font-size:11px;font-weight:600">{{ m.hours }}h</div>
+            <div style="width:75px;text-align:right;font-size:11px;font-weight:600">{{ '%g'|format(m.hours) }}u <span style="color:#888;font-weight:400">({{ m.pct|int }}%)</span></div>
         </div>
         {% else %}
-        <div style="color:#888;font-size:12px">{{ _('No records found') }}</div>
+        <div style="color:#64748b;font-size:12px;padding:14px 6px;background:#f8fafc;border-radius:8px;text-align:center">
+            Nog geen machine-uren gepland deze maand.<br>
+            <span style="font-size:11px;color:#94a3b8">Vul uren in bij productie of plan direct via Machinebelasting.</span>
+        </div>
         {% endfor %}
     </div>
 
     {# ─── динамика по дням ─── #}
     <div class="card" style="padding:14px">
-        <h3 style="margin:0 0 10px;font-size:13px">📈 {{ _('Daily hours') }}</h3>
+        <h3 style="margin:0 0 10px;font-size:13px">📈 Uren per dag</h3>
         <div style="display:flex;align-items:flex-end;gap:2px;height:100px">
             {% set max_h = daily | map(attribute='hours') | max if daily else 1 %}
             {% for d in daily %}
@@ -103,19 +106,57 @@
     </div>
 </div>
 
+{# ─── Bezetting per machine deze maand ─── #}
+{% if machine_util %}
+<div class="card" style="padding:14px;margin-bottom:16px">
+    <h3 style="margin:0 0 10px;font-size:13px">🏭 Machinebezetting deze maand</h3>
+    <div class="table-wrap">
+        <table style="font-size:12px;width:100%">
+            <thead>
+                <tr style="background:#f1f5f9;color:#334155">
+                    <th style="text-align:left;padding:6px 8px">Machine</th>
+                    <th style="text-align:left;padding:6px 8px">Afdeling</th>
+                    <th style="text-align:right;padding:6px 8px">Gepland</th>
+                    <th style="text-align:right;padding:6px 8px">Beschikbaar</th>
+                    <th style="text-align:right;padding:6px 8px">Bezetting %</th>
+                    <th style="text-align:left;padding:6px 8px">Status</th>
+                </tr>
+            </thead>
+            <tbody>
+            {% for m in machine_util %}
+            <tr style="border-bottom:1px solid #f1f5f9">
+                <td style="padding:6px 8px;font-weight:700">{{ m.name }}</td>
+                <td style="padding:6px 8px;color:#64748b">{{ m.workshop_icon }} {{ m.workshop_label }}</td>
+                <td style="padding:6px 8px;text-align:right;font-weight:700">{{ '%g'|format(m.hours) }}u</td>
+                <td style="padding:6px 8px;text-align:right;color:#475569">{{ '%g'|format(m.avail_hours) }}u</td>
+                <td style="padding:6px 8px;text-align:right;font-weight:800;color:{% if m.pct > 100 %}#dc2626{% elif m.pct >= 80 %}#d97706{% else %}#16a34a{% endif %}">{{ m.pct|int }}%</td>
+                <td style="padding:6px 8px">
+                    {% if m.status == 'broken' %}<span style="color:#dc2626;font-weight:700">🔧 Defect</span>
+                    {% elif m.status == 'maintenance' %}<span style="color:#b45309;font-weight:700">🔩 Onderhoud</span>
+                    {% elif m.overload > 0 %}<span style="color:#dc2626;font-weight:700">🔴 +{{ '%g'|format(m.overload) }}u over</span>
+                    {% else %}<span style="color:#16a34a">✅ OK</span>{% endif %}
+                </td>
+            </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endif %}
+
 {# ─── сводная таблица ─── #}
 <div class="card" style="padding:0">
     <div class="table-wrap">
         <table class="mule-table" style="width:100%">
             <thead><tr style="background:#2c3e50;color:#fff">
-                <th>{{ _('Metric') }}</th>
-                <th style="text-align:right">{{ _('This month') }}</th>
-                <th style="text-align:right">{{ _('Prev month') }}</th>
+                <th>Kengetal</th>
+                <th style="text-align:right">Deze maand</th>
+                <th style="text-align:right">Vorige maand</th>
                 <th style="text-align:right">Δ</th>
             </tr></thead>
             <tbody>
                 <tr>
-                    <td>🛒 {{ _('Purchases') }} ({{ _('done') }}/{{ _('total') }})</td>
+                    <td>🛒 Inkoop (gereed/totaal)</td>
                     <td style="text-align:right">{{ cur.pur_done }}/{{ cur.pur_total }}</td>
                     <td style="text-align:right">{{ prev.pur_done }}/{{ prev.pur_total }}</td>
                     <td style="text-align:right;font-weight:700;color:{% if cur.pur_done >= prev.pur_done %}#27ae60{% else %}#e74c3c{% endif %}">
@@ -123,7 +164,7 @@
                     </td>
                 </tr>
                 <tr>
-                    <td>⚙️ {{ _('Production') }} ({{ _('done') }}/{{ _('total') }})</td>
+                    <td>⚙️ Productie (gereed/totaal)</td>
                     <td style="text-align:right">{{ cur.prod_done }}/{{ cur.prod_total }}</td>
                     <td style="text-align:right">{{ prev.prod_done }}/{{ prev.prod_total }}</td>
                     <td style="text-align:right;font-weight:700;color:{% if cur.prod_done >= prev.prod_done %}#27ae60{% else %}#e74c3c{% endif %}">
@@ -131,7 +172,7 @@
                     </td>
                 </tr>
                 <tr>
-                    <td>🚚 {{ _('Shipments') }} ({{ _('done') }}/{{ _('total') }})</td>
+                    <td>🚚 Verzending (gereed/totaal)</td>
                     <td style="text-align:right">{{ cur.ship_done }}/{{ cur.ship_total }}</td>
                     <td style="text-align:right">{{ prev.ship_done }}/{{ prev.ship_total }}</td>
                     <td style="text-align:right;font-weight:700;color:{% if cur.ship_done >= prev.ship_done %}#27ae60{% else %}#e74c3c{% endif %}">
@@ -139,7 +180,7 @@
                     </td>
                 </tr>
                 <tr>
-                    <td>⏱ {{ _('Machine hours') }}</td>
+                    <td>⏱ Machine-uren</td>
                     <td style="text-align:right">{{ prod_hours }}h</td>
                     <td style="text-align:right">—</td>
                     <td style="text-align:right;color:#888">—</td>

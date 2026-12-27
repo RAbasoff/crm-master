@@ -27,10 +27,10 @@
         <button type="submit" class="btn btn-sm" style="background:#3498db;color:#fff">{{ _('Upload and analyse') }}</button>
     </form>
     <div style="margin-top:14px;padding:10px 12px;background:#f8f9fa;border-radius:8px;font-size:12px;color:#555">
-        <strong>{{ _('What is imported') }}:</strong>
-        {{ _('only the order skeleton — client, order number, product, quantity, unit, delivery date, work order, lot.') }}<br>
-        <strong>{{ _('What is NOT imported') }}:</strong>
-        {{ _('machine allocation, production stages, packaging split, hand portioning, defects — that stays the planner\'s work.') }}
+        <strong>{{ _('Ondersteunde formaten (automatische herkenning)') }}:</strong><br>
+        1) <strong>{{ _('Matrix-kalender (zoals EOY PLANNING LUKASZ.xlsx)') }}</strong> — {{ _('rijen = artikelen, kolommen = datums → wordt direct in de productieplanning geladen.') }}<br>
+        2) <strong>{{ _('LISA-productie-export (met Werkorder)') }}</strong> — {{ _('werkorder, artikel, omschrijving, aantal, eenheid, datum, lot → zonder apart ordernummer.') }}<br>
+        3) <strong>{{ _('Klantorders uit LISA / Excel / CSV') }}</strong> — {{ _('klant, ordernummer, artikel, aantal, eenheid, leverdatum.') }}
     </div>
 </div>
 
@@ -61,7 +61,95 @@
 {% endif %}
 
 {% else %}
-{# ─── шаг 2: предпросмотр и маппинг ─── #}
+{% if matrix %}
+{# ─── шаг 2А: матрица-календарь (EOY PLANNING LUKASZ.xlsx) ─── #}
+<div class="card" style="margin-bottom:12px;border-left:4px solid #27ae60">
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px">
+        <h3 style="margin:0;font-size:16px">📅 Matrix-kalender herkend</h3>
+        <span class="badge badge-active" style="font-size:12px">{{ batch.filename }}</span>
+    </div>
+    <p style="font-size:12.5px;color:#475569;margin:0 0 12px">
+        {{ _('Dit bestand heeft datums als kolommen (matrix-kalender). Alle ingevulde aantallen worden automatisch omgezet naar productie-regels per dag.') }}
+    </p>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px">
+        <div style="background:#eaf2ff;border-radius:10px;padding:10px 16px">
+            <div style="font-size:24px;font-weight:800;color:#1e3a5f">{{ matrix.date_count }}</div>
+            <div style="font-size:11px;color:#64748b">{{ _('dagen / datums') }}</div>
+        </div>
+        <div style="background:#eaf2ff;border-radius:10px;padding:10px 16px">
+            <div style="font-size:24px;font-weight:800;color:#1e3a5f">{{ matrix.article_count }}</div>
+            <div style="font-size:11px;color:#64748b">{{ _('artikelen') }}</div>
+        </div>
+        <div style="background:#e8f8f0;border-radius:10px;padding:10px 16px">
+            <div style="font-size:24px;font-weight:800;color:#15803d">{{ matrix.new_count }}</div>
+            <div style="font-size:11px;color:#64748b">{{ _('nieuwe productie-regels') }}</div>
+        </div>
+        <div style="background:#fef9e7;border-radius:10px;padding:10px 16px">
+            <div style="font-size:24px;font-weight:800;color:#b45309">{{ matrix.existing_count }}</div>
+            <div style="font-size:11px;color:#64748b">{{ _('al gepland (overgeslagen)') }}</div>
+        </div>
+    </div>
+
+    <form method="POST" action="/planning/orders/import/{{ batch.id }}/apply"
+          style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;padding:12px;background:#f8fafc;border-radius:10px;border:1px solid #e2e8f0">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="import_mode" value="matrix_production">
+        <div class="form-group" style="margin:0">
+            <label style="font-size:11px;font-weight:700">{{ _('Eenheid') }}</label>
+            <select name="default_unit" style="padding:7px 10px;border:1px solid #cbd5e1;border-radius:6px;font-size:13px">
+                <option value="st" selected>st (stuks)</option>
+                <option value="kg">kg (kilogram)</option>
+                <option value="pcs">pcs</option>
+            </select>
+        </div>
+        <div class="form-group" style="margin:0">
+            <label style="font-size:11px;font-weight:700">{{ _('Machine / lijn (optioneel)') }}</label>
+            <select name="default_machine_id" style="padding:7px 10px;border:1px solid #cbd5e1;border-radius:6px;font-size:13px;min-width:200px">
+                <option value="">{{ '— Later toewijzen —' }}</option>
+                {% for m in machines %}
+                <option value="{{ m.id }}">{{ m.name }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <button type="submit" class="btn btn-sm" style="background:#27ae60;color:#fff;padding:9px 18px;font-weight:700"
+                {% if not matrix.new_count %}disabled{% endif %}>
+            ✅ {{ _('Importeren in productieplanning') }} ({{ matrix.new_count }})
+        </button>
+    </form>
+    <div style="margin-top:8px;display:flex;gap:10px;flex-wrap:wrap">
+        <form method="POST" action="/planning/orders/import/{{ batch.id }}/cancel" style="display:inline">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" class="btn btn-sm" style="background:#eee">{{ _('Cancel') }}</button>
+        </form>
+        <a href="/planning/orders/import/{{ batch.id }}?mode=table" class="btn btn-sm" style="background:#f1f5f9;color:#334155">
+            {{ _('Toch als platte tabel / klantorders tonen') }}
+        </a>
+    </div>
+</div>
+
+<div class="card">
+    <h3 style="margin:0 0 10px;font-size:14px">📋 {{ _('Voorbeeld van te importeren regels') }} ({{ [matrix.entries|length, 120]|min }} / {{ matrix.entries|length }})</h3>
+    <div class="table-wrap"><table style="font-size:12px">
+        <tr>
+            <th>{{ _('Datum') }}</th><th>{{ _('Code') }}</th><th>{{ _('Product') }}</th>
+            <th>{{ _('Aantal') }}</th><th>{{ _('Status') }}</th>
+        </tr>
+        {% for e in matrix.entries[:120] %}
+        <tr style="background:{{ '#fffdf2' if e.exists else '#fff' }}">
+            <td style="white-space:nowrap;font-weight:600">{{ e.prod_date.strftime('%d-%m-%Y') }}</td>
+            <td style="font-family:monospace">{{ e.article_code or '—' }}</td>
+            <td>{{ e.article_name }}</td>
+            <td style="font-weight:700">{{ '%g'|format(e.qty) }}</td>
+            <td>
+                {% if e.exists %}<span class="badge" style="background:#fef3c7;color:#92400e">{{ _('al gepland') }}</span>
+                {% else %}<span class="badge badge-active">{{ _('nieuw') }}</span>{% endif %}
+            </td>
+        </tr>
+        {% endfor %}
+    </table></div>
+</div>
+{% else %}
+{# ─── шаг 2: предпросмотр и маппинг плоской таблицы ─── #}
 <div class="card" style="margin-bottom:12px">
     <h3 style="margin:0 0 8px;font-size:15px">2 · {{ _('Check the columns') }}</h3>
     <p style="font-size:12px;color:#666;margin:0 0 10px">
@@ -203,6 +291,7 @@
     </div>
     {% endfor %}
 </div>
+{% endif %}
 {% endif %}
 {% endif %}
 {% endblock %}

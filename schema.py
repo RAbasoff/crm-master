@@ -127,6 +127,20 @@ def _ensure_model_columns(cur):
             try:
                 cur.execute(sql)
                 changed.append(f"{tname}.{col.name}")
+                if tname == 'machine' and col.name == 'in_planning':
+                    # Eenmalig: niet-productiemachines (test, lift, draaitafel, metaaldetector, snelport, vriestoen, buiten gebruik) standaard uit planning
+                    cur.execute("""
+                        UPDATE machine SET in_planning = 0
+                        WHERE lower(name) LIKE '%test machine%'
+                           OR lower(name) LIKE '%lift %'
+                           OR lower(name) LIKE '%draaitafel%'
+                           OR lower(name) LIKE '%metaaldetector%'
+                           OR lower(name) LIKE '%loma %'
+                           OR lower(name) LIKE '%snelport%'
+                           OR lower(name) LIKE '%vriestoen%'
+                           OR lower(name) = 'steen'
+                           OR lower(coalesce(status, '')) IN ('offline', 'retired', 'disposed')
+                    """)
             except Exception as e:
                 errors.append(f"{tname}.{col.name}: {e}")
     return changed, errors
@@ -2489,3 +2503,40 @@ def ensure_fault_reasons():
         db.session.rollback()
         print(f"ensure_fault_reasons skip: {e}")
     return created
+
+
+def ensure_planning_machine_columns():
+    """Идемпотентное добавление in_planning и planning_hours_per_day в таблицу machine."""
+    try:
+        from models import db
+        conn = db.engine.raw_connection()
+        cur = conn.cursor()
+        cur.execute("PRAGMA table_info([machine])")
+        cols = {r[1] for r in cur.fetchall()}
+        if not cols:
+            conn.close()
+            return
+        added_ip = False
+        if 'in_planning' not in cols:
+            cur.execute("ALTER TABLE [machine] ADD COLUMN [in_planning] BOOLEAN NOT NULL DEFAULT 1")
+            added_ip = True
+        if 'planning_hours_per_day' not in cols:
+            cur.execute("ALTER TABLE [machine] ADD COLUMN [planning_hours_per_day] FLOAT")
+        if added_ip:
+            cur.execute("""
+                UPDATE machine SET in_planning = 0
+                WHERE lower(name) LIKE '%test machine%'
+                   OR lower(name) LIKE '%lift %'
+                   OR lower(name) LIKE '%draaitafel%'
+                   OR lower(name) LIKE '%metaaldetector%'
+                   OR lower(name) LIKE '%loma %'
+                   OR lower(name) LIKE '%snelport%'
+                   OR lower(name) LIKE '%vriestoen%'
+                   OR lower(name) = 'steen'
+                   OR lower(coalesce(status, '')) IN ('offline', 'retired', 'disposed')
+            """)
+            print("PLANNING COLS: added machine.in_planning & planning_hours_per_day")
+        conn.commit()
+        conn.close()
+    except Exception as e:
+        print(f"ensure_planning_machine_columns ERROR: {e}")

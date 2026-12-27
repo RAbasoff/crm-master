@@ -1,0 +1,252 @@
+{# ── Dashboard voor de Planner (Vandaag voor Werkplanning) ── #}
+{% if planner_dash %}
+{% set pd = planner_dash %}
+<style>
+.pd-kpi-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(175px,1fr)); gap:10px; margin-bottom:14px; }
+.pd-kpi { background:#fff; border-radius:14px; padding:14px 16px; border:1px solid #e5eaf1; border-left:4px solid #3498db; text-decoration:none; color:inherit; display:block; transition:transform .12s; }
+.pd-kpi:hover { transform:translateY(-2px); box-shadow:0 4px 14px rgba(0,0,0,.06); }
+.pd-kpi .n { font-size:26px; font-weight:800; line-height:1.1; color:#1a1a2e; }
+.pd-kpi .l { font-size:11px; font-weight:700; color:#64748b; text-transform:uppercase; letter-spacing:.4px; margin-top:4px; }
+.pd-kpi .s { font-size:11.5px; color:#475569; margin-top:4px; }
+.pd-actions { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:16px; }
+.pd-actions a { text-decoration:none; padding:9px 14px; border-radius:10px; font-size:13px; font-weight:700; display:inline-flex; align-items:center; gap:6px; }
+.pd-main { display:grid; grid-template-columns:1.35fr 1fr; gap:16px; margin-bottom:16px; align-items:start; }
+@media (max-width: 960px) { .pd-main { grid-template-columns:1fr; } }
+.pd-card { background:#fff; border:1px solid #e5eaf1; border-radius:14px; padding:16px; }
+.pd-card h2 { margin:0 0 12px; font-size:15px; color:#1a1a2e; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; }
+.pd-badge { display:inline-block; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:700; }
+.pd-ws-row { padding:8px 0; border-bottom:1px dashed #e8edf3; }
+.pd-ws-row:last-child { border-bottom:none; }
+.pd-bar-bg { height:8px; background:#eef2f7; border-radius:99px; overflow:hidden; margin-top:5px; }
+.pd-bar-fg { height:100%; border-radius:99px; }
+.dark-mode .pd-kpi, .dark-mode .pd-card { background:#1e2433; border-color:#2d3548; color:#e2e8f0; }
+.dark-mode .pd-kpi .n, .dark-mode .pd-card h2 { color:#f8fafc; }
+</style>
+
+<div class="pd-kpi-grid">
+    <a href="/planning/production" class="pd-kpi" style="border-left-color:#3498db">
+        <div class="n">{{ pd.kpis.today_done }}<span style="font-size:15px;color:#94a3b8;font-weight:600">/{{ pd.kpis.today_total }}</span></div>
+        <div class="l">Productie vandaag</div>
+        <div class="s">
+            {{ pd.kpis.today_inprog }} bezig · {{ pd.kpis.today_done }} gereed
+            {% if pd.kpis.overdue_plans %}<span style="color:#dc2626;font-weight:700"> · ⚠️ {{ pd.kpis.overdue_plans }} achterstallig</span>{% endif %}
+        </div>
+    </a>
+    <a href="/planning" class="pd-kpi" style="border-left-color:#8b5cf6">
+        <div class="n">{{ pd.kpis.tomorrow_total }}</div>
+        <div class="l">Gepland morgen ({{ pd.tomorrow.strftime('%d-%m') }})</div>
+        <div class="s">Open weekplanning bekijken →</div>
+    </a>
+    <a href="/planning/load" class="pd-kpi" style="border-left-color:{% if pd.kpis.down_machines > 0 %}#e74c3c{% else %}#27ae60{% endif %}">
+        <div class="n">
+            <span style="color:#16a34a">{{ pd.kpis.free_machines }}</span><span style="font-size:14px;color:#94a3b8"> vrij · </span>
+            <span style="color:#2563eb">{{ pd.kpis.busy_machines }}</span><span style="font-size:14px;color:#94a3b8"> bezet</span>
+        </div>
+        <div class="l">Machines vandaag</div>
+        <div class="s">
+            {% if pd.kpis.down_machines %}
+            <span style="color:#dc2626;font-weight:700">⚠️ {{ pd.kpis.down_machines }} storing / OH / buiten gebruik</span>
+            {% else %}
+            <span style="color:#16a34a;font-weight:600">Alle productiemachines beschikbaar</span>
+            {% endif %}
+        </div>
+    </a>
+    <a href="/planning/orders" class="pd-kpi" style="border-left-color:#e67e22">
+        <div class="n">{{ pd.kpis.open_orders }}</div>
+        <div class="l">Open klantorders</div>
+        <div class="s">{{ pd.upcoming_lines|length }} leveringen binnen 7 dagen</div>
+    </a>
+</div>
+
+<div class="pd-actions">
+    <a href="/planning" style="background:#1a1a2e;color:#fff">📅 Weekplanning</a>
+    <a href="/planning/load" style="background:#e74c3c;color:#fff">🔥 Machinebelasting</a>
+    <a href="/planning/production" style="background:#3498db;color:#fff">➕ Nieuwe productie</a>
+    <a href="/planning/orders" style="background:#27ae60;color:#fff">📋 Klantorders</a>
+    <a href="/planning/orders/import" style="background:#0f766e;color:#fff">📥 Excel importeren</a>
+    <a href="/planning/floor" style="background:#f39c12;color:#fff">🏭 Werkvloer</a>
+</div>
+
+<div class="pd-main">
+    {# ── Links: Productie vandaag & morgen ── #}
+    <div class="pd-card">
+        <h2>
+            <span>📋 Productie vandaag ({{ pd.today.strftime('%d-%m-%Y') }}) & morgen</span>
+            <a href="/planning/production" style="font-size:12px;color:#2563eb;text-decoration:none;font-weight:700">Alle productie →</a>
+        </h2>
+        {% set combined = [] %}
+        {% for p in pd.today_plans %}{% set _ = combined.append(('Vandaag', p)) %}{% endfor %}
+        {% for p in pd.tomorrow_plans %}{% set _ = combined.append(('Morgen', p)) %}{% endfor %}
+        {% if combined %}
+        <div class="table-wrap">
+            <table style="font-size:12.5px;width:100%">
+                <thead>
+                    <tr style="background:#f8fafc;color:#475569">
+                        <th style="text-align:left;padding:7px">Dag</th>
+                        <th style="text-align:left;padding:7px">Product</th>
+                        <th style="text-align:right;padding:7px">Aantal</th>
+                        <th style="text-align:left;padding:7px">Machine</th>
+                        <th style="text-align:right;padding:7px">Uren</th>
+                        <th style="text-align:left;padding:7px">Status</th>
+                        <th style="text-align:right;padding:7px">Actie</th>
+                    </tr>
+                </thead>
+                <tbody>
+                {% for dag_lbl, p in combined[:14] %}
+                <tr style="border-bottom:1px solid #f1f5f9;{% if p.status == 'done' %}opacity:.65{% endif %}">
+                    <td style="padding:7px;white-space:nowrap">
+                        <span class="pd-badge" style="background:{{ '#dbeafe;color:#1d4ed8' if dag_lbl == 'Vandaag' else '#ede9fe;color:#6d28d9' }}">{{ dag_lbl }}</span>
+                        {% if p.shift %}<span style="font-size:10px;color:#64748b">S{{ p.shift }}</span>{% endif %}
+                    </td>
+                    <td style="padding:7px;font-weight:700;color:#1e293b">
+                        {{ p.article_name }}
+                        {% if p.work_order %}<span style="font-weight:400;color:#64748b;font-size:11px">· WO {{ p.work_order }}</span>{% endif %}
+                    </td>
+                    <td style="padding:7px;text-align:right;font-weight:700;white-space:nowrap">{{ '%g'|format(p.qty or 0) }} {{ p.unit or '' }}</td>
+                    <td style="padding:7px;white-space:nowrap">
+                        {% if p.machine %}🔧 {{ p.machine.name }}{% elif p.machine_name %}🔧 {{ p.machine_name }}{% else %}<span style="color:#94a3b8">—</span>{% endif %}
+                    </td>
+                    <td style="padding:7px;text-align:right;white-space:nowrap">
+                        {% if p.hours %}<b>{{ '%g'|format(p.hours) }}u</b>{% else %}<span style="color:#d97706">— u</span>{% endif %}
+                    </td>
+                    <td style="padding:7px;white-space:nowrap">
+                        {% if p.status == 'done' %}<span class="pd-badge" style="background:#dcfce7;color:#166534">✅ Gereed</span>
+                        {% elif p.status == 'in_progress' %}<span class="pd-badge" style="background:#dbeafe;color:#1d4ed8">▶ Bezig</span>
+                        {% else %}<span class="pd-badge" style="background:#fef3c7;color:#92400e">Gepland</span>{% endif %}
+                    </td>
+                    <td style="padding:7px;text-align:right;white-space:nowrap">
+                        {% if p.status == 'planned' %}
+                        <form method="POST" action="/planning/stage/{{ p.id }}/start" style="display:inline">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <button type="submit" class="btn btn-sm" style="background:#e67e22;color:#fff;padding:3px 8px;font-size:11px">▶ Start</button>
+                        </form>
+                        {% elif p.status == 'in_progress' %}
+                        <form method="POST" action="/planning/stage/{{ p.id }}/finish" style="display:inline">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <button type="submit" class="btn btn-sm" style="background:#27ae60;color:#fff;padding:3px 8px;font-size:11px">✅ Gereed</button>
+                        </form>
+                        {% else %}—{% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <div style="padding:22px;text-align:center;color:#64748b;background:#f8fafc;border-radius:10px">
+            <div style="font-size:28px;margin-bottom:6px">📅</div>
+            <div style="font-weight:700;margin-bottom:4px">Nog geen productie ingepland voor vandaag of morgen</div>
+            <div style="font-size:12px;margin-bottom:12px">Importeer een Excel-planning of voeg direct een productie-regel toe.</div>
+            <a href="/planning/orders/import" class="btn btn-sm" style="background:#0f766e;color:#fff;text-decoration:none">📥 Excel importeren</a>
+            <a href="/planning/production" class="btn btn-sm" style="background:#3498db;color:#fff;text-decoration:none;margin-left:6px">➕ Productie toevoegen</a>
+        </div>
+        {% endif %}
+
+        {# Snelle lijn-presets #}
+        {% if pd.presets %}
+        <div style="margin-top:14px;padding-top:12px;border-top:1px solid #eef2f7">
+            <div style="font-size:11px;font-weight:700;color:#64748b;margin-bottom:6px;text-transform:uppercase">⚡ Snel plannen per lijn / machine</div>
+            <div style="display:flex;gap:5px;flex-wrap:wrap">
+                {% for pr in pd.presets[:12] %}
+                <a href="/planning/production?machine_id={{ pr.machine_id }}"
+                   style="text-decoration:none;font-size:11.5px;font-weight:600;padding:4px 10px;border-radius:999px;border:1px solid #cbd5e1;background:#f8fafc;color:#1e293b">
+                    {{ pr.label }}
+                </a>
+                {% endfor %}
+            </div>
+        </div>
+        {% endif %}
+    </div>
+
+    {# ── Rechts: Machinebezetting vandaag per afdeling + storingen/OH ── #}
+    <div style="display:flex;flex-direction:column;gap:14px">
+        <div class="pd-card">
+            <h2>
+                <span>🔥 Machinebezetting vandaag</span>
+                <a href="/planning/load" style="font-size:12px;color:#2563eb;text-decoration:none;font-weight:700">Volledige kaart →</a>
+            </h2>
+            {% for ws in pd.workshops_summary %}
+            {% set pct = (ws.planned_h / ws.avail_h * 100) if ws.avail_h > 0 else (100 if ws.planned_h > 0 else 0) %}
+            <div class="pd-ws-row">
+                <div style="display:flex;justify-content:space-between;align-items:center;font-size:12.5px;gap:8px">
+                    <strong>{{ ws.icon }} {{ ws.label }}</strong>
+                    <span style="font-size:11.5px;color:#475569;white-space:nowrap">
+                        {% if ws.down %}<span style="color:#dc2626;font-weight:700">⛔ {{ ws.down }} niet beschikbaar</span> · {% endif %}
+                        <span style="color:#2563eb;font-weight:700">{{ ws.busy }} bezet</span> ·
+                        <span style="color:#16a34a">{{ ws.free }} vrij</span>
+                        {% if ws.planned_h %} · <b>{{ '%g'|format(ws.planned_h) }}u</b>{% endif %}
+                    </span>
+                </div>
+                <div class="pd-bar-bg">
+                    <div class="pd-bar-fg" style="width:{{ [pct, 100]|min }}%;background:{% if pct > 100 %}#dc2626{% elif pct >= 80 %}#f59e0b{% elif pct > 0 %}#3498db{% else %}#22c55e{% endif %};opacity:{{ '0.25' if pct == 0 else '1' }}"></div>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+
+        {% if pd.down_machines %}
+        <div class="pd-card" style="border-left:4px solid #e74c3c">
+            <h2><span>⚠️ Niet beschikbaar vandaag ({{ pd.down_machines|length }})</span></h2>
+            <div style="display:flex;flex-direction:column;gap:6px">
+                {% for dm in pd.down_machines[:8] %}
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 10px;background:#fef2f2;border-radius:8px;font-size:12px">
+                    <div>
+                        <strong>{{ dm.name }}</strong>
+                        <span style="color:#64748b;font-size:11px">· {{ dm.workshop_label }}</span>
+                        {% if dm.reasons %}<div style="font-size:11px;color:#991b1b">{{ dm.reasons|join(' · ') }}</div>{% endif %}
+                    </div>
+                    <a href="/planning/load?workshop={{ dm.workshop_key }}" style="font-size:11px;color:#b91c1c;font-weight:700;text-decoration:none;white-space:nowrap">Bekijk →</a>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+        {% endif %}
+    </div>
+</div>
+
+{# ── Verwachte leveringen komende 7 dagen ── #}
+<div class="pd-card" style="margin-bottom:16px">
+    <h2>
+        <span>🚚 Verwachte leveringen (komende 7 dagen)</span>
+        <a href="/planning/orders" style="font-size:12px;color:#2563eb;text-decoration:none;font-weight:700">Alle klantorders →</a>
+    </h2>
+    {% if pd.upcoming_lines %}
+    <div class="table-wrap">
+        <table style="font-size:12.5px;width:100%">
+            <thead>
+                <tr style="background:#f8fafc;color:#475569">
+                    <th style="text-align:left;padding:7px">Leverdatum</th>
+                    <th style="text-align:left;padding:7px">Order</th>
+                    <th style="text-align:left;padding:7px">Klant</th>
+                    <th style="text-align:left;padding:7px">Product</th>
+                    <th style="text-align:right;padding:7px">Aantal</th>
+                    <th style="text-align:left;padding:7px">Type</th>
+                </tr>
+            </thead>
+            <tbody>
+            {% for ln in pd.upcoming_lines %}
+            {% set is_od = ln.ship_date and ln.ship_date < pd.today %}
+            <tr style="border-bottom:1px solid #f1f5f9;background:{{ '#fef2f2' if is_od else '#fff' }}">
+                <td style="padding:7px;font-weight:700;color:{{ '#dc2626' if is_od else '#1e293b' }};white-space:nowrap">
+                    {{ ln.ship_date.strftime('%d-%m-%Y') if ln.ship_date else '—' }}{% if is_od %} ⚠️{% endif %}
+                </td>
+                <td style="padding:7px">
+                    {% if ln.order %}<a href="/planning/orders/{{ ln.order.id }}" style="font-weight:700;color:#2563eb;text-decoration:none">{{ ln.order.order_no }}</a>{% else %}—{% endif %}
+                </td>
+                <td style="padding:7px">{{ ln.order.client_name if ln.order else '—' }}</td>
+                <td style="padding:7px;font-weight:600">{{ ln.article_name }}</td>
+                <td style="padding:7px;text-align:right;font-weight:700;white-space:nowrap">{{ '%g'|format(ln.qty or 0) }} {{ ln.unit or '' }}</td>
+                <td style="padding:7px">
+                    {% if ln.fulfilment == 'stock' %}<span class="pd-badge" style="background:#dcfce7;color:#166534">Uit voorraad</span>
+                    {% else %}<span class="pd-badge" style="background:#dbeafe;color:#1d4ed8">Productie</span>{% endif %}
+                </td>
+            </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <div style="color:#64748b;font-size:12.5px;padding:8px 0">Geen klantorders met leverdatum in de komende 7 dagen.</div>
+    {% endif %}
+</div>
+{% endif %}

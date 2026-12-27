@@ -240,9 +240,25 @@ def planning_production():
         q = q.filter(PlanProduction.prod_date <= (f_to.date() if hasattr(f_to, 'date') else f_to))
     items = (q.options(db.joinedload(PlanProduction.machine))
              .order_by(PlanProduction.prod_date.asc(), PlanProduction.priority.desc(), PlanProduction.id.asc()).limit(500).all())
-    machines = Machine.query.order_by(Machine.name).all()
+    all_machines = Machine.query.order_by(Machine.name).all()
+    show_all_m = str(request.args.get('all_machines') or '').lower() in ('1', 'true', 'on')
+    if show_all_m:
+        machines = all_machines
+    else:
+        machines = [m for m in all_machines if getattr(m, 'in_planning', True) is not False]
+        if f_machine and not any(m.id == f_machine for m in machines):
+            em = next((m for m in all_machines if m.id == f_machine), None)
+            if em:
+                machines.append(em)
+    machines_grouped = {}
+    for m in machines:
+        wk, wlbl, wicon = machine_workshop_info(m)
+        machines_grouped.setdefault(wlbl, []).append(m)
+    presets = get_quick_line_presets(all_machines)
     return render_template('planning_production.html', items=items,
-                           machines=machines, edit=edit,
+                           machines=machines, machines_grouped=machines_grouped,
+                           show_all_m=show_all_m, presets=presets,
+                           edit=edit,
                            today=anchor.isoformat(), statuses=STATUS_LABELS,
                            f_status=f_status, f_search=f_search,
                            f_machine=f_machine,
@@ -583,21 +599,31 @@ def planning_production_consume(item_id):
 
 # ──────────────────── карта загрузки станков (Ф2) ────────────────────
 
-DAY_CAPACITY_HOURS = 16  # 2 смены × 8 ч (по умолчанию)
-# Часы, которые «съедает» день с конфликтом (поломка / ТО / обслуживание):
-# одна смена из двух. Используется для % загрузки = занято / (доступно).
-BLOCKED_HOURS_PER_CONFLICT_DAY = 8
+from blueprints.planning_helpers import (
+    DAY_CAPACITY_HOURS,
+    BLOCKED_HOURS_PER_CONFLICT_DAY,
+    WORKSHOP_LABELS,
+    WORKSHOP_ORDER,
+    get_quick_line_presets,
+    estimate_stage_hours,
+    is_working_day,
+    compute_conflicts_range,
+    day_availability,
+    compute_load_grid,
+    get_planner_prefs,
+    machine_workshop_info,
+)
 
 
 def _request_capacity(default=DAY_CAPACITY_HOURS):
-    """Мощность дня из запроса (?cap=8..16) — для планирования загрузки."""
+    """Мощность дня из запроса (?cap=4..24) — для планирования загрузки."""
     try:
         cap = float(request.args.get('cap') or default)
     except Exception:
         cap = float(default)
     if cap <= 0:
         cap = float(default)
-    return min(16.0, max(4.0, cap))
+    return min(24.0, max(4.0, cap))
 
 
 def _day_available(machine_id, day, day_tags, capacity=None):
@@ -610,22 +636,19 @@ def _day_available(machine_id, day, day_tags, capacity=None):
 
 
 def _day_conflict_labels(machine_id, day):
-    """Что мешает работать станку в этот день: ['Breakdown: …', 'TO: …']."""
+    """Что мешает работать станку в этот день: ['Storing: …', 'TO: …']."""
     if not machine_id or not day:
         return []
     d = day.date() if hasattr(day, 'date') else day
     ws, we = _week_bounds(d)
-    day_tags, alerts = _week_conflicts(ws, we)
-    tags = (day_tags.get(machine_id) or {}).get(d) or []
-    if not tags:
-        return []
+    faults_by_md, to_by_md, alerts = compute_conflicts_range(ws, we)
     al = alerts.get(machine_id) or {}
     labels = []
-    if 'fault' in tags:
-        labels.extend(['Breakdown: ' + x for x in (al.get('faults') or ['?'])[:3]])
-    if 'to' in tags or 'mro' in tags:
+    if (faults_by_md.get(machine_id) or {}).get(d):
+        labels.extend(['Storing: ' + x for x in (al.get('faults') or ['?'])[:3]])
+    if (to_by_md.get(machine_id) or {}).get(d):
         labels.extend(['TO: ' + x for x in (al.get('to') or ['?'])[:3]])
-    return labels or ['maintenance']
+    return labels
 
 
 def _strict_mode():
@@ -638,96 +661,16 @@ def _set_strict_mode(on):
 
 
 def _week_conflicts(week_start, week_end):
-    """Конфликты «машина × день»: поломка (заявка) и ТО (план).
-
-    Возвращает (day_tags, alerts):
-      day_tags: {machine_id: {date: ['fault'|'to', ...]}} — дни действия;
-      alerts:   {machine_id: {'faults': [...], 'to': [...]}} — плашки строки.
-    Заявки со статусом 'rejected' игнорируются; закрытые действуют только до
-    resolved_at; открытые — до закрытия (но красным помечается лишь день с планом).
-    """
-    day_tags, alerts = {}, {}
-
-    def _add(mid, d, tag):
-        if mid and week_start <= d <= week_end:
-            day_tags.setdefault(mid, {}).setdefault(d, []).append(tag)
-
-    def _alert(mid, kind, text):
-        alerts.setdefault(mid, {'faults': [], 'to': []})[kind].append(text)
-
-    ws_stages, we_stages = week_start, week_end
-    ws_dt = datetime.combine(week_start, datetime.min.time())
-    we_dt = datetime.combine(week_end + timedelta(days=1), datetime.min.time())
-    for f in (FaultReport.query
-              .filter(FaultReport.machine_id.isnot(None),
-                      FaultReport.status != 'rejected',
-                      FaultReport.created_at < we_dt,
-                      db.or_(FaultReport.resolved_at.is_(None), FaultReport.resolved_at >= ws_dt))
-              .all()):
-        st = (f.status or '').lower()
-        if st == 'rejected':
-            continue
-        start = f.created_at.date() if f.created_at else None
-        if start is None:
-            continue
-        resolved = f.resolved_at.date() if f.resolved_at else None
-        if st in ('closed', 'resolved', 'done', 'cancelled'):
-            end = resolved or start
-        else:
-            end = resolved or week_end
-        if end < week_start or start > week_end:
-            continue
-        d = max(start, week_start)
-        while d <= min(end, week_end):
-            _add(f.machine_id, d, 'fault')
-            d += timedelta(days=1)
-        if week_start <= end and start <= week_end:
-            _alert(f.machine_id, 'faults',
-                   f'#{f.serial_no or f.id} {f.title or ""} ({st}, {start.strftime("%d.%m")})')
-    for pl in (MaintenancePlan.query
-               .filter(MaintenancePlan.machine_id.isnot(None),
-                       MaintenancePlan.status != 'cancelled',
-                       MaintenancePlan.planned_start <= week_end)
-               .all()):
-        if not pl.planned_start:
-            continue
-        start = pl.planned_start.date() if hasattr(pl.planned_start, 'date') else pl.planned_start
-        if pl.planned_end:
-            end = pl.planned_end.date() if hasattr(pl.planned_end, 'date') else pl.planned_end
-        elif pl.window_days:
-            end = start + timedelta(days=max(int(pl.window_days or 0) - 1, 0))
-        else:
-            end = start
-        if end < week_start or start > week_end:
-            continue
-        d = max(start, week_start)
-        while d <= min(end, week_end):
-            _add(pl.machine_id, d, 'to')
-            d += timedelta(days=1)
-        if week_start <= end and start <= week_end:
-            _alert(pl.machine_id, 'to',
-                   f'#{pl.id} {pl.title or ""} ({start.strftime("%d.%m")})')
-    from models import EquipmentMaintenance
-    for em in (EquipmentMaintenance.query
-               .filter(EquipmentMaintenance.machine_id.isnot(None),
-                       db.or_(EquipmentMaintenance.date.between(week_start, week_end),
-                              EquipmentMaintenance.next_date.between(week_start, week_end)))
-               .all()):
-        d0 = em.date
-        if hasattr(d0, 'date'):
-            d0 = d0.date()
-        if d0 is None:
-            continue
-        days_em = [d0]
-        if em.next_date:
-            d1 = em.next_date.date() if hasattr(em.next_date, 'date') else em.next_date
-            if d1:
-                days_em.append(d1)
-        for dd in days_em:
-            _add(em.machine_id, dd, 'mro')
-            if week_start <= dd <= week_end:
-                _alert(em.machine_id, 'to',
-                       f'#{em.number or em.id} {em.name or ""} ({dd.strftime("%d.%m")})')
+    """Совместимая обёртка над compute_conflicts_range (честный учёт без вечной покраски будущего)."""
+    today = now_local().date()
+    faults_by_md, to_by_md, alerts = compute_conflicts_range(week_start, week_end, today=today)
+    day_tags = {}
+    for mid, dmap in faults_by_md.items():
+        for d in dmap:
+            day_tags.setdefault(mid, {}).setdefault(d, []).append('fault')
+    for mid, dmap in to_by_md.items():
+        for d in dmap:
+            day_tags.setdefault(mid, {}).setdefault(d, []).append('to')
     return day_tags, alerts
 
 
@@ -735,83 +678,45 @@ def _week_conflicts(week_start, week_end):
 @login_required
 @role_required('admin', 'director', 'planner', 'technician')
 def planning_load():
-    """Карта загрузки «машина × день»: план, часы, конфликты (поломка/ТО/
-    перегрузка /дубль плана). ?cap=4..16 — мощность дня для планирования."""
+    """Карта загрузки «машина × день»: честная загрузка по цехам, смены, быстрый ввод."""
     anchor = _anchor_date()
-    cap = _request_capacity()
+    prefs = get_planner_prefs(request.args)
+    cap = prefs['cap']
+    inc_wk = prefs['include_weekends']
     week_start, week_end = _week_bounds(anchor)
     days = [week_start + timedelta(days=i) for i in range(7)]
-    day_tags, alerts = _week_conflicts(week_start, week_end)
 
-    plans = PlanProduction.query.filter(
-        PlanProduction.prod_date.between(week_start, week_end),
-        PlanProduction.status != 'cancelled',
-        PlanProduction.count_in_load.isnot(False)).all()
-    machine_ids = {p.machine_id for p in plans if p.machine_id}
-    machine_ids |= set(alerts.keys())
-    machines = (Machine.query.filter(Machine.id.in_(list(machine_ids) or [-1]))
-                .order_by(Machine.name).all())
+    grid, totals = compute_load_grid(
+        days,
+        default_cap=cap,
+        include_weekends=inc_wk,
+        only_planning=not prefs['show_all'],
+        workshop_filter=prefs['workshop'],
+        only_busy=prefs['only_busy'],
+        show_empty_machines=True,
+    )
+    all_machines = Machine.query.order_by(Machine.name).all()
+    workshops = [(k, WORKSHOP_LABELS[k][0], WORKSHOP_LABELS[k][1]) for k in WORKSHOP_ORDER]
+    presets = get_quick_line_presets(all_machines)
 
-    rows = []
-    cells = {}
-    free_names = {}
-    for p in plans:
-        if p.machine_id:
-            key = ('m', p.machine_id)
-        else:
-            nm = (p.machine_name or '').strip().lower()
-            if not nm:
-                continue
-            key = ('n', nm)
-            free_names.setdefault(nm, (p.machine_name or '').strip())
-        cells.setdefault(key, {}).setdefault(p.prod_date, []).append(p)
-    for m in machines:
-        rows.append({'label': m.name, 'key': ('m', m.id),
-                     'alerts': alerts.get(m.id, {'faults': [], 'to': []})})
-    for nm in sorted(free_names):
-        rows.append({'label': free_names[nm], 'key': ('n', nm),
-                     'alerts': {'faults': [], 'to': []}})
-
-    grid = []
-    for row in rows:
-        week_hours = 0.0
-        week_cells = []
-        for d in days:
-            items = cells.get(row['key'], {}).get(d, [])
-            total = sum((i.hours or 0) for i in items)
-            week_hours += total
-            tags = (list(day_tags.get(row['key'][1], {}).get(d, []))
-                    if row['key'][0] == 'm' else [])
-            avail = (_day_available(row['key'][1], d, day_tags, cap)
-                     if row['key'][0] == 'm' else cap)
-            pct = round(total / avail * 100, 0) if avail > 0 else (100.0 if total else 0.0)
-            if total > avail:
-                tags.append('overload')
-            wo_counts = {}
-            for i in items:
-                if i.work_order:
-                    wo_counts[i.work_order] = wo_counts.get(i.work_order, 0) + 1
-            if any(v > 1 for v in wo_counts.values()):
-                tags.append('duplicate')
-            # красный только там, где есть ПЛАН и конфликт с ним
-            hot = bool(items) and bool(tags)
-            week_cells.append({'date': d, 'plans': items, 'total': total,
-                               'tags': tags if items else [], 'hot': hot,
-                               'avail': avail, 'pct': pct,
-                               'blocked': max(cap - avail, 0),
-                               'used': total,
-                               'free_h': max(avail - total, 0),
-                               'overload_h': max(total - avail, 0)})
-        grid.append({'label': row['label'], 'cells': week_cells,
-                     'week_hours': week_hours, 'alerts': row['alerts'],
-                     'machine_id': row['key'][1] if row['key'][0] == 'm' else None,
-                     'free_name': row['key'][1] if row['key'][0] == 'n' else None})
-    return render_template('planning_load.html', grid=grid, days=days,
-                           week_start=week_start, week_end=week_end,
-                           prev_d=(week_start - timedelta(days=1)).isoformat(),
-                           next_d=(week_end + timedelta(days=1)).isoformat(),
-                           capacity=cap, day_cap=cap,
-                           strict_mode=_strict_mode())
+    from blueprints.planning_helpers import nl_date_short
+    return render_template(
+        'planning_load.html',
+        grid=grid, days=days, today_d=now_local().date().isoformat(), nl_date_short=nl_date_short,
+        week_start=week_start, week_end=week_end,
+        prev_d=(week_start - timedelta(days=1)).isoformat(),
+        next_d=(week_end + timedelta(days=1)).isoformat(),
+        capacity=cap, day_cap=cap,
+        include_weekends=inc_wk,
+        show_all=prefs['show_all'],
+        only_busy=prefs['only_busy'],
+        workshop_filter=prefs['workshop'],
+        workshops=workshops,
+        machines=all_machines,
+        presets=presets,
+        totals=totals,
+        strict_mode=_strict_mode(),
+    )
 
 
 @bp.route('/planning/strict', methods=['POST'])
@@ -876,110 +781,82 @@ def api_planning_move(item_id):
 @login_required
 @role_required('admin', 'director', 'planner', 'technician')
 def planning_load_forecast():
-    """Прогноз загрузки: 4 недели вперёд, свободные окна, перегрузка, heatmap."""
+    """Прогноз загрузки: 4 недели вперёд, честные свободные окна, перегрузка от avail, heatmap."""
     anchor = _anchor_date()
+    prefs = get_planner_prefs(request.args)
+    cap = prefs['cap']
+    inc_wk = prefs['include_weekends']
     week_start, _ = _week_bounds(anchor)
     today = now_local().date()
     horizon_weeks = safe_int(request.args.get('weeks')) or 4
     horizon_weeks = min(max(horizon_weeks, 1), 12)
     forecast_start = week_start
     forecast_end = week_start + timedelta(days=horizon_weeks * 7 - 1)
+    grid_days = [forecast_start + timedelta(days=i) for i in range(horizon_weeks * 7)]
 
-    # collect all production plans in the forecast window
-    plans = PlanProduction.query.filter(
-        PlanProduction.prod_date.between(forecast_start, forecast_end),
-        PlanProduction.status != 'cancelled',
-        PlanProduction.count_in_load.isnot(False)).all()
+    grid, _ = compute_load_grid(
+        grid_days,
+        default_cap=cap,
+        include_weekends=inc_wk,
+        only_planning=not prefs['show_all'],
+        workshop_filter=prefs['workshop'],
+        only_busy=False,
+        show_empty_machines=True,
+    )
 
-    # collect conflicts (faults + TO) for the window
-    day_tags, alerts = _week_conflicts(forecast_start, forecast_end)
-
-    # build machine list
-    machine_ids = {p.machine_id for p in plans if p.machine_id}
-    machine_ids |= set(alerts.keys())
-    machines = (Machine.query.filter(Machine.id.in_(list(machine_ids) or [-1]))
-                .order_by(Machine.name).all())
-
-    # also include free-name "machines" (not in registry)
-    free_names = {}
-    for p in plans:
-        if not p.machine_id and p.machine_name:
-            nm = p.machine_name.strip().lower()
-            free_names.setdefault(nm, p.machine_name.strip())
-
-    # build per-machine daily data
-    def _build_rows():
-        rows = []
-        # indexed plans by (machine_key, date)
-        cells = {}
-        for p in plans:
-            if p.machine_id:
-                key = ('m', p.machine_id)
-            else:
-                nm = (p.machine_name or '').strip().lower()
-                if not nm:
-                    continue
-                key = ('n', nm)
-            cells.setdefault(key, {}).setdefault(p.prod_date, []).append(p)
-
-        for m in machines:
-            key = ('m', m.id)
-            rows.append({'label': m.name, 'key': key, 'machine_id': m.id,
-                         'alerts': alerts.get(m.id, {'faults': [], 'to': []}),
-                         'cells': {}})
-        for nm in sorted(free_names):
-            key = ('n', nm)
-            rows.append({'label': free_names[nm], 'key': key, 'machine_id': None,
-                         'alerts': {'faults': [], 'to': []},
-                         'cells': {}})
-
-        for row in rows:
-            for i in range(horizon_weeks * 7):
-                d = forecast_start + timedelta(days=i)
-                items = cells.get(row['key'], {}).get(d, [])
-                total = sum((it.hours or 0) for it in items)
-                avail = (_day_available(row['key'][1], d, day_tags)
-                         if row['key'][0] == 'm' else float(DAY_CAPACITY_HOURS))
-                free = max(avail - total, 0)
-                overload = max(total - DAY_CAPACITY_HOURS, 0)
-                tags = (list(day_tags.get(row['key'][1], {}).get(d, []))
-                        if row['key'][0] == 'm' else [])
-                if overload > 0:
-                    tags.append('overload')
-                # fill ratio for heatmap color: занято / доступно (16 ч − конфликты)
-                ratio = (total / avail) if avail else (1.0 if total else 0.0)
-                if total == 0:
-                    color = '#ecf0f1'   # empty
-                elif ratio < 0.5:
-                    color = '#2ecc71'   # green
-                elif ratio < 0.8:
-                    color = '#f1c40f'   # yellow
-                elif ratio <= 1.0:
-                    color = '#e67e22'   # orange
-                else:
-                    color = '#e74c3c'   # red (overload)
-                row['cells'][d] = {
-                    'date': d, 'plans': items, 'total': total,
-                    'free': free, 'overload': overload,
-                    'tags': tags, 'color': color, 'ratio': min(ratio, 1.0),
-                    'pct': round(ratio * 100, 0), 'avail': avail,
-                    'is_today': d == today,
-                    'is_weekend': d.weekday() >= 5,
-                }
-        return rows
-
-    rows = _build_rows()
-
-    # find best free windows per machine (≥ 4h free for ≥ 2 consecutive days)
-    free_windows = {}
-    for row in rows:
+    rows = []
+    summary = []
+    for r in grid:
+        cells_map = {}
         windows = []
         cur_start = None
         cur_days = 0
-        for i in range(horizon_weeks * 7):
-            d = forecast_start + timedelta(days=i)
-            cell = row['cells'].get(d)
-            if cell and cell['free'] >= 4 and not cell['tags']:
+        total_planned = 0.0
+        total_overload = 0.0
+        overload_days = 0
+        free_days = 0
+        cap_total = 0.0
+
+        for c in r['cells']:
+            d = c['date']
+            total = c['total']
+            avail = c['avail']
+            free = c['free_h']
+            overload = c['overload_h']
+            total_planned += total
+            total_overload += overload
+            if overload > 0:
+                overload_days += 1
+            if avail >= 4.0 and free >= 4.0 and not any(t in c['tags'] for t in ('fault', 'to', 'offline', 'weekend')):
+                free_days += 1
+            if avail > 0:
+                cap_total += avail
+
+            tags = [t for t in c['tags'] if t != 'weekend']
+            if total == 0 and avail > 0:
+                color = '#ecf0f1'
+            elif total == 0 and avail == 0:
+                color = '#f1f5f9'
+            elif c['pct'] < 50:
+                color = '#2ecc71'
+            elif c['pct'] < 80:
+                color = '#f1c40f'
+            elif c['pct'] <= 100:
+                color = '#e67e22'
+            else:
+                color = '#e74c3c'
+
+            cells_map[d] = {
+                'date': d, 'plans': c['active_plans'], 'total': total,
+                'free': free, 'overload': overload,
+                'tags': tags, 'color': color, 'ratio': min(c['pct'] / 100.0, 1.0),
+                'pct': c['pct'], 'avail': avail,
+                'is_today': d == today,
+                'is_weekend': c['is_weekend'],
+            }
+
+            # Free windows only on real working days with >=4h free and no faults/TO
+            if avail > 0 and free >= 4.0 and not tags:
                 if cur_start is None:
                     cur_start = d
                     cur_days = 1
@@ -987,45 +864,34 @@ def planning_load_forecast():
                     cur_days += 1
             else:
                 if cur_start and cur_days >= 2:
-                    windows.append({'from': cur_start, 'to': cur_start + timedelta(days=cur_days - 1),
-                                    'days': cur_days})
+                    windows.append({'from': cur_start, 'to': cur_start + timedelta(days=cur_days - 1), 'days': cur_days})
                 cur_start = None
                 cur_days = 0
         if cur_start and cur_days >= 2:
-            windows.append({'from': cur_start, 'to': cur_start + timedelta(days=cur_days - 1),
-                            'days': cur_days})
-        free_windows[row['key']] = windows
+            windows.append({'from': cur_start, 'to': cur_start + timedelta(days=cur_days - 1), 'days': cur_days})
 
-    # summary per machine
-    summary = []
-    for row in rows:
-        total_planned = sum(c['total'] for c in row['cells'].values())
-        total_overload = sum(c['overload'] for c in row['cells'].values())
-        overload_days = sum(1 for c in row['cells'].values() if c['overload'] > 0)
-        free_days = sum(1 for c in row['cells'].values() if c['free'] >= 4 and not c['tags'])
-        capacity_total = sum(DAY_CAPACITY_HOURS for c in row['cells'].values()
-                            if not c['is_weekend'] and not c['tags'])
-        util = round(total_planned / capacity_total * 100, 1) if capacity_total else 0
+        util = round(total_planned / cap_total * 100.0, 1) if cap_total > 0 else 0.0
+        row_out = dict(r)
+        row_out['cells'] = cells_map
+        rows.append(row_out)
         summary.append({
-            'label': row['label'], 'key': row['key'],
-            'total_planned': total_planned, 'total_overload': total_overload,
+            'label': r['label'], 'key': r['key'],
+            'workshop_label': r['workshop_label'], 'workshop_icon': r['workshop_icon'],
+            'total_planned': round(total_planned, 1), 'total_overload': round(total_overload, 1),
             'overload_days': overload_days, 'free_days': free_days,
-            'utilization': util, 'windows': free_windows.get(row['key'], []),
+            'utilization': util, 'windows': windows,
         })
 
-    # week columns for header
     week_cols = []
     for w in range(horizon_weeks):
         ws = forecast_start + timedelta(days=w * 7)
         we = ws + timedelta(days=6)
         week_cols.append({'start': ws, 'end': we, 'label': f'{ws.strftime("%d.%m")}–{we.strftime("%d.%m")}'})
 
-    # flat day list for grid
-    grid_days = [forecast_start + timedelta(days=i) for i in range(horizon_weeks * 7)]
-
     return render_template('planning_forecast.html',
                            rows=rows, summary=summary, week_cols=week_cols,
-                           grid_days=grid_days, capacity=DAY_CAPACITY_HOURS,
+                           grid_days=grid_days, capacity=cap,
+                           include_weekends=inc_wk,
                            forecast_start=forecast_start, forecast_end=forecast_end,
                            horizon_weeks=horizon_weeks, today=today,
                            prev_d=(week_start - timedelta(days=7)).isoformat(),
@@ -1100,19 +966,18 @@ def planning_kpi():
     prev_month_start = prev_month_end.replace(day=1)
 
     def _stats_for(ms, me):
-        # 3 агрегата вместо 6 COUNT(*) + лишнего цикла
         p_tot, p_done = db.session.query(
             db.func.count(PlanPurchase.id),
             db.func.coalesce(db.func.sum(db.case((PlanPurchase.status == 'done', 1), else_=0)), 0),
-        ).filter(PlanPurchase.planned_date.between(ms, me)).one()
+        ).filter(PlanPurchase.planned_date.between(ms, me), PlanPurchase.status != 'cancelled').one()
         pr_tot, pr_done = db.session.query(
             db.func.count(PlanProduction.id),
             db.func.coalesce(db.func.sum(db.case((PlanProduction.status == 'done', 1), else_=0)), 0),
-        ).filter(PlanProduction.prod_date.between(ms, me)).one()
+        ).filter(PlanProduction.prod_date.between(ms, me), PlanProduction.status != 'cancelled').one()
         sh_tot, sh_done = db.session.query(
             db.func.count(PlanShipment.id),
             db.func.coalesce(db.func.sum(db.case((PlanShipment.status == 'done', 1), else_=0)), 0),
-        ).filter(PlanShipment.ship_date.between(ms, me)).one()
+        ).filter(PlanShipment.ship_date.between(ms, me), PlanShipment.status != 'cancelled').one()
         return {
             'pur_total': int(p_tot or 0), 'pur_done': int(p_done or 0),
             'prod_total': int(pr_tot or 0), 'prod_done': int(pr_done or 0),
@@ -1123,12 +988,38 @@ def planning_kpi():
     cur = _stats_for(month_start, month_end)
     prev = _stats_for(prev_month_start, prev_month_end)
 
-    # machine utilization: hours planned vs capacity (5 working days/week Mon-Fri!)
-    working_days = sum(1 for i in range((month_end - month_start).days + 1)
-                       if (month_start + timedelta(days=i)).weekday() < 5)
-    capacity_hours = working_days * DAY_CAPACITY_HOURS
+    # Реальная суммарная доступная мощность ВСЕХ планируемых станков за месяц (Пн–Пт, с учётом поломок/ТО)
+    prefs = get_planner_prefs(request.args)
+    cap = prefs['cap']
+    inc_wk = prefs['include_weekends']
+    month_days = [month_start + timedelta(days=i) for i in range((month_end - month_start).days + 1)]
+    month_grid, _ = compute_load_grid(
+        month_days, default_cap=cap, include_weekends=inc_wk,
+        only_planning=True, only_busy=False, show_empty_machines=True,
+    )
+    capacity_hours = round(sum(r['week_avail'] for r in month_grid if r['machine_id']), 1)
+    prod_hours = round(sum(r['week_hours'] for r in month_grid), 1)
+    utilization = round(prod_hours / capacity_hours * 100.0, 1) if capacity_hours > 0 else 0.0
 
-    # Один запрос GROUP BY вместо 30 отдельных SUM() (prod_hours + daily sparkline)
+    # Занятость по станкам за месяц (топ-10 по часам + % от реальной мощности станка)
+    machine_util = []
+    for r in month_grid:
+        if not r['machine_id']:
+            continue
+        if r['week_hours'] > 0 or r['is_down'] or r['alerts']['faults'] or r['alerts']['to']:
+            machine_util.append({
+                'name': r['label'],
+                'workshop_label': r['workshop_label'],
+                'workshop_icon': r['workshop_icon'],
+                'hours': r['week_hours'],
+                'avail_hours': r['week_avail'],
+                'pct': r['week_pct'],
+                'overload': r['week_overload'],
+                'status': r['status'],
+            })
+    machine_util.sort(key=lambda x: (-x['hours'], x['name']))
+    top_machines = [m for m in machine_util if m['hours'] > 0][:8]
+
     daily_map = dict(
         db.session.query(PlanProduction.prod_date, db.func.coalesce(db.func.sum(PlanProduction.hours), 0))
         .filter(PlanProduction.prod_date.between(month_start, month_end),
@@ -1136,19 +1027,6 @@ def planning_kpi():
                 PlanProduction.count_in_load.isnot(False))
         .group_by(PlanProduction.prod_date).all()
     )
-    prod_hours = float(sum(float(v or 0) for v in daily_map.values()))
-    utilization = round(prod_hours / capacity_hours * 100, 1) if capacity_hours else 0
-
-    # top machines by hours
-    top_machines = (db.session.query(
-            db.func.coalesce(PlanProduction.machine_name, Machine.name, '?').label('name'),
-            db.func.coalesce(db.func.sum(PlanProduction.hours), 0).label('hours'))
-        .outerjoin(Machine, PlanProduction.machine_id == Machine.id)
-        .filter(PlanProduction.prod_date.between(month_start, month_end),
-                PlanProduction.status != 'cancelled',
-                PlanProduction.count_in_load.isnot(False))
-        .group_by('name').order_by(db.desc('hours')).limit(8).all())
-
     daily = []
     for i in range((month_end - month_start).days + 1):
         d = month_start + timedelta(days=i)
@@ -1159,7 +1037,8 @@ def planning_kpi():
                            cur=cur, prev=prev,
                            prod_hours=prod_hours, capacity_hours=capacity_hours,
                            utilization=utilization,
-                           top_machines=top_machines, daily=daily,
+                           top_machines=top_machines, machine_util=machine_util,
+                           daily=daily,
                            prev_m=(prev_month_start.strftime('%Y-%m')),
                            next_m=((month_end + timedelta(days=1)).strftime('%Y-%m')),
                            cur_m=month_start.strftime('%Y-%m'))
@@ -1394,90 +1273,59 @@ def _admin_users():
 @login_required
 @role_required('admin', 'director', 'planner', 'technician')
 def api_planning_machine_load():
-    """Загрузка «машина × день/неделя» для живого индикатора в форме.
-
-    ?d=YYYY-MM-DD — день; возвращаем день + всю неделю (пн–вс).
-    """
+    """Единый API загрузки станков на день и неделю (использует compute_load_grid)."""
     day = _anchor_date()
-    cap = _request_capacity()
+    prefs = get_planner_prefs(request.args)
+    cap = prefs['cap']
+    inc_wk = prefs['include_weekends']
     week_start, week_end = _week_bounds(day)
-    day_tags, alerts = _week_conflicts(week_start, week_end)
+    days = [week_start + timedelta(days=i) for i in range(7)]
 
-    plans = (PlanProduction.query
-             .filter(PlanProduction.prod_date.between(week_start, week_end),
-                     PlanProduction.status.in_(('planned', 'in_progress')),
-                     PlanProduction.count_in_load.isnot(False))
-             .all())
-
-    # часы по машинам
-    day_h = {}
-    week_h = {}
-    for p in plans:
-        if not p.machine_id:
-            continue
-        h = float(p.hours or 0)
-        week_h[p.machine_id] = week_h.get(p.machine_id, 0) + h
-        if p.prod_date == day:
-            day_h[p.machine_id] = day_h.get(p.machine_id, 0) + h
-
-    machine_ids = set(week_h) | set(day_h) | set(alerts.keys())
-    # все машины — чтобы планер видел и свободные
-    all_m = Machine.query.order_by(Machine.name).all()
+    grid, _ = compute_load_grid(
+        days, default_cap=cap, include_weekends=inc_wk,
+        only_planning=not prefs['show_all'], only_busy=False, show_empty_machines=True,
+    )
+    day_idx = (day - week_start).days
     out = []
-    for m in all_m:
-        if m.id not in machine_ids and not all_m:
+    for r in grid:
+        if not r['machine_id']:
             continue
-        avail = _day_available(m.id, day, day_tags, cap)
-        used_day = day_h.get(m.id, 0.0)
-        used_week = week_h.get(m.id, 0.0)
-        cap_day = max(avail, 0.01)
-        pct_day = min(999, int(round(used_day / cap_day * 100))) if cap_day else 0
-        # неделя: 5 рабочих дней × 16ч (оценка), минус конфликты
-        week_cap = 0.0
-        for i in range(7):
-            d = week_start + timedelta(days=i)
-            week_cap += _day_available(m.id, d, day_tags, cap)
-        pct_week = min(999, int(round(used_week / week_cap * 100))) if week_cap else 0
-        al = alerts.get(m.id) or {}
-        # свободные окна в эту неделю (дни с запасом ≥ 2ч)
+        m = r['machine']
+        c_day = r['cells'][day_idx]
         free_slots = []
-        for i in range(7):
-            d = week_start + timedelta(days=i)
-            avail = _day_available(m.id, d, day_tags)
-            used = 0.0
-            for p in plans:
-                if p.machine_id == m.id and p.prod_date == d:
-                    used += float(p.hours or 0)
-            free = avail - used
-            if free >= 2:
-                tags = (day_tags.get(m.id) or {}).get(d) or []
-                # поломка/ТО — день не предлагаем для плана
-                if tags:
-                    continue
-                free_slots.append({
-                    'date': d.isoformat(),
-                    'dow': d.strftime('%a'),
-                    'free_h': round(free, 1),
-                    'pct': min(999, int(round(used / avail * 100))) if avail else 0,
-                })
+        for c in r['cells']:
+            if c['date'] < day:
+                continue
+            if c['avail'] <= 0 or c['free_h'] < 2.0:
+                continue
+            if any(t in c['tags'] for t in ('fault', 'to', 'offline', 'weekend')):
+                continue
+            free_slots.append({
+                'date': c['date'].isoformat(),
+                'dow': c['date'].strftime('%a'),
+                'free_h': round(c['free_h'], 1),
+                'pct': int(round(c['pct'])),
+            })
         free_slots.sort(key=lambda s: (-s['free_h'], s['date']))
         out.append({
             'id': m.id,
             'name': m.name,
+            'status': r['status'],
+            'workshop': r['workshop_label'],
             'day': day.isoformat(),
-            'day_hours': round(used_day, 2),
-            'day_capacity': round(cap_day, 2),
-            'day_pct': pct_day,
-            'week_hours': round(used_week, 2),
-            'week_capacity': round(week_cap, 2),
-            'week_pct': pct_week,
-            'blocked_h': round(float(DAY_CAPACITY_HOURS) - avail, 2),
-            'faults': len(al.get('faults') or []),
-            'to': len(al.get('to') or []),
+            'day_hours': round(c_day['total'], 2),
+            'day_capacity': round(c_day['avail'], 2),
+            'day_pct': int(round(c_day['pct'])),
+            'week_hours': round(r['week_hours'], 2),
+            'week_capacity': round(r['week_avail'], 2),
+            'week_pct': int(round(r['week_pct'])),
+            'blocked_h': round(c_day['blocked'], 2),
+            'status_reasons': c_day['status_reasons'],
+            'faults': len(r['alerts']['faults']) or (1 if r['status'] == 'broken' else 0),
+            'to': len(r['alerts']['to']) or (1 if r['status'] == 'maintenance' else 0),
             'free_slots': free_slots[:4],
         })
-    # сортировка: самые загруженные сверху
     out.sort(key=lambda x: (-x['day_pct'], -x['week_pct'], x['name']))
     return jsonify({'ok': True, 'date': day.isoformat(), 'machines': out,
-                    'capacity': cap})
+                    'capacity': cap, 'include_weekends': inc_wk})
 

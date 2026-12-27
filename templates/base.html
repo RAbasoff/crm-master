@@ -133,10 +133,19 @@
             {% endif %}
             {# ПЛАНИРОВАНИЕ: заказы / закупки / переработка / отгрузки #}
             {% if current_user.has_role('admin', 'director', 'planner', 'technician') %}
+            {% if current_user.has_role('planner') %}
+            <a href="/planning" class="sb-item {% if request.endpoint == 'planning.planning_calendar' %}active{% endif %}"><span class="sb-icon">📅</span>{{ _('Planning') }}</a>
+            <a href="/planning/load" class="sb-item {% if request.endpoint and ('load' in request.endpoint or 'production' in request.endpoint) %}active{% endif %}"><span class="sb-icon">🔥</span>{{ _('Machine load') }}</a>
+            <a href="/planning/orders" class="sb-item {% if request.endpoint and 'order' in request.endpoint %}active{% endif %}"><span class="sb-icon">📋</span>{{ _('Customer orders') }}</a>
+            <a href="/planning/floor" class="sb-item {% if request.endpoint and request.endpoint == 'planning_orders.floor' %}active{% endif %}"><span class="sb-icon">🏭</span>{{ _('Shop floor') }}</a>
+            <a href="/planning/plan-vs-fact" class="sb-item {% if request.endpoint and ('plan_vs_fact' in request.endpoint or 'kpi' in request.endpoint or 'month' in request.endpoint) %}active{% endif %}"><span class="sb-icon">⚖️</span>Plan vs Werkelijk</a>
+            <a href="/planning/help" class="sb-item {% if request.endpoint and request.endpoint == 'planning_orders.help_page' %}active{% endif %}"><span class="sb-icon">📖</span>{{ _('How to use') }}</a>
+            {% else %}
             <a href="/planning/orders" class="sb-item {% if request.endpoint and request.endpoint == 'planning_orders.order_list' %}active{% endif %}"><span class="sb-icon">📋</span>{{ _('Customer orders') }}</a>
             <a href="/planning/floor" class="sb-item {% if request.endpoint and request.endpoint == 'planning_orders.floor' %}active{% endif %}"><span class="sb-icon">🏭</span>{{ _('Shop floor') }}</a>
             <a href="/planning/help" class="sb-item {% if request.endpoint and request.endpoint == 'planning_orders.help_page' %}active{% endif %}"><span class="sb-icon">📖</span>{{ _('How to use') }}</a>
             <a href="/planning" class="sb-item {% if request.endpoint and request.endpoint.startswith('planning') and request.endpoint not in ('planning_orders.order_list', 'planning_orders.floor', 'planning_orders.help_page') %}active{% endif %}"><span class="sb-icon">📊</span>{{ _('Planning') }}</a>
+            {% endif %}
             {% endif %}
             {# КАЛЕНДАРЬ ТО — свёрнутый модуль #}
             {% if has_access('maintenance') %}

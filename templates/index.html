@@ -66,11 +66,16 @@
         <div>
             <div style="font-size:13px;color:rgba(255,255,255,0.5);margin-bottom:4px">{{ _('Welcome back') }}</div>
             <div style="font-size:22px;font-weight:800;margin-bottom:4px">{{ current_user.display_name or current_user.username }}</div>
-            <div style="font-size:13px;color:rgba(255,255,255,0.5)">{{ now.strftime('%A, %d %B %Y') if now else '' }}</div>
+            <div style="font-size:13px;color:rgba(255,255,255,0.5)">{{ planner_dash.today_nl if planner_dash else (now.strftime('%d-%m-%Y') if now else '') }}</div>
         </div>
         
     </div>
 </div>
+
+{# ── Dashboard voor Planner (Werkplanning) ── #}
+{% if planner_dash %}
+{% include '_planner_dashboard.html' %}
+{% else %}
 
 <!-- MORNING BRIEFING CARD (VANDAAG IN DE WERKPLAATS) — admin / directie -->
 {% if daily_briefing %}
@@ -677,5 +682,5 @@
     .dashboard-grid .card { grid-column: 1 / -1 !important; }
 }
 </style>
-
+{% endif %}
 {% endblock %}

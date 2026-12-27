@@ -1,0 +1,26 @@
+ЧТО НОВОГО В ВЕРСИИ 2.20.15.01  (2026-12-27)
+============================================================
+
+• Полная переработка модуля планировщика (Werkplanning):
+  - Новый личный дашборд планировщика на главной странице '/' и понятное меню из 5 вкладок (права ролей не расширены, интерфейс полностью на нидерландском)
+  - Поле Machine.in_planning (50 производственных станков в планировании, все 66 станков по-прежнему видны в /machines) и индивидуальная нагрузка Machine.planning_hours_per_day
+  - Единый движок расчёта загрузки станков (blueprints/planning_helpers.py): рабочие дни Пн–Пт с опцией Weekends meetellen, честный учёт поломок/ТО/offline и паузы, группировка по 5 цехам Моескруна, смены S1/S2 и быстрое добавление плана кликом по '+' в ячейке
+  - Исправлены KPI (суммарная реальная мощность всех планируемых станков и загрузка по каждому станку) и Forecast (свободные окна только в рабочие дни)
+  - Умный импорт Excel: автоматически распознаёт горизонтальный календарь-матрицу (EOY PLANNING LUKASZ.xlsx) и выгрузку LISA по Werkorder
+  - Пресеты линий (⚡ Snelkeuze lijn) и проверка единиц kg/st при расчёте часов
+  - Обновлено встроенное руководство планировщика (/planning/help) на 3 языках (NL / RU / PL)
+• Собраны актуальные EXE: ProMaster_Server_Update_2.20.15.01.exe и ProMaster_Server_Setup_2.20.15.01.exe
+
+
+WAT IS NIEUW IN VERSIE 2.20.15.01  (2026-12-27)
+============================================================
+
+• Volledige vernieuwing van de module Werkplanning:
+  - Nieuw persoonlijk planner-dashboard op de startpagina '/' en vereenvoudigd menu (5 overzichtelijke tabs, rechten ongewijzigd, volledig Nederlandstalig)
+  - Machine.in_planning (50 productiemachines in de planning; alle 66 machines blijven zichtbaar bij /machines) en Machine.planning_hours_per_day
+  - Eerlijke berekening van machinebelasting (blueprints/planning_helpers.py): werkdagen ma–vr (optie Weekends meetellen), correcte verwerking van storingen/onderhoud/offline/pauze, indeling in 5 werkplaatsafdelingen, S1/S2-diensten en snel taak toevoegen via '+' op een cel
+  - KPI en Forecast verbeterd: gezamenlijke capaciteit van alle planningsmachines, bezetting per machine en vrije vensters uitsluitend op werkdagen
+  - Slimme Excel-import: herkent automatisch zowel de matrix-kalender (EOY PLANNING LUKASZ.xlsx) als LISA Werkorder-exporten
+  - Snelkeuze productielijnen (⚡ Snelkeuze lijn) en controle op kg/st bij automatische urenberekening
+  - Vernieuwde Planner-gids direct in de applicatie (/planning/help) in NL, RU en PL
+• Actuele serverbestanden gebouwd: ProMaster_Server_Update_2.20.15.01.exe en ProMaster_Server_Setup_2.20.15.01.exe

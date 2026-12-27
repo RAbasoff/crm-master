@@ -280,10 +280,17 @@
             </select>
             <select name="machine_id" class="stage-machine" onchange="calcHours(this)" style="padding:5px;border:1px solid #ddd;border-radius:5px;font-size:12px">
                 <option value="">{{ _('Machine') }} —</option>
-                {% for m in machines %}<option value="{{ m.id }}" data-rate="{{ m.plan_rate_kg_per_hour or '' }}">{{ m.name }}{% if m.plan_rate_kg_per_hour %} ({{ m.plan_rate_kg_per_hour }} {{ 'kg/h' if (m.plan_rate_unit or 'kg') == 'kg' else 'st/h' }}){% endif %}</option>{% endfor %}
+                {% for wlbl, mlist in machines_grouped.items() %}
+                <optgroup label="{{ wlbl }}">
+                    {% for m in mlist %}
+                    <option value="{{ m.id }}" data-rate="{{ m.plan_rate_kg_per_hour or '' }}" data-rate-unit="{{ m.plan_rate_unit or 'kg' }}">{{ m.name }}{% if m.status == 'broken' %} [Defect]{% elif m.status == 'maintenance' %} [OH]{% endif %}{% if m.plan_rate_kg_per_hour %} ({{ '%g'|format(m.plan_rate_kg_per_hour) }} {{ 'kg/h' if (m.plan_rate_unit or 'kg') == 'kg' else 'st/h' }}){% endif %}</option>
+                    {% endfor %}
+                </optgroup>
+                {% endfor %}
             </select>
+            <input type="hidden" name="unit" value="{{ line.unit or 'kg' }}">
             <input type="number" name="qty" step="0.01" min="0" placeholder="{{ _('Qty') }}" class="stage-qty"
-                   oninput="calcHours(this)" style="width:85px;padding:5px;border:1px solid #ddd;border-radius:5px;font-size:12px">
+                   value="{{ line.qty or '' }}" oninput="calcHours(this)" style="width:85px;padding:5px;border:1px solid #ddd;border-radius:5px;font-size:12px">
             <input type="number" name="hours" step="0.1" min="0" placeholder="{{ _('Hours') }}" class="stage-hours" style="width:80px;padding:5px;border:1px solid #ddd;border-radius:5px;font-size:12px">
             <input type="number" name="people_count" min="0" placeholder="{{ _('People') }}" class="stage-people" style="width:80px;padding:5px;border:1px solid #ddd;border-radius:5px;font-size:12px;display:none">
             <input type="number" name="people_hours" step="0.1" min="0" placeholder="{{ _('Person-hours') }}" class="stage-phours" style="width:100px;padding:5px;border:1px solid #ddd;border-radius:5px;font-size:12px;display:none">
@@ -376,12 +383,16 @@ function calcHours(el) {
     const form = el.closest('form');
     const mach = form.querySelector('.stage-machine');
     const qty = parseFloat(form.querySelector('.stage-qty').value || '0');
+    const unitEl = form.querySelector('input[name="unit"]');
+    const qUnit = (unitEl ? unitEl.value : 'kg').toLowerCase();
     const hoursEl = form.querySelector('.stage-hours');
     if (!mach || !mach.value || !qty) return;
     const opt = mach.options[mach.selectedIndex];
     const rate = parseFloat(opt.getAttribute('data-rate') || '0');
+    const rUnit = (opt.getAttribute('data-rate-unit') || 'kg').toLowerCase();
     if (!rate || rate <= 0) return;
-    hoursEl.value = (Math.round((qty / rate) * 10) / 10).toString();
+    if ((qUnit === 'kg' ? 'kg' : 'pcs') !== (rUnit === 'kg' ? 'kg' : 'pcs')) return;
+    hoursEl.value = (Math.max(0.25, Math.round((qty / rate) * 4) / 4)).toString();
 }
 
 /* ── свободные окна + % загрузки в форме заказа ── */

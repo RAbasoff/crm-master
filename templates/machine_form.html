@@ -39,6 +39,18 @@
                 <small style="color:#888">{{ _('Used by the Planner to calculate stage hours: hours = quantity / rate.') }}
                     {{ _('kg/uur for bulk processing (VEMAG, Seydelman, Boldt); st/uur for packaging and labelling (CAVECO).') }}</small>
             </div>
+            <div class="form-group" style="max-width:190px">
+                <label>Dagcapaciteit (planning)</label>
+                <input type="number" name="planning_hours_per_day" step="0.5" min="1" max="24"
+                       value="{{ machine.planning_hours_per_day if machine and machine.planning_hours_per_day else '' }}"
+                       placeholder="Standaard (8–16u)">
+                <label style="display:flex;align-items:center;gap:6px;margin-top:6px;font-size:12px;font-weight:600;cursor:pointer">
+                    <input type="checkbox" name="in_planning" value="1"
+                           {% if not machine or machine.in_planning != false %}checked{% endif %}
+                           style="transform:scale(1.15)">
+                    Meenemen in planning
+                </label>
+            </div>
         </div>
 
         <div class="card" style="background:#f8f9fa;margin:16px 0;padding:16px">

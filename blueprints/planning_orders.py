@@ -81,25 +81,28 @@ def _order_chain(line):
     return purchases, stages, shipments
 
 
-def _free_capacity(machine_id, day):
-    """Свободные часы станка на день = 16 ч − занято − недоступно (fault/to)."""
-    from blueprints.planning import DAY_CAPACITY_HOURS, _week_conflicts
-    if not machine_id:
-        return float(DAY_CAPACITY_HOURS)
+def _free_capacity(machine_id, day, include_weekends=False, default_cap=16.0):
+    """Свободные часы станка на день с учётом рабочих дней, статуса, поломок и ТО."""
+    from blueprints.planning_helpers import (
+        compute_conflicts_range, day_availability, is_working_day,
+        machine_daily_capacity, DAY_CAPACITY_HOURS,
+    )
+    m = db.session.get(Machine, machine_id) if machine_id else None
+    d = day.date() if hasattr(day, 'date') else day
+    if not is_working_day(d, include_weekends):
+        return 0.0
     busy = (db.session.query(db.func.coalesce(db.func.sum(PlanProduction.hours), 0))
             .filter(PlanProduction.machine_id == machine_id,
-                    PlanProduction.prod_date == day,
-                    PlanProduction.status.in_(['planned', 'done']),
+                    PlanProduction.prod_date == d,
+                    PlanProduction.status.in_(['planned', 'in_progress']),
                     PlanProduction.count_in_load.isnot(False))
             .scalar()) or 0
-    monday = day - timedelta(days=day.weekday())
-    try:
-        _day_tags, _alerts = _week_conflicts(monday, monday + timedelta(days=6))
-    except Exception:
-        _day_tags = {}
-    tags = (_day_tags.get(machine_id) or {}).get(day) or []
-    blocked = DAY_CAPACITY_HOURS * 0.5 if tags else 0
-    return max(0.0, float(DAY_CAPACITY_HOURS) - float(busy) - blocked)
+    today = now_local().date()
+    faults_by_md, to_by_md, _ = compute_conflicts_range(d, d, today=today)
+    f_ent = (faults_by_md.get(machine_id) or {}).get(d, []) if machine_id else []
+    t_ent = (to_by_md.get(machine_id) or {}).get(d, []) if machine_id else []
+    av = day_availability(m, d, default_cap or DAY_CAPACITY_HOURS, include_weekends, f_ent, t_ent, today)
+    return max(0.0, float(av['avail']) - float(busy))
 
 
 def _line_progress(line, preloaded=None):
@@ -143,30 +146,32 @@ def _deadline_risk(line, stages, busy_cache=None, conflicts_cache=None):
             machine_ids.add(s.machine_id)
     if not machine_ids:
         return None
-    from blueprints.planning import DAY_CAPACITY_HOURS, _week_conflicts
+    from blueprints.planning_helpers import (
+        DAY_CAPACITY_HOURS, compute_conflicts_range, day_availability, is_working_day,
+    )
     free = 0.0
-    if conflicts_cache is not None:
-        day_tags = conflicts_cache
-    else:
-        try:
-            day_tags, _ = _week_conflicts(today, min(ship, today + timedelta(days=180)))
-        except Exception:
-            day_tags = {}
+    m_objs = {m.id: m for m in Machine.query.filter(Machine.id.in_(list(machine_ids))).all()} if machine_ids else {}
+    try:
+        faults_by_md, to_by_md, _ = compute_conflicts_range(today, min(ship, today + timedelta(days=180)), today=today)
+    except Exception:
+        faults_by_md, to_by_md = {}, {}
     d = today
     while d <= ship:
-        for mid in machine_ids:
-            if busy_cache is not None:
-                busy = float(busy_cache.get((mid, d), 0.0))
-            else:
-                busy = (db.session.query(db.func.coalesce(db.func.sum(PlanProduction.hours), 0))
-                        .filter(PlanProduction.machine_id == mid,
-                                PlanProduction.prod_date == d,
-                                PlanProduction.status.in_(['planned', 'done']),
-                                PlanProduction.count_in_load.isnot(False))
-                        .scalar()) or 0
-            tags = (day_tags.get(mid) or {}).get(d) or []
-            blocked = DAY_CAPACITY_HOURS * 0.5 if tags else 0
-            free += max(0.0, float(DAY_CAPACITY_HOURS) - float(busy) - blocked)
+        if is_working_day(d, False):
+            for mid in machine_ids:
+                if busy_cache is not None:
+                    busy = float(busy_cache.get((mid, d), 0.0))
+                else:
+                    busy = (db.session.query(db.func.coalesce(db.func.sum(PlanProduction.hours), 0))
+                            .filter(PlanProduction.machine_id == mid,
+                                    PlanProduction.prod_date == d,
+                                    PlanProduction.status.in_(['planned', 'in_progress']),
+                                    PlanProduction.count_in_load.isnot(False))
+                            .scalar()) or 0
+                f_ent = (faults_by_md.get(mid) or {}).get(d, [])
+                t_ent = (to_by_md.get(mid) or {}).get(d, [])
+                av = day_availability(m_objs.get(mid), d, DAY_CAPACITY_HOURS, False, f_ent, t_ent, today)
+                free += max(0.0, float(av['avail']) - float(busy))
         d += timedelta(days=1)
     short = max(0.0, need - free)
     return {'need_hours': round(need, 1), 'free_hours': round(free, 1),
@@ -282,11 +287,24 @@ def order_detail(order_id):
         p['line'] = line
         p['risk'] = _deadline_risk(line, p['stages'], busy_cache=busy_cache, conflicts_cache=conflicts_cache)
         chains.append(p)
-    machines = Machine.query.order_by(Machine.name).all()
+    show_all_m = str(request.args.get('all_machines') or '').lower() in ('1', 'true', 'on')
+    all_machines = Machine.query.order_by(Machine.name).all()
+    if show_all_m:
+        machines = all_machines
+    else:
+        machines = [m for m in all_machines if getattr(m, 'in_planning', True) is not False]
+    from blueprints.planning_helpers import get_quick_line_presets, machine_workshop_info
+    machines_grouped = {}
+    for m in machines:
+        _, wlbl, _ = machine_workshop_info(m)
+        machines_grouped.setdefault(wlbl, []).append(m)
+    presets = get_quick_line_presets(all_machines)
     packagings = PackagingType.query.filter_by(is_active=True).order_by(PackagingType.name).all()
     contractors = Contractor.query.order_by(Contractor.company_name).all()
     return render_template('planning_order_detail.html', order=order, chains=chains,
-                           machines=machines, packagings=packagings,
+                           machines=machines, machines_grouped=machines_grouped,
+                           show_all_m=show_all_m, presets=presets,
+                           packagings=packagings,
                            contractors=contractors,
                            today=today.isoformat(),
                            statuses=ORDER_STATUSES, stage_labels=STAGE_LABELS)
@@ -445,19 +463,16 @@ def line_plan_default(line_id):
     item.qty = line.qty or 0
     item.unit = line.unit or 'kg'
     item.status = 'planned'
-    # дата: за день до отгрузки
+    # дата: за 1 рабочий день до отгрузки (не на выходной)
     from datetime import date, timedelta as _td
-    if line.ship_date:
-        item.prod_date = line.ship_date - _td(days=1)
-    else:
-        item.prod_date = date.today()
-    # часы: ориентир 50 кг/ч, минимум 1
-    qty = float(line.qty or 0)
-    item.hours = round(max(1.0, qty / 50.0), 2) if qty else 1.0
-    # первый свободный станок с минимальной загрузкой в этот день
+    d0 = (line.ship_date - _td(days=1)) if line.ship_date else now_local().date()
+    while d0.weekday() >= 5:
+        d0 -= _td(days=1)
+    item.prod_date = d0
+    # сначала подберём свободный производственный станок с нормой (или просто минимальной загрузкой)
+    from blueprints.planning_helpers import estimate_stage_hours, is_planning_machine
     try:
-        from models import Machine as _M
-        machines = _M.query.order_by(_M.name).all()
+        machines = [m for m in Machine.query.order_by(Machine.name).all() if is_planning_machine(m) and (m.status or 'active') == 'active']
         best = None
         best_load = None
         day = item.prod_date
@@ -474,6 +489,13 @@ def line_plan_default(line_id):
             item.machine_name = best.name
     except Exception:
         pass
+    # часы: по реальной производительности станка (с проверкой единиц), иначе ориентир 50 кг/ч
+    qty = float(line.qty or 0)
+    est_h, est_st = estimate_stage_hours(best, qty, line.unit) if best else (None, 'empty')
+    if est_h is not None:
+        item.hours = est_h
+    else:
+        item.hours = round(max(1.0, qty / 50.0), 2) if qty else 1.0
 
     db.session.add(item)
     if not safe_commit():
@@ -924,8 +946,8 @@ def order_import_upload():
 @login_required
 @role_required('admin', 'director', 'planner')
 def order_import_preview(batch_id):
-    """Предпросмотр: маппинг колонок + что получится."""
-    from blueprints.planning_import import build_orders, preview_summary
+    """Предпросмотр: матрица-календарь (EOY/Lukas) или плоская таблица LISA + маппинг колонок."""
+    from blueprints.planning_import import build_orders, preview_summary, detect_matrix_calendar
     import json as _json
 
     batch = PlanImportBatch.query.get_or_404(batch_id)
@@ -936,6 +958,39 @@ def order_import_preview(batch_id):
     headers = payload.get('headers') or []
     rows = payload.get('rows') or []
     mapping = _json.loads(batch.mapping or '{}')
+
+    # 1. Автоопределение матрицы-календаря (строки = артикулы, столбцы = даты — как EOY PLANNING LUKASZ.xlsx)
+    matrix = detect_matrix_calendar(headers, rows)
+    if matrix and request.args.get('mode') != 'table':
+        # Помечаем уже существующие записи в plan_production (идемпотентность)
+        dates = list({e['prod_date'] for e in matrix['entries']})
+        existing_keys = set()
+        if dates:
+            for p in PlanProduction.query.filter(PlanProduction.prod_date.in_(dates)).all():
+                d_v = p.prod_date.date() if hasattr(p.prod_date, 'date') else p.prod_date
+                existing_keys.add((d_v, (p.article_code or '').strip().lower(), (p.article_name or '').strip().lower()))
+                if p.article_code:
+                    existing_keys.add((d_v, (p.article_code or '').strip().lower(), ''))
+        new_cnt = 0
+        for e in matrix['entries']:
+            k1 = (e['prod_date'], (e['article_code'] or '').strip().lower(), (e['article_name'] or '').strip().lower())
+            k2 = (e['prod_date'], (e['article_code'] or '').strip().lower(), '')
+            e['exists'] = (k1 in existing_keys) or bool(e['article_code'] and k2 in existing_keys)
+            if not e['exists']:
+                new_cnt += 1
+        matrix['new_count'] = new_cnt
+        matrix['existing_count'] = len(matrix['entries']) - new_cnt
+        machines = Machine.query.filter(Machine.in_planning.isnot(False)).order_by(Machine.name).all()
+        return render_template('planning_order_import.html', batch=batch,
+                               batches=[], headers=headers, rows=rows[:50],
+                               mapping=mapping, orders=[], warnings=[], errors=[],
+                               summary=None, matrix=matrix, machines=machines)
+
+    if not mapping or (mapping.get('qty') == 0 and headers and (headers[0] or '').strip().lower() in ('st.', 'st', 'status')):
+        from blueprints.planning_import import guess_mapping
+        mapping = guess_mapping(headers)
+        batch.mapping = _json.dumps(mapping)
+        safe_commit()
 
     # маппинг мог быть поправлен через GET-параметры (выпадающие списки)
     for field in list(mapping.keys()) + ['order_no', 'client', 'work_order',
@@ -971,20 +1026,15 @@ def order_import_preview(batch_id):
                            batches=[], headers=headers, rows=rows[:50],
                            mapping=mapping, orders=orders,
                            warnings=warnings[:40], errors=errors[:40],
-                           summary=summary)
+                           summary=summary, matrix=None, machines=[])
 
 
 @bp.route('/planning/orders/import/<int:batch_id>/apply', methods=['POST'])
 @login_required
 @role_required('admin', 'director', 'planner')
 def order_import_apply(batch_id):
-    """Записать заказы и позиции из импортированного файла.
-
-    Идемпотентность: заказ ищется по PlanOrder.lisa_ref, позиция — по
-    (lisa_line_ref) либо (work_order + article_code + qty). Повторный импорт
-    того же файла ничего не дублирует.
-    """
-    from blueprints.planning_import import build_orders
+    """Записать данные из файла: матрица-календарь → plan_production, таблица LISA → plan_order + plan_order_line."""
+    from blueprints.planning_import import build_orders, detect_matrix_calendar
     import json as _json
 
     batch = PlanImportBatch.query.get_or_404(batch_id)
@@ -994,8 +1044,60 @@ def order_import_apply(batch_id):
 
     payload = _json.loads(batch.payload or '{}')
     mapping = _json.loads(batch.mapping or '{}')
-    orders, _warnings, _errors = build_orders(
-        payload.get('headers') or [], payload.get('rows') or [], mapping)
+    headers = payload.get('headers') or []
+    rows = payload.get('rows') or []
+    imp_mode = (request.form.get('import_mode') or '').strip()
+
+    # 1. Импорт матрицы-календаря прямо в PlanProduction!
+    if imp_mode == 'matrix_production':
+        matrix = detect_matrix_calendar(headers, rows)
+        entries = (matrix or {}).get('entries') or []
+        unit = (request.form.get('default_unit') or 'st').strip()[:20] or 'st'
+        mid = safe_int(request.form.get('default_machine_id')) or None
+        mname = ''
+        if mid:
+            mobj = db.session.get(Machine, mid)
+            mname = mobj.name if mobj else ''
+        dates = list({e['prod_date'] for e in entries})
+        existing_keys = set()
+        if dates:
+            for p in PlanProduction.query.filter(PlanProduction.prod_date.in_(dates)).all():
+                d_v = p.prod_date.date() if hasattr(p.prod_date, 'date') else p.prod_date
+                existing_keys.add((d_v, (p.article_code or '').strip().lower(), (p.article_name or '').strip().lower()))
+                if p.article_code:
+                    existing_keys.add((d_v, (p.article_code or '').strip().lower(), ''))
+        created = skipped = 0
+        for e in entries:
+            k1 = (e['prod_date'], (e['article_code'] or '').strip().lower(), (e['article_name'] or '').strip().lower())
+            k2 = (e['prod_date'], (e['article_code'] or '').strip().lower(), '')
+            if k1 in existing_keys or (e['article_code'] and k2 in existing_keys):
+                skipped += 1
+                continue
+            db.session.add(PlanProduction(
+                prod_date=e['prod_date'],
+                article_code=e['article_code'] or '',
+                article_name=e['article_name'],
+                qty=e['qty'],
+                unit=unit,
+                machine_id=mid,
+                machine_name=mname,
+                status='planned',
+                created_by=resolve_user_id(),
+                notes=f'Excel: {batch.filename or ""}'[:200],
+            ))
+            existing_keys.add(k1)
+            created += 1
+        batch.status = 'applied'
+        batch.applied_at = now_local()
+        batch.result = _json.dumps({'mode': 'matrix_production', 'created': created, 'skipped': skipped}, ensure_ascii=False)
+        if not safe_commit():
+            flash(_('Save failed'), 'error')
+            return redirect(url_for('planning_orders.order_import_preview', batch_id=batch.id))
+        log_audit('import_apply', 'plan_import_batch', batch.id, f'matrix_production created={created} skipped={skipped}')
+        flash(f'Productieplanning geïmporteerd: {created} regels ({skipped} overgeslagen)', 'success')
+        return redirect(url_for('planning.planning_production'))
+
+    orders, _warnings, _errors = build_orders(headers, rows, mapping)
 
     created_orders = created_lines = skipped = 0
     for o in orders:

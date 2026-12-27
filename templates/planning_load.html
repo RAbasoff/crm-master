@@ -2,137 +2,415 @@
 {% block title %}{{ _('Machine load') }} — {{ _('Planning') }} — CRM{% endblock %}
 {% block content %}
 <style>
-/* mobile planning */
 @media (max-width: 768px) {
   .page-header h1 { font-size: 18px !important; }
-  .page-header .btn { padding: 6px 8px !important; font-size: 11px !important; }
-  table.mule-table { min-width: 700px !important; font-size: 11px; }
+  table.mule-table { min-width: 820px !important; font-size: 11px; }
   table.mule-table td, table.mule-table th { padding: 4px 3px !important; }
-  .plan-item { font-size: 9px !important; }
+  .plan-item { font-size: 9.5px !important; }
 }
+.pl-filter-bar { background:#fff; border:1px solid #e2e8f0; border-radius:12px; padding:10px 12px; margin-bottom:12px; display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+.pl-pill { display:inline-block; padding:4px 10px; border-radius:999px; font-size:11.5px; font-weight:700; text-decoration:none; border:1px solid #cbd5e1; background:#f8fafc; color:#334155; }
+.pl-pill.active { background:#1e293b; color:#fff; border-color:#1e293b; }
+.pl-kpi-strip { display:grid; grid-template-columns:repeat(auto-fit,minmax(135px,1fr)); gap:8px; margin-bottom:12px; }
+.pl-kpi { background:#fff; border:1px solid #e2e8f0; border-radius:10px; padding:8px 12px; border-left:4px solid #3498db; }
+.pl-kpi .v { font-size:19px; font-weight:800; color:#1e293b; }
+.pl-kpi .k { font-size:10.5px; color:#64748b; text-transform:uppercase; font-weight:700; }
+.drop-cell { transition:background .12s; }
+.drop-cell:hover .cell-add-btn { opacity:1; }
+.cell-add-btn { opacity:.25; border:none; background:#e2e8f0; color:#1e293b; border-radius:4px; font-size:10px; font-weight:700; padding:1px 5px; cursor:pointer; }
+.cell-add-btn:hover { background:#3498db; color:#fff; opacity:1; }
+.pl-ws-hdr td { background:#f1f5f9; font-weight:800; font-size:11.5px; color:#334155; padding:6px 10px; border-top:2px solid #cbd5e1; }
+.pl-bar { height:5px; background:rgba(0,0,0,.08); border-radius:99px; overflow:hidden; margin:3px 0; }
+.pl-bar > div { height:100%; border-radius:99px; }
+.dark-mode .pl-filter-bar, .dark-mode .pl-kpi { background:#1e2433; border-color:#2d3548; color:#e2e8f0; }
+.dark-mode .pl-kpi .v { color:#f8fafc; }
+.dark-mode .pl-ws-hdr td { background:#263045; color:#e2e8f0; border-color:#3b4763; }
 </style>
+
 <div class="page-header">
-    <h1>🔥 {{ _('Machine load') }} <small style="font-size:13px;color:#888">{{ week_start.strftime('%d.%m') }} — {{ week_end.strftime('%d.%m.%Y') }}</small></h1>
-    <div style="display:flex;gap:8px;flex-wrap:wrap" class="no-print">
+    <h1>🔥 Machinebelasting <small style="font-size:13px;color:#888">{{ week_start.strftime('%d-%m') }} — {{ week_end.strftime('%d-%m-%Y') }}</small></h1>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center" class="no-print">
         <a href="/planning/load?d={{ prev_d }}" class="btn btn-sm" style="background:#eee">←</a>
         <a href="/planning/load" class="btn btn-sm" style="background:#eee">{{ _('Week') }}</a>
         <a href="/planning/load?d={{ next_d }}" class="btn btn-sm" style="background:#eee">→</a>
+        <a href="/planning/load/forecast?d={{ week_start.isoformat() }}" class="btn btn-sm" style="background:#7c3aed;color:#fff">📈 {{ _('Forecast') }}</a>
+        <a href="/planning/production" class="btn btn-sm" style="background:#3498db;color:#fff">➕ {{ _('Production') }}</a>
         {% include '_planning_nav.html' %}
     </div>
-    <div class="no-print" style="margin-top:8px;display:flex;gap:6px;align-items:center;flex-wrap:wrap">
-        <span style="font-size:11px;font-weight:700;color:#888">{{ _('Day capacity') }}:</span>
-        {% for c in [8, 10, 12, 14, 16] %}
-        <a class="btn btn-sm" href="/planning/load?d={{ week_start.isoformat() }}&cap={{ c }}"
-           style="background:{{ '#e74c3c;color:#fff' if (day_cap or capacity) == c else '#eee' }};padding:4px 10px;font-size:11px">{{ c }}h</a>
+</div>
+
+{# ── Сводка за неделю ── #}
+<div class="pl-kpi-strip">
+    <div class="pl-kpi" style="border-left-color:#3498db">
+        <div class="v">{{ totals.planned_hours }}u</div>
+        <div class="k">Gepland deze week</div>
+    </div>
+    <div class="pl-kpi" style="border-left-color:#27ae60">
+        <div class="v">{{ totals.avail_hours }}u</div>
+        <div class="k">Beschikbare capaciteit</div>
+    </div>
+    <div class="pl-kpi" style="border-left-color:#f59e0b">
+        <div class="v">{{ totals.active_machines }} <span style="font-size:12px;color:#64748b;font-weight:600">bezet / storing</span></div>
+        <div class="k">Actieve machines</div>
+    </div>
+    <div class="pl-kpi" style="border-left-color:{% if totals.overload_cells > 0 %}#dc2626{% else %}#22c55e{% endif %}">
+        <div class="v" style="color:{{ '#dc2626' if totals.overload_cells > 0 else '#16a34a' }}">{{ totals.overload_cells }}</div>
+        <div class="k">Overbelaste cellen</div>
+    </div>
+    <div class="pl-kpi" style="border-left-color:{% if totals.conflict_cells > 0 %}#dc2626{% else %}#64748b{% endif %}">
+        <div class="v" style="color:{{ '#dc2626' if totals.conflict_cells > 0 else '#475569' }}">{{ totals.conflict_cells }}</div>
+        <div class="k">Plannen met storing/OH</div>
+    </div>
+</div>
+
+{# ── Фильтры и настройки загрузки ── #}
+{% set base_d = week_start.isoformat() %}
+{% set base_cap = day_cap|int %}
+{% set base_wk = '1' if include_weekends else '0' %}
+{% set base_ws = workshop_filter %}
+{% set base_busy = '1' if only_busy else '0' %}
+{% set base_all = '1' if show_all else '0' %}
+{% macro qurl(p_d, p_cap, p_wk, p_ws, p_busy, p_all) -%}
+  /planning/load?d={{ p_d }}&cap={{ p_cap }}&weekends={{ p_wk }}&workshop={{ p_ws }}&only_busy={{ p_busy }}&all_machines={{ p_all }}
+{%- endmacro %}
+
+<div class="pl-filter-bar no-print">
+    {# Цеха #}
+    <div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center">
+        <span style="font-size:11px;font-weight:700;color:#64748b">{{ _('Department') }}:</span>
+        <a class="pl-pill {% if not workshop_filter %}active{% endif %}" href="{{ qurl(base_d, base_cap, base_wk, '', base_busy, base_all) }}">Alle</a>
+        {% for wk, wlbl, wico in workshops %}
+        <a class="pl-pill {% if workshop_filter == wk %}active{% endif %}" href="{{ qurl(base_d, base_cap, base_wk, wk, base_busy, base_all) }}">{{ wico }} {{ wlbl }}</a>
         {% endfor %}
-        <span style="font-size:11px;color:#888">{{ _('per day') }}</span>
-        <label style="margin-left:16px;font-size:11px;font-weight:700;cursor:pointer;display:flex;align-items:center;gap:6px"
-               title="{{ _('If on — cannot save plan on a day with breakdown / TO') }}">
+    </div>
+
+    {# Мощность дня #}
+    <div style="display:flex;gap:4px;align-items:center;margin-left:auto">
+        <span style="font-size:11px;font-weight:700;color:#64748b">{{ _('Day capacity') }}:</span>
+        {% for c in [8, 10, 12, 14, 16] %}
+        <a class="pl-pill {% if (day_cap or capacity)|int == c %}active{% endif %}" href="{{ qurl(base_d, c, base_wk, base_ws, base_busy, base_all) }}">{{ c }}u</a>
+        {% endfor %}
+    </div>
+
+    {# Переключатели вида #}
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;width:100%;border-top:1px dashed #e2e8f0;padding-top:8px;font-size:12px">
+        <a class="pl-pill {% if only_busy %}active{% endif %}" href="{{ qurl(base_d, base_cap, base_wk, base_ws, '0' if only_busy else '1', base_all) }}">
+            {% if only_busy %}☑{% else %}☐{% endif %} Alleen bezet / storingen
+        </a>
+        <a class="pl-pill {% if include_weekends %}active{% endif %}" href="{{ qurl(base_d, base_cap, '0' if include_weekends else '1', base_ws, base_busy, base_all) }}">
+            {% if include_weekends %}☑{% else %}☐{% endif %} Weekends meetellen
+        </a>
+        <a class="pl-pill {% if show_all %}active{% endif %}" href="{{ qurl(base_d, base_cap, base_wk, base_ws, base_busy, '0' if show_all else '1') }}">
+            {% if show_all %}☑ Alle machines (66){% else %}☐ Alle machines{% endif %}
+        </a>
+        <label style="margin-left:auto;font-size:11.5px;font-weight:700;cursor:pointer;display:flex;align-items:center;gap:6px"
+               title="Indien aan: geen productie opslaan op een dag met storing of OH">
             <input type="checkbox" id="strictMode" {% if strict_mode %}checked{% endif %}
                    onchange="toggleStrict(this.checked)"
-                   style="transform:scale(1.2)">
-            🔒 {{ _('Strict mode') }}
-            <span id="strictState" style="font-weight:400;color:{{ '#c0392b' if strict_mode else '#888' }}">
-                {{ _('block broken/TO days') if strict_mode else _('warn only') }}
+                   style="transform:scale(1.15)">
+            🔒 Strikte modus
+            <span id="strictState" style="font-weight:400;color:{{ '#c0392b' if strict_mode else '#64748b' }}">
+                {{ 'blokkeer defect/OH-dagen' if strict_mode else 'alleen waarschuwen' }}
             </span>
         </label>
     </div>
 </div>
 
-<div class="card no-print" style="padding:8px 12px;margin-bottom:10px;font-size:12px">
-    {{ _('Red cell = plan on a day with a conflict.') }} 🔧 {{ _('Breakdown') }} · 🔩 {{ _('Maintenance (TO)') }} · 🔴 {{ _('Overload') }} (&gt;{{ capacity }}h) · ⚠️ {{ _('Duplicate plan') }}
+<div class="card no-print" style="padding:7px 12px;margin-bottom:10px;font-size:11.5px;color:#475569;display:flex;gap:14px;flex-wrap:wrap;align-items:center">
+    <span><strong>Legenda:</strong></span>
+    <span>🟢 &lt;50%</span>
+    <span>🟡 50–80%</span>
+    <span>🟠 80–100%</span>
+    <span>🔴 &gt;100% overbelasting</span>
+    <span>🔧 Storing / Defect</span>
+    <span>🔩 Onderhoud (OH)</span>
+    <span>⛔ Buiten gebruik</span>
+    <span style="color:#64748b">💡 Klik op <b>+</b> in een cel om direct in te plannen, of sleep een blok om te verplaatsen.</span>
 </div>
 
 <div class="card" style="padding:0;overflow-x:auto">
-    <table class="mule-table" style="width:100%;min-width:900px">
+    <table class="mule-table" style="width:100%;min-width:940px;border-collapse:collapse">
         <thead>
-            <tr style="background:#2c3e50;color:#fff">
-                <th style="min-width:120px">{{ _('Machine') }}</th>
+            <tr style="background:#1e293b;color:#fff">
+                <th style="min-width:175px;text-align:left;padding:9px 10px">Machine & afdeling</th>
                 {% for d in days %}
-                <th style="min-width:110px;text-align:center">{{ d.strftime('%a %d.%m') }}</th>
+                <th style="min-width:120px;text-align:center;padding:8px 6px;{% if d.isoformat() == today_d %}background:#2563eb{% elif not include_weekends and d.weekday() >= 5 %}background:#334155;opacity:.75{% endif %}">
+                    {{ nl_date_short(d) }}
+                    {% if d.isoformat() == today_d %}<div style="font-size:9px;font-weight:700;opacity:.9">VANDAAG</div>{% endif %}
+                </th>
                 {% endfor %}
-                <th style="min-width:70px">{{ _('Hours') }}/{{ _('Week') }}</th>
+                <th style="min-width:78px;text-align:center;padding:8px 6px">Week</th>
             </tr>
         </thead>
         <tbody>
+            {% set ns = namespace(last_ws='') %}
             {% for row in grid %}
-            <tr>
-                <td>
-                    <strong>🔧 {{ row.label }}</strong>
+            {% if row.workshop_label != ns.last_ws %}
+            {% set ns.last_ws = row.workshop_label %}
+            <tr class="pl-ws-hdr">
+                <td colspan="9">{{ row.workshop_icon }} {{ row.workshop_label }}</td>
+            </tr>
+            {% endif %}
+            <tr style="border-bottom:1px solid #eef2f7">
+                <td style="padding:7px 9px;vertical-align:top">
+                    <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap">
+                        <strong style="font-size:12.5px">{{ row.label }}</strong>
+                        {% if row.status == 'broken' %}<span style="background:#fee2e2;color:#991b1b;font-size:10px;font-weight:800;padding:1px 6px;border-radius:6px">Defect</span>
+                        {% elif row.status == 'maintenance' %}<span style="background:#fef3c7;color:#92400e;font-size:10px;font-weight:800;padding:1px 6px;border-radius:6px">OH</span>
+                        {% elif row.status == 'offline' %}<span style="background:#e2e8f0;color:#475569;font-size:10px;font-weight:800;padding:1px 6px;border-radius:6px">Offline</span>{% endif %}
+                    </div>
+                    <div style="font-size:10px;color:#64748b;margin-top:2px">
+                        {% if row.rate %}<span style="font-family:monospace">{{ '%g'|format(row.rate) }} {{ 'kg/u' if row.rate_unit == 'kg' else 'st/u' }}</span> · {% endif %}
+                        {% if row.machine_id %}
+                        <a href="/planning/production?machine_id={{ row.machine_id }}" style="color:#2563eb;text-decoration:none">lijst</a>
+                        {% else %}vrije naam{% endif %}
+                    </div>
                     {% if row.alerts.faults %}
-                    <span title="{{ row.alerts.faults | join('; ') }}" style="color:#e74c3c;font-size:11px">🔧×{{ row.alerts.faults|length }}</span>
+                    <div title="{{ row.alerts.faults | join('; ') }}" style="color:#dc2626;font-size:10.5px;font-weight:700;margin-top:2px">🔧 {{ row.alerts.faults[0][:36] }}</div>
                     {% endif %}
                     {% if row.alerts.to %}
-                    <span title="{{ row.alerts.to | join('; ') }}" style="color:#8e44ad;font-size:11px">🔩×{{ row.alerts.to|length }}</span>
+                    <div title="{{ row.alerts.to | join('; ') }}" style="color:#7c3aed;font-size:10.5px;font-weight:700;margin-top:2px">🔩 {{ row.alerts.to[0][:36] }}</div>
                     {% endif %}
                 </td>
+
                 {% for cell in row.cells %}
-                <td class="drop-cell" data-date="{{ cell.date.isoformat() }}" data-machine-id="{{ row.machine_id or '' }}" data-free-name="{{ row.free_name or '' }}"
-                    style="vertical-align:top;{% if cell.hot %}background:#fdecea{% elif cell.pct >= 80 %}background:#fdebd0{% elif cell.pct >= 50 %}background:#fef9e7{% endif %}">
-                    {% if cell.hot %}{% for t in cell.tags %}
-                        {% if t == 'fault' %}<span title="{{ _('Breakdown') }}">🔧</span>
-                        {% elif t == 'to' %}<span title="{{ _('Maintenance (TO)') }}">🔩</span>
-                        {% elif t == 'mro' %}<span title="{{ _('Equipment maintenance') }}">🛠</span>
-                        {% elif t == 'overload' %}<span title="{{ _('Overload') }}">🔴</span>
-                        {% elif t == 'duplicate' %}<span title="{{ _('Duplicate plan') }}">⚠️</span>
+                {% set is_today_col = (cell.date.isoformat() == today_d) %}
+                <td class="drop-cell"
+                    data-date="{{ cell.date.isoformat() }}"
+                    data-machine-id="{{ row.machine_id or '' }}"
+                    data-machine-name="{{ row.label }}"
+                    data-free-name="{{ row.free_name or '' }}"
+                    style="vertical-align:top;padding:5px;border-left:1px solid #f1f5f9;{% if cell.hot %}background:#fee2e2{% elif 'offline' in cell.tags %}background:#f1f5f9{% elif 'fault' in cell.tags or 'to' in cell.tags %}background:#fff7ed{% elif cell.overload_h > 0 %}background:#fef2f2{% elif cell.pct >= 80 %}background:#fffbeb{% elif cell.pct >= 50 %}background:#fefce8{% elif cell.is_weekend and not include_weekends %}background:#f8fafc{% endif %};{% if is_today_col %}box-shadow:inset 0 0 0 1.5px #3b82f6{% endif %}">
+
+                    {% if cell.is_weekend and not include_weekends and not cell.plans %}
+                        <div style="text-align:center;color:#cbd5e1;font-size:10px;padding-top:8px">—</div>
+                    {% else %}
+                        {# Верхняя строка ячейки: часы, % и кнопка + #}
+                        <div style="display:flex;justify-content:space-between;align-items:center;gap:3px;margin-bottom:2px">
+                            <div style="font-size:11px;font-weight:800">
+                                {% if 'offline' in cell.tags %}
+                                    <span style="color:#64748b;font-size:10px">⛔ 0u</span>
+                                {% elif 'fault' in cell.tags and cell.avail == 0 %}
+                                    <span style="color:#dc2626;font-size:10px">🔧 Defect</span>
+                                {% elif 'to' in cell.tags and cell.avail == 0 %}
+                                    <span style="color:#7c3aed;font-size:10px">🔩 OH</span>
+                                {% elif cell.total > 0 or cell.done_today_h > 0 %}
+                                    <span style="color:{% if cell.pct > 100 %}#dc2626{% elif cell.pct >= 80 %}#d97706{% elif cell.pct >= 50 %}#ca8a04{% else %}#16a34a{% endif %}">
+                                        {{ '%g'|format(cell.total) }}u
+                                    </span>
+                                    <span style="font-size:9px;color:#64748b;font-weight:600">/ {{ '%g'|format(cell.avail) }}u</span>
+                                {% elif cell.avail > 0 %}
+                                    <span style="color:#16a34a;font-size:10px;font-weight:600">+{{ '%g'|format(cell.avail) }}u vrij</span>
+                                {% endif %}
+                            </div>
+                            {% if row.machine_id and 'offline' not in cell.tags and not (cell.is_weekend and not include_weekends) %}
+                            <button type="button" class="cell-add-btn" title="Direct op {{ row.label }} ({{ cell.date.strftime('%d-%m') }}) plannen"
+                                    onclick="openQuickPlan('{{ row.machine_id }}', '{{ row.label|e }}', '{{ cell.date.isoformat() }}', '{{ '%g'|format(cell.free_h) }}')">＋</button>
+                            {% endif %}
+                        </div>
+
+                        {# Полоса прогресса загрузки #}
+                        {% if cell.avail > 0 and (cell.total > 0 or cell.pct > 0) %}
+                        <div class="pl-bar">
+                            <div style="width:{{ [cell.pct, 100]|min }}%;background:{% if cell.pct > 100 %}#dc2626{% elif cell.pct >= 80 %}#f59e0b{% elif cell.pct >= 50 %}#eab308{% else %}#22c55e{% endif %}"></div>
+                        </div>
+                        <div style="display:flex;justify-content:space-between;font-size:9px;color:#64748b;margin-bottom:2px">
+                            <span>{{ cell.pct|int }}%</span>
+                            <span>
+                                {% if cell.overload_h > 0 %}<b style="color:#dc2626">+{{ '%g'|format(cell.overload_h) }}u over</b>
+                                {% elif cell.free_h > 0 %}<span style="color:#16a34a">{{ '%g'|format(cell.free_h) }}u vrij</span>{% endif %}
+                            </span>
+                        </div>
                         {% endif %}
-                    {% endfor %}{% endif %}
-                    {% if cell.total or cell.blocked %}
-                    <div style="display:flex;justify-content:space-between;align-items:baseline;gap:4px;margin-bottom:2px">
-                        <span style="font-size:11px;font-weight:700;color:{% if cell.pct >= 100 %}#c0392b{% elif cell.pct >= 80 %}#e67e22{% elif cell.pct >= 50 %}#b58900{% else %}#27ae60{% endif %}">
-                            {{ cell.total|round(1) }}h
-                        </span>
-                        <span style="font-size:9px;color:#666">
-                            / {{ cell.avail|round(1) }}h · {{ cell.pct|int }}%
-                        </span>
-                    </div>
-                    {% if cell.free_h and cell.total %}
-                    <div style="font-size:9px;color:#27ae60;text-align:right">+{{ cell.free_h|round(1) }}h {{ _('free') }}</div>
-                    {% endif %}
-                    {% if cell.overload_h %}
-                    <div style="font-size:9px;font-weight:700;color:#c0392b;text-align:right">+{{ cell.overload_h|round(1) }}h {{ _('overload') }}</div>
-                    {% endif %}
-                    {% endif %}
-                    {% for p in cell.plans %}
-                    <div class="plan-item" draggable="true" data-pid="{{ p.id }}" title="{{ _('Drag to move') }}"
-                        style="font-size:10.5px;padding:4px 3px;border-left:2px solid #3498db;margin:1px 0;background:#f4f9ff;cursor:grab;touch-action:pan-x pan-y;-webkit-user-select:none;user-select:none">
-                        {{ p.article_name }} <b>{{ p.qty }}{{ p.unit }}</b>
-                        {% if p.hours %}<span style="color:#888">{{ p.hours }}h{% if p.shift %}/{{ _('Shift') }} {{ p.shift }}{% endif %}</span>{% endif %}
-                        {% if p.status == 'done' %}✅{% endif %}
-                    </div>
-                    {% endfor %}
-                    {% if cell.blocked %}
-                    <div style="font-size:9px;color:#c0392b;text-align:right;font-weight:700"
-                         title="{{ _('Unavailable (breakdown / maintenance / TO) — capacity is lower') }}">
-                        ⛔ {{ cell.blocked|int }}h {{ _('unavailable') }}
-                    </div>
+
+                        {# Разбивка по сменам если указаны смены 1/2 #}
+                        {% if cell.s1_h > 0 or cell.s2_h > 0 %}
+                        <div style="display:flex;gap:3px;font-size:9px;margin-bottom:3px;flex-wrap:wrap">
+                            {% if cell.s1_h > 0 %}<span style="background:#dbeafe;color:#1e40af;padding:0 4px;border-radius:4px;font-weight:700">S1: {{ '%g'|format(cell.s1_h) }}u</span>{% endif %}
+                            {% if cell.s2_h > 0 %}<span style="background:#ede9fe;color:#5b21b6;padding:0 4px;border-radius:4px;font-weight:700">S2: {{ '%g'|format(cell.s2_h) }}u</span>{% endif %}
+                        </div>
+                        {% endif %}
+
+                        {% if cell.hot %}
+                        <div style="font-size:9.5px;font-weight:800;color:#b91c1c;margin-bottom:2px" title="{{ cell.status_reasons|join('; ') }}">
+                            ⚠️ Conflict!
+                        </div>
+                        {% elif cell.blocked > 0 and 'fault' not in cell.tags and 'to' not in cell.tags %}
+                        <div style="font-size:9px;color:#b45309">⛔ -{{ '%g'|format(cell.blocked) }}u</div>
+                        {% endif %}
+
+                        {% for p in cell.active_plans %}
+                        <div class="plan-item" draggable="true" data-pid="{{ p.id }}" title="{{ p.article_name }} — {{ p.qty }}{{ p.unit }} {% if p.hours %}({{ p.hours }}u){% endif %} — {{ _('Drag to move') }}"
+                            style="font-size:10px;padding:3px 4px;border-left:3px solid {% if p.status == 'in_progress' %}#16a34a{% else %}#3498db{% endif %};margin:2px 0;background:{% if p.status == 'in_progress' %}#ecfdf5{% else %}#f0f7ff{% endif %};border-radius:0 4px 4px 0;cursor:grab;touch-action:pan-x pan-y;-webkit-user-select:none;user-select:none">
+                            <div style="font-weight:700;color:#1e293b;line-height:1.2">{{ p.article_name[:24] }}</div>
+                            <div style="color:#475569;font-size:9.5px">
+                                <b>{{ '%g'|format(p.qty or 0) }}{{ p.unit or '' }}</b>
+                                {% if p.hours %}· {{ '%g'|format(p.hours) }}u{% else %}<span style="color:#d97706;font-weight:700">· 0u!</span>{% endif %}
+                                {% if p.shift %}· S{{ p.shift }}{% endif %}
+                                {% if p.status == 'in_progress' %}▶{% endif %}
+                            </div>
+                        </div>
+                        {% endfor %}
+
+                        {% for p in cell.done_plans %}
+                        <div style="font-size:9.5px;padding:2px 4px;border-left:2px solid #94a3b8;margin:1px 0;background:#f8fafc;color:#64748b;border-radius:0 4px 4px 0" title="Afgerond">
+                            ✅ {{ p.article_name[:20] }} {{ '%g'|format(p.qty or 0) }}{{ p.unit or '' }}
+                        </div>
+                        {% endfor %}
                     {% endif %}
                 </td>
                 {% endfor %}
-                <td style="text-align:center;font-weight:700;font-size:11px">
-                    {{ row.week_hours or 0 }}h
-                    <div style="font-size:9px;color:#888;font-weight:400">{{ _('week') }}</div>
+
+                <td style="text-align:center;vertical-align:middle;padding:6px">
+                    <div style="font-weight:800;font-size:12.5px;color:#1e293b">{{ '%g'|format(row.week_hours) }}u</div>
+                    <div style="font-size:9.5px;color:#64748b">van {{ '%g'|format(row.week_avail) }}u</div>
+                    {% if row.week_avail > 0 %}
+                    <div style="font-size:10px;font-weight:800;margin-top:2px;color:{% if row.week_pct > 100 %}#dc2626{% elif row.week_pct >= 80 %}#d97706{% else %}#16a34a{% endif %}">
+                        {{ row.week_pct|int }}%
+                    </div>
+                    {% endif %}
                 </td>
             </tr>
             {% else %}
-            <tr><td colspan="9" style="text-align:center;color:#888;padding:16px">{{ _('No records found') }}</td></tr>
+            <tr><td colspan="9" style="text-align:center;color:#888;padding:20px">{{ _('No records found') }}</td></tr>
             {% endfor %}
         </tbody>
     </table>
 </div>
 
-<div id="dndHint" class="no-print" style="margin-top:8px;padding:8px 12px;background:#eaf3ff;border:1px solid #b3d4f5;border-radius:8px;font-size:12px;color:#1a5fa8">
-    ↔ {{ _('Drag a plan block to another day / machine to reschedule. Hold on mobile: long-press then drag.') }}
+{# ── Модалка быстрого добавления плана кликом по ячейке ── #}
+<div id="quickPlanModal" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:10000;align-items:center;justify-content:center;padding:16px">
+    <div style="background:#fff;border-radius:16px;max-width:480px;width:100%;padding:20px;box-shadow:0 20px 50px rgba(0,0,0,.25)">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+            <h3 style="margin:0;font-size:16px">➕ Snel inplannen op machine</h3>
+            <button type="button" onclick="closeQuickPlan()" style="border:none;background:#f1f5f9;border-radius:8px;padding:4px 10px;cursor:pointer;font-size:15px">✕</button>
+        </div>
+        <div id="qpContext" style="background:#f0f9ff;border:1px solid #bae6fd;border-radius:8px;padding:8px 12px;font-size:12.5px;color:#0c4a6e;margin-bottom:12px"></div>
+        <form method="POST" action="/planning/production/save" id="qpForm">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="machine_id" id="qpMachineId">
+            <input type="hidden" name="count_in_load" value="1">
+            <input type="hidden" name="article_code" id="qpCode" value="">
+            <input type="hidden" name="work_order" value="">
+            <input type="hidden" name="lot" value="">
+            <input type="hidden" name="priority" value="0">
+
+            <div class="form-group" style="margin-bottom:10px">
+                <label style="font-size:12px;font-weight:700">{{ _('Product') }} *</label>
+                <input type="text" name="article_name" id="qpName" required placeholder="bijv. ALDI/SPAR Kipgourmetschotel 500g"
+                       style="width:100%;padding:8px;border:1px solid #cbd5e1;border-radius:8px">
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 85px 1fr;gap:8px;margin-bottom:8px">
+                <div class="form-group" style="margin:0">
+                    <label style="font-size:11px;font-weight:700">{{ _('Qty') }}</label>
+                    <input type="number" name="qty" id="qpQty" step="0.01" min="0" placeholder="5000" oninput="qpCalcHours()"
+                           style="width:100%;padding:7px;border:1px solid #cbd5e1;border-radius:8px">
+                </div>
+                <div class="form-group" style="margin:0">
+                    <label style="font-size:11px;font-weight:700">{{ _('Unit') }}</label>
+                    <select name="unit" id="qpUnit" onchange="qpCalcHours()" style="width:100%;padding:7px;border:1px solid #cbd5e1;border-radius:8px">
+                        <option value="kg">kg</option>
+                        <option value="st">st</option>
+                        <option value="pcs">pcs</option>
+                    </select>
+                </div>
+                <div class="form-group" style="margin:0">
+                    <label style="font-size:11px;font-weight:700">{{ _('Hours') }} *</label>
+                    <input type="number" name="hours" id="qpHours" step="0.25" min="0" required oninput="qpCheckHours()"
+                           style="width:100%;padding:7px;border:1px solid #cbd5e1;border-radius:8px;font-weight:700">
+                </div>
+            </div>
+            <div id="qpCalcHint" style="font-size:11.5px;color:#475569;margin-bottom:10px;min-height:16px"></div>
+            <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:10px">
+                <div class="form-group" style="margin:0">
+                    <label style="font-size:11px;font-weight:700">{{ _('Date') }}</label>
+                    <input type="date" name="prod_date" id="qpDate" required style="width:100%;padding:7px;border:1px solid #cbd5e1;border-radius:8px">
+                </div>
+                <div class="form-group" style="margin:0">
+                    <label style="font-size:11px;font-weight:700">{{ _('Shift') }}</label>
+                    <select name="shift" id="qpShift" style="width:100%;padding:7px;border:1px solid #cbd5e1;border-radius:8px">
+                        <option value="">Hele dag</option>
+                        <option value="1">Shift 1 (08–16)</option>
+                        <option value="2">Shift 2 (16–24)</option>
+                    </select>
+                </div>
+                <div class="form-group" style="margin:0">
+                    <label style="font-size:11px;font-weight:700">Forceren?</label>
+                    <label style="display:flex;align-items:center;gap:5px;font-size:11.5px;padding-top:6px;cursor:pointer">
+                        <input type="checkbox" name="force" value="1"> Toestaan bij storing
+                    </label>
+                </div>
+            </div>
+            <div class="form-group" style="margin-bottom:12px">
+                <label style="font-size:11px;font-weight:700">{{ _('Notes') }}</label>
+                <input type="text" name="notes" placeholder="Optionele opmerking..." style="width:100%;padding:7px;border:1px solid #cbd5e1;border-radius:8px">
+            </div>
+            <div style="display:flex;justify-content:flex-end;gap:8px">
+                <button type="button" class="btn btn-sm" style="background:#eee" onclick="closeQuickPlan()">Annuleren</button>
+                <button type="submit" class="btn btn-sm" style="background:#27ae60;color:#fff;padding:8px 18px;font-weight:700">✅ Opslaan</button>
+            </div>
+        </form>
+    </div>
 </div>
 
-<p style="color:#888;font-size:12px;margin-top:10px">
-    <b>{{ _('Load') }}:</b> {{ _('occupied hours / available capacity · percent') }}.
-    {{ _('Available = 16h − conflicts (breakdown / TO)') }}.
-    <b>⛔</b> {{ _('hours unavailable — machine is down that day') }}.
-    <b>+ Nh free</b> {{ _('is spare capacity') }}; <b>+ Nh overload</b> {{ _('is over limit') }}.
-    {{ _('One conflict day removes one shift (8h) from capacity.') }}
-</p>
 <script>
+var MACHINE_META = {};
+{% for m in machines %}
+MACHINE_META["{{ m.id }}"] = {
+    name: {{ m.name|tojson }},
+    rate: {{ m.plan_rate_kg_per_hour|tojson if m.plan_rate_kg_per_hour else 'null' }},
+    rate_unit: {{ (m.plan_rate_unit or 'kg')|tojson }},
+    status: {{ (m.status or 'active')|tojson }}
+};
+{% endfor %}
+
+function openQuickPlan(mid, mname, dateStr, freeH) {
+    document.getElementById('qpMachineId').value = mid;
+    document.getElementById('qpDate').value = dateStr;
+    document.getElementById('qpName').value = '';
+    document.getElementById('qpQty').value = '';
+    document.getElementById('qpHours').value = '';
+    var meta = MACHINE_META[mid] || {};
+    if (meta.rate_unit === 'pcs' || meta.rate_unit === 'st') {
+        document.getElementById('qpUnit').value = 'st';
+    } else {
+        document.getElementById('qpUnit').value = 'kg';
+    }
+    var rateTxt = meta.rate ? (' · Norm: <b>' + meta.rate + ' ' + (meta.rate_unit === 'kg' ? 'kg/u' : 'st/u') + '</b>') : ' · <span style="color:#b45309">Geen norm ingesteld (uren handmatig)</span>';
+    var stWarn = (meta.status && meta.status !== 'active') ? (' · <b style="color:#dc2626">Status: ' + meta.status + '</b>') : '';
+    document.getElementById('qpContext').innerHTML =
+        '🔧 <b>' + mname + '</b> · 📅 <b>' + dateStr + '</b> · Vrij: <b>' + freeH + 'u</b>' + rateTxt + stWarn;
+    document.getElementById('qpCalcHint').textContent = '';
+    var modal = document.getElementById('quickPlanModal');
+    modal.style.display = 'flex';
+    setTimeout(function(){ document.getElementById('qpName').focus(); }, 50);
+}
+function closeQuickPlan() {
+    document.getElementById('quickPlanModal').style.display = 'none';
+}
+function qpCalcHours() {
+    var mid = document.getElementById('qpMachineId').value;
+    var meta = MACHINE_META[mid] || {};
+    var qty = parseFloat(document.getElementById('qpQty').value || '0') || 0;
+    var unit = (document.getElementById('qpUnit').value || 'kg').toLowerCase();
+    var hEl = document.getElementById('qpHours');
+    var hint = document.getElementById('qpCalcHint');
+    if (!qty || !meta.rate || meta.rate <= 0) {
+        if (qty > 0 && !meta.rate) hint.innerHTML = '<span style="color:#b45309">⚠️ Geen productienorm op deze machine — vul uren handmatig in.</span>';
+        return;
+    }
+    var qFam = (unit === 'kg') ? 'kg' : 'pcs';
+    var rFam = (meta.rate_unit === 'kg') ? 'kg' : 'pcs';
+    if (qFam !== rFam) {
+        hint.innerHTML = '<span style="color:#b45309">⚠️ Eenheid (' + unit + ') wijkt af van machinenorm (' + meta.rate_unit + '/u) — controleer de uren!</span>';
+        return;
+    }
+    var hrs = Math.max(0.25, Math.round((qty / meta.rate) * 4) / 4);
+    hEl.value = hrs;
+    hint.innerHTML = '<span style="color:#15803d">✓ Automatisch berekend: ' + qty + ' / ' + meta.rate + ' = <b>' + hrs + 'u</b></span>';
+}
+function qpCheckHours() {}
+
 function toggleStrict(on) {
   csrfFetch('/planning/strict', {
     method: 'POST',
@@ -142,20 +420,14 @@ function toggleStrict(on) {
     if (d && d.ok) {
       var st = document.getElementById('strictState');
       if (st) {
-        st.textContent = d.strict ? '{{ _("block broken/TO days") }}' : '{{ _("warn only") }}';
-        st.style.color = d.strict ? '#c0392b' : '#888';
+        st.textContent = d.strict ? 'blokkeer defect/OH-dagen' : 'alleen waarschuwen';
+        st.style.color = d.strict ? '#c0392b' : '#64748b';
       }
     }
   }).catch(function () {});
 }
 (function () {
-  var dragPid = null;
-  var touchPid = null;
-  var touchEl = null;
-  var pressTimer = null;
-  var ghost = null;
-  var longPressed = false;
-
+  var dragPid = null, touchPid = null, touchEl = null, pressTimer = null, ghost = null, longPressed = false;
   function movePlan(pid, td) {
     if (!pid || !td) return;
     var body = {
@@ -170,34 +442,20 @@ function toggleStrict(on) {
       body: JSON.stringify(body)
     }).then(function (r) { return r.json(); }).then(function (d) {
       if (d && d.ok) {
-        if (d.warning) {
-          alert("⚠️ " + d.warning + "\n{{ _('Plan is saved, but the machine is not fully available.') }}");
-        }
+        if (d.warning) alert("⚠️ " + d.warning);
         location.reload();
-      }
-      else alert('Move failed');
-    }).catch(function () { alert('Move failed'); });
+      } else alert('Verplaatsen mislukt');
+    }).catch(function () { alert('Verplaatsen mislukt'); });
   }
-
-  function clearOutline() {
-    document.querySelectorAll('.drop-cell').forEach(function (t) { t.style.outline = ''; });
-  }
-
-  function cellFromPoint(x, y) {
-    var el = document.elementFromPoint(x, y);
-    return el && el.closest ? el.closest('.drop-cell') : null;
-  }
-
+  function clearOutline() { document.querySelectorAll('.drop-cell').forEach(function (t) { t.style.outline = ''; }); }
+  function cellFromPoint(x, y) { var el = document.elementFromPoint(x, y); return el && el.closest ? el.closest('.drop-cell') : null; }
   function makeGhost(text) {
     var g = document.createElement('div');
     g.textContent = text;
-    g.style.cssText = 'position:fixed;z-index:9999;pointer-events:none;background:#3498db;color:#fff;' +
-      'padding:6px 10px;border-radius:8px;font-size:12px;font-weight:700;opacity:.9;transform:translate(-50%,-50%)';
+    g.style.cssText = 'position:fixed;z-index:9999;pointer-events:none;background:#3498db;color:#fff;padding:6px 10px;border-radius:8px;font-size:12px;font-weight:700;opacity:.9;transform:translate(-50%,-50%)';
     document.body.appendChild(g);
     return g;
   }
-
-  /* ── desktop HTML5 DnD ── */
   document.querySelectorAll('.plan-item').forEach(function (el) {
     el.addEventListener('dragstart', function (e) {
       dragPid = el.getAttribute('data-pid');
@@ -205,57 +463,38 @@ function toggleStrict(on) {
       e.dataTransfer.effectAllowed = 'move';
       el.style.opacity = '0.5';
     });
-    el.addEventListener('dragend', function () {
-      el.style.opacity = '1';
-      dragPid = null;
-    });
-
-    /* ── mobile long-press → drag ── */
+    el.addEventListener('dragend', function () { el.style.opacity = '1'; dragPid = null; });
     var startTouch = null;
     el.addEventListener('touchstart', function (e) {
       if (e.touches.length !== 1) return;
-      touchEl = el;
-      longPressed = false;
+      touchEl = el; longPressed = false;
       var t = e.touches[0];
       startTouch = { x: t.clientX, y: t.clientY };
       if (pressTimer) clearTimeout(pressTimer);
       pressTimer = setTimeout(function () {
-        longPressed = true;
-        touchPid = el.getAttribute('data-pid');
+        longPressed = true; touchPid = el.getAttribute('data-pid');
         if (navigator.vibrate) { try { navigator.vibrate(30); } catch (err) {} }
         ghost = makeGhost(el.textContent.trim().slice(0, 40));
-        ghost.style.left = startTouch.x + 'px';
-        ghost.style.top = startTouch.y + 'px';
-        el.style.opacity = '0.4';
-        document.body.style.userSelect = 'none';
-        document.body.style.touchAction = 'none';
+        ghost.style.left = startTouch.x + 'px'; ghost.style.top = startTouch.y + 'px';
+        el.style.opacity = '0.4'; document.body.style.userSelect = 'none'; document.body.style.touchAction = 'none';
       }, 350);
     }, { passive: true });
-
     el.addEventListener('touchmove', function (e) {
       var t = e.touches[0];
-      /* небольшое смещение пальца не отменяет long-press (порог 14px) */
       if (!longPressed) {
         if (pressTimer && startTouch && t) {
-          var dx = Math.abs(t.clientX - startTouch.x);
-          var dy = Math.abs(t.clientY - startTouch.y);
-          if (dx > 14 || dy > 14) {
-            clearTimeout(pressTimer);
-            pressTimer = null;
+          if (Math.abs(t.clientX - startTouch.x) > 14 || Math.abs(t.clientY - startTouch.y) > 14) {
+            clearTimeout(pressTimer); pressTimer = null;
           }
         }
         return;
       }
       e.preventDefault();
-      if (ghost && t) {
-        ghost.style.left = t.clientX + 'px';
-        ghost.style.top = t.clientY + 'px';
-      }
+      if (ghost && t) { ghost.style.left = t.clientX + 'px'; ghost.style.top = t.clientY + 'px'; }
       clearOutline();
       var td = cellFromPoint(t.clientX, t.clientY);
       if (td) td.style.outline = '2px solid #27ae60';
     }, { passive: false });
-
     el.addEventListener('touchend', function (e) {
       if (pressTimer) { clearTimeout(pressTimer); pressTimer = null; }
       if (!longPressed) return;
@@ -263,45 +502,18 @@ function toggleStrict(on) {
       var t = (e.changedTouches && e.changedTouches[0]) || startTouch || {};
       var td = cellFromPoint(t.clientX || 0, t.clientY || 0);
       if (ghost) { ghost.remove(); ghost = null; }
-      el.style.opacity = '1';
-      document.body.style.userSelect = '';
-      document.body.style.touchAction = '';
+      el.style.opacity = '1'; document.body.style.userSelect = ''; document.body.style.touchAction = '';
       clearOutline();
       if (td && touchPid) movePlan(touchPid, td);
-      touchPid = null;
-      longPressed = false;
-      startTouch = null;
+      touchPid = null; longPressed = false; startTouch = null;
     }, { passive: false });
-
-    el.addEventListener('touchcancel', function () {
-      if (pressTimer) { clearTimeout(pressTimer); pressTimer = null; }
-      if (ghost) { ghost.remove(); ghost = null; }
-      if (el) el.style.opacity = '1';
-      document.body.style.userSelect = '';
-      document.body.style.touchAction = '';
-      clearOutline();
-      touchPid = null;
-      longPressed = false;
-      startTouch = null;
-    });
-
-    /* iOS: контекстное меню не должно срывать long-press */
-    el.addEventListener('contextmenu', function (e) {
-      e.preventDefault();
-    });
+    el.addEventListener('contextmenu', function (e) { e.preventDefault(); });
   });
-
   document.querySelectorAll('.drop-cell').forEach(function (td) {
-    td.addEventListener('dragover', function (e) {
-      e.preventDefault();
-      td.style.outline = '2px solid #3498db';
-    });
-    td.addEventListener('dragleave', function () {
-      td.style.outline = '';
-    });
+    td.addEventListener('dragover', function (e) { e.preventDefault(); td.style.outline = '2px solid #3498db'; });
+    td.addEventListener('dragleave', function () { td.style.outline = ''; });
     td.addEventListener('drop', function (e) {
-      e.preventDefault();
-      clearOutline();
+      e.preventDefault(); clearOutline();
       var pid = dragPid || (e.dataTransfer && e.dataTransfer.getData('text/plain'));
       if (pid) movePlan(pid, td);
     });

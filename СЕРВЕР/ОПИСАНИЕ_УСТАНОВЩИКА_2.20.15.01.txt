@@ -1,0 +1,62 @@
+ProMaster Server 2.20.15.01 — описание установщика и обновления сервера
+=====================================================================
+Дата: 27.12.2026
+Актуальная версия: 2.20.15.01
+Предыдущие версии: 2.20.14.02 (27.12.2026), 2.20.14.01 (27.12.2026), 2.20.13.01 (26.12.2026).
+
+ФАЙЛЫ В ПАПКЕ СЕРВЕР:
+1. ProMaster_Server_Update_2.20.15.01.exe (≈10,2 МБ) — быстрое обновление УЖЕ установленного
+   сервера C:\ProMasterServer в один клик (без удаления базы, фото и бэкапов).
+2. ProMaster_Server_Setup_2.20.15.01.exe  (≈10,2 МБ) — полная установка на новый сервер ИЛИ
+   безопасное обновление существующего сервера (порт 8080 в брандмауэре, ярлык, автозапуск).
+
+ЧТО ДОБАВЛЕНО В ВЕРСИИ 2.20.15.01 (включая всё из 2.20.14.01–2.20.14.02):
+- Полностью переработан модуль планировщика (Werkplanning):
+  * Личный дашборд планировщика на '/' (_planner_dashboard.html) и упрощённое 5-пунктовое меню (_planning_nav.html);
+  * Поля Machine.in_planning и Machine.planning_hours_per_day (миграция schema.ensure_planning_machine_columns() запускается автоматически при старте);
+  * Единый движок расчёта загрузки blueprints/planning_helpers.py (Пн–Пт, честный учёт поломок/ТО/offline, 5 цехов Моескруна, S1/S2, быстрый ввод кликом по ячейке, поддержка нидерландских дат dd-mm-jjjj);
+  * Исправленные KPI и Forecast;
+  * Умный импорт Excel (матрица-календарь EOY PLANNING LUKASZ и выгрузка LISA с Werkorder);
+  * Пресеты линий и проверка единиц kg/st при расчёте часов;
+  * Встроенное руководство планировщика (/planning/help) на 3 языках (NL / RU / PL) в docs/PLANNER_MANUAL_{nl,ru,pl}.md;
+  * Иллюстрированные руководства ProMaster_Planner_Gids_{NL,RU,PL}.{pdf,docx}.
+- Все улучшения склада, QR-сканирования, MT/Planning-разделения и надёжности из 2.20.14.01–2.20.14.02.
+
+ПОРЯДОК ОБНОВЛЕНИЯ СУЩЕСТВУЮЩЕГО СЕРВЕРА WINDOWS (C:\ProMasterServer):
+  1. Запустить ProMaster_Server_Update_2.20.15.01.exe от имени администратора.
+  2. Установщик сам найдёт папку C:\ProMasterServer, АВТОМАТИЧЕСКИ создаст резервную копию
+     базы в backups\werkplaats_before_update_2.20.15.01_ГГГГММДД_ЧЧММ.db, остановит сервер
+     и обновит только файлы программы.
+  3. Оставить галочку «Запустить ProMaster Server (2.20.15.01)».
+  4. Проверить версию в нижней части левого меню — должно быть 2.20.15.01.
+
+ЧТО ВНУТРИ УСТАНОВЩИКА (451 файл рантайма, без базы данных и без секретов):
+  - Все модули CRM (включая новый blueprints/planning_helpers.py, planning.py, planning_import.py, planning_orders.py, schema.py, utils.py, config.py 2.20.15.01);
+  - Все разделы blueprints/ и все шаблоны templates/ (включая новый _planner_dashboard.html и обновлённые planning*.html, _planning_nav.html, base.html, index.html, machine_form.html);
+  - Документация docs/PLANNER_MANUAL_nl.md, PLANNER_MANUAL_ru.md, PLANNER_MANUAL_pl.md;
+  - Статика static/ (без static/uploads: sw.js promaster-v22, whats_new.json, JS, CSS, шрифты);
+  - Переводы translations/, PDF-библиотека vendor_fpdf/, install.bat, install_server.sh, update_from_github.bat, README_SERVER.txt, .env.example.
+
+ЧТО НЕ УДАЛЯЕТСЯ ПРИ ОБНОВЛЕНИИ И ПЕРЕУСТАНОВКЕ:
+  instance\werkplaats.db (база данных), static\uploads (фото и видео), backups (резервные копии), .env.
+
+
+=====================================================================
+ProMaster Server 2.20.15.01 — beschrijving van installatie en serverupdate
+=====================================================================
+Datum: 27-12-2026
+Huidige versie: 2.20.15.01
+
+BESTANDEN IN DE MAP SERVER:
+1. ProMaster_Server_Update_2.20.15.01.exe — snelle update van een bestaande
+   server C:\ProMasterServer met één klik (maakt automatisch een DB-back-up vooraf).
+2. ProMaster_Server_Setup_2.20.15.01.exe  — volledige installatie of veilige update
+   (opent poort 8080 in de firewall, maakt snelkoppeling en Windows-autostart).
+
+NIEUW IN 2.20.15.01:
+- Volledige vernieuwing van Werkplanning: persoonlijk planner-dashboard ('/'), vereenvoudigd
+  5-tabs menu, eerlijke machinebelasting per afdeling met werkdagen ma–vr, verbeterde KPI & Forecast,
+  slimme Excel-import (matrix-kalender + LISA), snelkeuze productielijnen en Planner-gids in NL/RU/PL.
+
+WAT NIET WORDT VERWIJDERD:
+  instance\werkplaats.db, static\uploads, backups, .env.

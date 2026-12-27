@@ -24,7 +24,7 @@ INCLUDE = [
     'nightly_check.py', 'nightly_smoke.py', 'restore_backup.py',
     'auto_update.py', 'launcher.py',
     'requirements.txt', 'runtime.txt',
-    'blueprints', 'templates', 'translations', 'vendor_fpdf',
+    'blueprints', 'templates', 'translations', 'vendor_fpdf', 'docs',
 ]
 # static: без uploads (данные компании)
 STATIC_EXCLUDE = {'uploads'}
@@ -32,7 +32,7 @@ STATIC_EXCLUDE = {'uploads'}
 EXCLUDE_DIRS = {
     '__pycache__', '.git', 'node_modules', 'instance', 'backups',
     'work', 'СЕРВЕР', 'история_сессий', 'ВОССТАНОВЛЕНИЕ',
-    'presentations', 'docs', 'dist', 'installer', '_archive',
+    'presentations', 'dist', 'installer', '_archive',
 }
 
 

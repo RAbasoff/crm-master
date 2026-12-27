@@ -268,6 +268,8 @@ class Machine(db.Model):
     # 'pcs' (шт/ч: CAVECO, упаковка, этикетирование) — правило владельца 2026-11-30.
     plan_rate_kg_per_hour = db.Column(db.Float)
     plan_rate_unit = db.Column(db.String(10), default='kg')
+    in_planning = db.Column(db.Boolean, nullable=False, default=True)
+    planning_hours_per_day = db.Column(db.Float)  # None = standaard dagcapaciteit (8/12/16u)
     id = db.Column(db.Integer, primary_key=True)
     name = db.Column(db.String(200), nullable=False)
     description = db.Column(db.Text)

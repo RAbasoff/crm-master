@@ -855,13 +855,21 @@ def safe_float(value, default=0.0):
 
 
 def safe_date(value, fmt='%Y-%m-%d'):
-    """Parse datetime from user input without crashing. Returns None on failure."""
+    """Parse datetime from user input (supports ISO YYYY-MM-DD and Dutch DD-MM-YYYY / DD.MM.YYYY). Returns None on failure."""
     if not value or not str(value).strip():
         return None
-    try:
-        return datetime.strptime(str(value).strip(), fmt)
-    except (ValueError, TypeError):
-        return None
+    s = str(value).strip()
+    if fmt:
+        try:
+            return datetime.strptime(s, fmt)
+        except (ValueError, TypeError):
+            pass
+    for f in ('%Y-%m-%d', '%d-%m-%Y', '%d.%m.%Y', '%d/%m/%Y', '%Y-%m-%d %H:%M:%S', '%d-%m-%Y %H:%M:%S'):
+        try:
+            return datetime.strptime(s, f)
+        except (ValueError, TypeError):
+            continue
+    return None
 
 
 # ============================================================
