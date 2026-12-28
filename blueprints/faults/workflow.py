@@ -428,12 +428,16 @@ def fault_request_part(fault_id):
     if uid is None:
         adm = User.query.filter_by(role='admin', is_active_user=True).first()
         uid = adm.id if adm else 1
+    machine_serial = (
+        (f.machine.serial_number or '') if f.machine
+        else ((f.equipment.serial_number or f.equipment.inventory_number or '') if f.equipment else '')
+    )
     pr = PurchaseRequest(
         fault_id=f.id,
         machine_id=f.machine_id,
         warehouse_item_id=wi.id if wi else None,
         requester_id=uid,
-        machine_serial=(f.machine.serial_number or '') if f.machine else '',
+        machine_serial=machine_serial,
         fault_number=f'#{f.serial_no or f.id}',
         fault_description=f.title or '',
         part_name=part_name[:200],

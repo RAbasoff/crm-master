@@ -34,15 +34,18 @@
             <p><strong>{{ _('Machine') }}:</strong> <a href="/machines/{{ pr.machine_id }}">{{ pr.machine.name }}</a></p>
             <p><strong>{{ _('Serial Number') }}:</strong> {{ pr.machine_serial or '—' }}</p>
             <p><strong>{{ _('Machine Type') }}:</strong> {{ pr.machine.machine_type or '—' }}</p>
+            {% elif pr.fault and pr.fault.equipment %}
+            <p><strong>{{ _('Machine / Equipment') }}:</strong> ⚙️ <a href="/assets/{{ pr.fault.equipment_id }}">{{ pr.fault.equipment.name }}</a></p>
+            {% if pr.machine_serial %}<p><strong>{{ _('Serial Number') }}:</strong> {{ pr.machine_serial }}</p>{% endif %}
             {% else %}
-            <p><strong>{{ _('Machine') }}:</strong> — (Magazijn / Algemeen)</p>
+            <p><strong>{{ _('Machine / Equipment') }}:</strong> — (Magazijn / Algemeen)</p>
             {% endif %}
             {% if pr.warehouse_item %}
             <p><strong>Magazijnartikel:</strong> <a href="/warehouse/{{ pr.warehouse_item_id }}/edit" style="color:#3498db;font-weight:700">📦 {{ pr.warehouse_item.naam }}</a> (huidig: {{ pr.warehouse_item.hoeveelheid }} {{ pr.warehouse_item.eenheid }}, min: {{ pr.warehouse_item.minimum }})</p>
             {% endif %}
             
             <h2 style="margin-top:16px">{{ _('Fault Info') }}</h2>
-            <p><strong>{{ _('Fault Number') }}:</strong> {% if pr.fault_id %}<a href="/faults/{{ pr.fault_id }}">#{{ pr.fault_id }}</a>{% else %}{{ pr.fault_number or '—' }}{% endif %}</p>
+            <p><strong>{{ _('Fault Number') }}:</strong> {% if pr.fault_id %}<a href="/faults/{{ pr.fault_id }}">#{{ pr.fault.serial_no if pr.fault and pr.fault.serial_no else pr.fault_id }}</a>{% else %}{{ pr.fault_number or '—' }}{% endif %}</p>
             <p><strong>{{ _('Fault Description') }}:</strong> {{ pr.fault_description or '—' }}</p>
         </div>
         <div>

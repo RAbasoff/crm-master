@@ -1449,6 +1449,7 @@ class PurchaseRequest(db.Model):
     reviewed_at = db.Column(db.DateTime)
     reviewer_id = db.Column(db.Integer, db.ForeignKey('user.id'))
     machine = db.relationship('Machine', backref='purchase_requests')
+    fault = db.relationship('FaultReport', foreign_keys=[fault_id])
     warehouse_item = db.relationship('VoorraadItem', backref='purchase_requests')
     requester = db.relationship('User', foreign_keys=[requester_id], backref='purchase_requests')
     reviewer = db.relationship('User', foreign_keys=[reviewer_id])

@@ -21,6 +21,8 @@ bp = Blueprint('purchase', __name__)
 def _pr_target_label(pr):
     if pr.machine:
         return pr.machine.name
+    if pr.fault and pr.fault.equipment:
+        return pr.fault.equipment.name
     if pr.warehouse_item:
         return pr.warehouse_item.naam
     return 'Algemeen magazijn'
@@ -35,6 +37,7 @@ def purchase_requests_list():
     source_f = (request.args.get('source') or '').strip().lower()
     q = PurchaseRequest.query.options(
         joinedload(PurchaseRequest.machine),
+        joinedload(PurchaseRequest.fault).joinedload(FaultReport.equipment),
         joinedload(PurchaseRequest.warehouse_item),
         joinedload(PurchaseRequest.requester),
     )

@@ -849,7 +849,7 @@ def safe_float(value, default=0.0):
     if value is None:
         return default
     try:
-        return float(value)
+        return float(str(value).strip().replace(',', '.'))
     except (ValueError, TypeError):
         return default
 

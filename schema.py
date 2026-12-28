@@ -1275,6 +1275,17 @@ def ensure_schema():
             report['errors'].append(f"maintenance_schedule rebuild: {e}")
             _schema_err(f"maintenance_schedule rebuild: {e}")
 
+    # Fix purchase_request.machine_id to be nullable (for equipment-only / general faults & auto-reorder)
+    if _col_notnull('purchase_request', 'machine_id'):
+        try:
+            _rebuild_purchase_request_with_cursor(cur)
+            conn.commit()
+            report['rebuilds'] += 1
+            _schema_log("rebuilt purchase_request (machine_id nullable)")
+        except Exception as e:
+            report['errors'].append(f"purchase_request rebuild: {e}")
+            _schema_err(f"purchase_request rebuild: {e}")
+
     # Declared CREATE TABLE / ALTER COLUMN (idempotent)
     for col_name, sql in migrations:
         try:
@@ -2540,3 +2551,121 @@ def ensure_planning_machine_columns():
         conn.close()
     except Exception as e:
         print(f"ensure_planning_machine_columns ERROR: {e}")
+
+
+def _rebuild_purchase_request_with_cursor(cur):
+    """Пересобрать purchase_request с nullable machine_id через открытый sqlite3 cursor."""
+    info = cur.execute("PRAGMA table_info([purchase_request])").fetchall()
+    old_cols = [r[1] for r in info]
+    for extra_col, extra_ddl in (
+        ('warehouse_item_id', 'ALTER TABLE [purchase_request] ADD COLUMN [warehouse_item_id] INTEGER'),
+        ('source', "ALTER TABLE [purchase_request] ADD COLUMN [source] VARCHAR(30)"),
+    ):
+        if extra_col not in old_cols:
+            cur.execute(extra_ddl)
+            old_cols.append(extra_col)
+
+    cur.execute("ALTER TABLE [purchase_request] RENAME TO [purchase_request_old]")
+    cur.execute("""CREATE TABLE [purchase_request] (
+        id INTEGER NOT NULL,
+        fault_id INTEGER,
+        machine_id INTEGER,
+        requester_id INTEGER NOT NULL,
+        machine_serial VARCHAR(100),
+        fault_number VARCHAR(50),
+        fault_description TEXT,
+        part_name VARCHAR(300) NOT NULL,
+        part_catalog VARCHAR(100),
+        quantity FLOAT DEFAULT 1,
+        unit VARCHAR(20) DEFAULT 'st',
+        urgency VARCHAR(20) DEFAULT 'normal',
+        reason TEXT,
+        status VARCHAR(20) DEFAULT 'pending',
+        created_at DATETIME,
+        reviewed_at DATETIME,
+        reviewer_id INTEGER,
+        warehouse_item_id INTEGER,
+        source VARCHAR(30) DEFAULT 'manual',
+        PRIMARY KEY (id),
+        FOREIGN KEY(fault_id) REFERENCES fault_report (id),
+        FOREIGN KEY(machine_id) REFERENCES machine (id),
+        FOREIGN KEY(requester_id) REFERENCES user (id),
+        FOREIGN KEY(reviewer_id) REFERENCES user (id)
+    )""")
+    new_cols = {
+        'id', 'fault_id', 'machine_id', 'requester_id', 'machine_serial',
+        'fault_number', 'fault_description', 'part_name', 'part_catalog',
+        'quantity', 'unit', 'urgency', 'reason', 'status', 'created_at',
+        'reviewed_at', 'reviewer_id', 'warehouse_item_id', 'source',
+    }
+    copy_cols = [c for c in old_cols if c in new_cols]
+    col_list = ', '.join(f'[{c}]' for c in copy_cols)
+    cur.execute(f"INSERT INTO [purchase_request] ({col_list}) SELECT {col_list} FROM [purchase_request_old]")
+    old_cnt = cur.execute("SELECT COUNT(*) FROM [purchase_request_old]").fetchone()[0]
+    new_cnt = cur.execute("SELECT COUNT(*) FROM [purchase_request]").fetchone()[0]
+    if old_cnt != new_cnt:
+        raise RuntimeError(f"purchase_request rebuild row mismatch: old={old_cnt} new={new_cnt}")
+    cur.execute("DROP TABLE [purchase_request_old]")
+    cur.execute("CREATE INDEX IF NOT EXISTS ix_preq_created ON purchase_request (created_at)")
+    cur.execute("CREATE INDEX IF NOT EXISTS ix_preq_req ON purchase_request (requester_id)")
+    cur.execute("CREATE INDEX IF NOT EXISTS ix_preq_whitem ON purchase_request (warehouse_item_id)")
+    cur.execute("CREATE INDEX IF NOT EXISTS ix_preq_src ON purchase_request (source)")
+    return new_cnt
+
+
+def ensure_purchase_request_machine_nullable(db_path=None):
+    """Идемпотентная пересборка purchase_request.machine_id -> nullable для существующих SQLite БД.
+
+    Если таблицы нет или machine_id уже nullable — сразу выходит без записи и без смены journal_mode.
+    """
+    import sqlite3
+    if db_path is None:
+        try:
+            from models import db
+            url = db.engine.url
+            if not (url.drivername or '').startswith('sqlite'):
+                return False
+            if not url.database or url.database == ':memory:':
+                return False
+            db_path = url.database
+        except Exception as e:
+            print(f"ensure_purchase_request_machine_nullable url ERROR: {e}")
+            return False
+    if not os.path.exists(db_path):
+        return False
+
+    conn = None
+    try:
+        conn = sqlite3.connect(db_path, timeout=30, isolation_level=None)
+        cur = conn.cursor()
+        cur.execute("PRAGMA busy_timeout=30000")
+        cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='purchase_request'")
+        if not cur.fetchone():
+            return False
+        info = cur.execute("PRAGMA table_info([purchase_request])").fetchall()
+        cols_info = {r[1]: bool(r[3]) for r in info}
+        if 'machine_id' not in cols_info or not cols_info['machine_id']:
+            return False
+
+        cur.execute("PRAGMA foreign_keys=OFF")
+        cur.execute("BEGIN IMMEDIATE")
+        try:
+            new_cnt = _rebuild_purchase_request_with_cursor(cur)
+            cur.execute("COMMIT")
+            print(f"SCHEMA: rebuilt purchase_request (machine_id nullable, rows={new_cnt})")
+            return True
+        except Exception:
+            try:
+                cur.execute("ROLLBACK")
+            except Exception:
+                pass
+            raise
+    except Exception as e:
+        print(f"ensure_purchase_request_machine_nullable ERROR: {e}")
+        return False
+    finally:
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass

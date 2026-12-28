@@ -118,7 +118,7 @@ _IS_PROD = (os.environ.get('FLASK_ENV') == 'production' and os.environ.get('FLAS
 app.config['TEMPLATES_AUTO_RELOAD'] = not _IS_PROD
 app.config['SEND_FILE_MAX_AGE_DEFAULT'] = 31536000  # 1 год кэш статики (версионируем через ?v=)
 app.config.from_object(Config)
-APP_VERSION_STR = getattr(__import__('config'), 'APP_VERSION', '2.20.15.01')
+APP_VERSION_STR = getattr(__import__('config'), 'APP_VERSION', '2.20.15.02')
 app.config['WTF_CSRF_TIME_LIMIT'] = 60 * 60 * 24 * 7  # 7 days (was: unlimited)
 app.config['WTF_CSRF_SSL_STRICT'] = False  # allow CSRF across HTTP/HTTPS (PythonAnywhere proxy)
 app.config['MAX_CONTENT_LENGTH'] = 64 * 1024 * 1024  # 64MB — акты с фото
@@ -590,7 +590,7 @@ def send_email(to_email, subject, body):
     return False
 
 # Auto-create database tables and seed data on import (for WSGI deployment)
-_SCHEMA_BOOT_VER = '2026-12-26-reliability-v4'
+_SCHEMA_BOOT_VER = '2026-12-28-purchase-nullable-v1'
 with app.app_context():
     import sqlite3 as _diag_sqlite3
     _diag_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'instance', 'werkplaats.db')
@@ -625,9 +625,10 @@ with app.app_context():
         run_migrations()
         run_data_migrations()
         try:
-            from schema import ensure_floor_users, ensure_plan_windows, ensure_head_of_ts, ensure_perf, ensure_mechanic_schedules, ensure_fault_reasons, ensure_planning_machine_columns
+            from schema import ensure_floor_users, ensure_plan_windows, ensure_head_of_ts, ensure_perf, ensure_mechanic_schedules, ensure_fault_reasons, ensure_planning_machine_columns, ensure_purchase_request_machine_nullable
             ensure_perf()
             ensure_planning_machine_columns()
+            ensure_purchase_request_machine_nullable()
             ensure_fault_reasons()
             ensure_floor_users()
             try:
@@ -666,11 +667,12 @@ with app.app_context():
         except Exception:
             db.session.rollback()
     else:
-        # Бесшумно убеждаемся в наличии индексов, справочника причин, колонок планирования и оптимальном journal_mode
+        # Бесшумно убеждаемся в наличии индексов, справочника причин, колонок планирования, nullable purchase_request.machine_id и оптимальном journal_mode
         try:
-            from schema import ensure_perf, ensure_fault_reasons, ensure_planning_machine_columns
+            from schema import ensure_perf, ensure_fault_reasons, ensure_planning_machine_columns, ensure_purchase_request_machine_nullable
             ensure_perf()
             ensure_planning_machine_columns()
+            ensure_purchase_request_machine_nullable()
             ensure_fault_reasons()
         except Exception:
             pass

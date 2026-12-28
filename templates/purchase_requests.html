@@ -55,10 +55,11 @@
             <td>
                 <div>
                     {% if r.machine %}🏭 {{ r.machine.name }}
+                    {% elif r.fault and r.fault.equipment %}⚙️ {{ r.fault.equipment.name }}
                     {% elif r.warehouse_item %}📦 <a href="/warehouse/{{ r.warehouse_item_id }}/edit" style="color:#1a1a2e;font-weight:600">{{ r.warehouse_item.naam }}</a>
                     {% else %}📦 Algemeen magazijn{% endif %}
                 </div>
-                <div style="font-size:11px;color:#666">{{ SRC_NL.get(r.source, r.source or 'Handmatig') }}{% if r.fault_id %} · <a href="/faults/{{ r.fault_id }}" style="color:#3498db">#{{ r.fault_id }}</a>{% endif %}</div>
+                <div style="font-size:11px;color:#666">{{ SRC_NL.get(r.source, r.source or 'Handmatig') }}{% if r.fault_id %} · <a href="/faults/{{ r.fault_id }}" style="color:#3498db">#{{ r.fault.serial_no if r.fault and r.fault.serial_no else r.fault_id }}</a>{% endif %}</div>
             </td>
             <td>
                 <strong>{{ r.part_name }}</strong>

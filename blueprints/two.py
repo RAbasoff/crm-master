@@ -1086,12 +1086,16 @@ def two_request_part(two_id):
     if uid is None:
         adm = User.query.filter_by(role='admin', is_active_user=True).first()
         uid = adm.id if adm else 1
+    machine_serial = (
+        (two.machine.serial_number or '') if two.machine
+        else ((two.fault.equipment.serial_number or two.fault.equipment.inventory_number or '') if (two.fault and two.fault.equipment) else '')
+    )
     pr = PurchaseRequest(
         fault_id=two.fault_id,
         machine_id=two.machine_id or (two.fault.machine_id if two.fault else None),
         warehouse_item_id=wi.id if wi else None,
         requester_id=uid,
-        machine_serial=(two.machine.serial_number or '') if two.machine else '',
+        machine_serial=machine_serial,
         fault_number=two.number or '',
         fault_description=(two.description or '')[:200],
         part_name=part_name[:200],
